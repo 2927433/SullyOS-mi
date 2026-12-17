@@ -138,15 +138,23 @@ const AstrologyApp: React.FC = () => {
     const activeApi = getApi(kind);
     const { url, nativeGemini } = getApiEndpoint(activeApi);
     if (!url || !activeApi?.apiKey || !activeApi?.model) throw new Error('未配置 API');
-    const maxOutputTokens = kind === 'dream' ? 3000 : 1100;
+    const requestBody = nativeGemini
+      ? {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: .8 },
+      }
+      : {
+        model: activeApi.model,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: .8,
+        stream: false,
+      };
     const data = await safeFetchJson(url, {
       method: 'POST',
       headers: nativeGemini
         ? { 'Content-Type': 'application/json', 'x-goog-api-key': activeApi.apiKey }
         : { 'Content-Type': 'application/json', Authorization: `Bearer ${activeApi.apiKey}` },
-      body: JSON.stringify(nativeGemini
-        ? { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: .8, maxOutputTokens } }
-        : { model: activeApi.model, messages: [{ role: 'user', content: prompt }], temperature: .8, max_tokens: maxOutputTokens, stream: false }),
+      body: JSON.stringify(requestBody),
     });
     const text = extractContent(data) || data?.candidates?.[0]?.content?.parts?.map((part: any) => part?.text || '').join('') || data?.text || '';
     return text.trim() || '暂时没有得到回应。';
