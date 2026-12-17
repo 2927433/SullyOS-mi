@@ -1459,6 +1459,7 @@ const Settings: React.FC = () => {
               fileName,
               shareTitle: 'Sully Backup',
               nativeChunked: true,
+              systemBackup: true,
           });
           if (result === 'cancelled') return;
       } catch (e: any) {

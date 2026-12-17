@@ -7,7 +7,7 @@ import { DB } from '../../utils/db';
 import { BankTransaction, LifeRecord, LifeRecordModule, LifeRecordSettings, MedPlan } from '../../types';
 import {
     DEFAULT_CYCLE_LENGTH, DEFAULT_PERIOD_LENGTH, computePeriodStatus, getPeriodIntervals,
-    isMedPlanDueToday, lifeDiffDays, lifeAddDays, medFreqLabel, weekStartOf,
+    buildMedSchedule, lifeDiffDays, lifeAddDays, medFreqLabel, weekStartOf,
 } from '../../utils/lifeRecords';
 import { useLocalDateKey } from '../../hooks/useLocalDateKey';
 import { markAmsgStateDirtyForAll } from '../../utils/amsgStateSync';
@@ -449,12 +449,14 @@ const LifeRecordPanel: React.FC = () => {
     const [planInterval, setPlanInterval] = useState(1);
     const [planStart, setPlanStart] = useState(today);
     const [planEnd, setPlanEnd] = useState(today);
+    const [planCarryForward, setPlanCarryForward] = useState(false);
 
     const dayMeds = useMemo(
         () => effectiveRecords.filter(r => r.module === 'med' && r.date === recordDate),
         [effectiveRecords, recordDate],
     );
-    const duePlans = useMemo(() => plans.filter(p => isMedPlanDueToday(p, recordDate)), [plans, recordDate]);
+    const medSchedule = useMemo(() => buildMedSchedule(plans, effectiveRecords, recordDate, today), [plans, effectiveRecords, recordDate, today]);
+    const duePlans = useMemo(() => medSchedule.entries.filter(entry => entry.due), [medSchedule]);
     const longtermPlans = useMemo(() => plans.filter(p => (p.planKind || 'longterm') === 'longterm'), [plans]);
     const coursePlans = useMemo(() => plans.filter(p => p.planKind === 'course'), [plans]);
 
@@ -464,11 +466,11 @@ const LifeRecordPanel: React.FC = () => {
         await DB.saveMedPlan({
             id: newId('med'), name: planName.trim(), time: planTime,
             dosage: planDosage.trim() || undefined, enabled: true, createdAt: Date.now(),
-            planKind, intervalDays: planInterval,
-            startDate: planStart,
+            planKind, intervalDays: planInterval, carryForward: planCarryForward,
+            startDate: planKind === 'course' ? planStart : today,
             ...(planKind === 'course' ? { endDate: planEnd } : {}),
         });
-        setPlanName(''); setPlanDosage('');
+        setPlanName(''); setPlanDosage(''); setPlanCarryForward(false);
         await reload();
         addToast('已加入药盒，之后每天自动出现在待服清单', 'success');
     };
@@ -758,8 +760,8 @@ const LifeRecordPanel: React.FC = () => {
                             </p>
                         ) : (
                             <div className="space-y-2">
-                                {duePlans.map(p => {
-                                    const taken = !!planTakenRecord(p);
+                                {duePlans.map(({ plan: p, taken: scheduleTaken, carried }) => {
+                                    const taken = !!scheduleTaken || !!planTakenRecord(p);
                                     return (
                                         <button
                                             key={p.id}
@@ -776,7 +778,7 @@ const LifeRecordPanel: React.FC = () => {
                                                     {p.name}{p.dosage ? ` · ${p.dosage}` : ''}
                                                 </span>
                                                 <span className="text-[9px]" style={{ color: FADE }}>
-                                                    {medFreqLabel(p)}{p.planKind === 'course' && p.endDate ? ` · 疗程至${fmtCN(p.endDate)}` : ' · 长期'}
+                                                    {medFreqLabel(p)}{p.planKind === 'course' && p.endDate ? ` · 疗程至${fmtCN(p.endDate)}` : ' · 长期'}{carried ? ' · 顺延待核对' : ''}
                                                 </span>
                                             </span>
                                             <span className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-[13px] transition-all"
@@ -863,6 +865,10 @@ const LifeRecordPanel: React.FC = () => {
                                         className={`flex-1 min-w-0 ${inkInputCls}`} style={inkInputStyle(THEMES.med)} />
                                 </div>
                             )}
+                            <label className="flex items-center gap-2 text-[10px]" style={{ color: FADE, fontFamily: SERIF }}>
+                                <input type="checkbox" checked={planCarryForward} onChange={e => setPlanCarryForward(e.target.checked)} />
+                                未打卡时按实际打卡日期顺延下一次计划
+                            </label>
                             <div className="flex justify-end">
                                 <button onClick={handleAddPlan}
                                     className="px-5 py-1.5 rounded-full text-[11px] font-bold active:scale-95 transition-transform"

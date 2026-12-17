@@ -9,6 +9,7 @@ import type {
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { ChatPrompts } from './chatPrompts';
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { extractContent, extractJson, safeFetchJson } from './safeApi';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { parseCallAssistantMessage, stripCallTextFormatting } from './callReplyFormat';
@@ -466,13 +467,14 @@ export const requestAvatarTouchReply = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const { apiMessages: rawApiMessages } = ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
   );
+  const apiMessages = await fitChatImagesToBudget(rawApiMessages);
   const systemPrompt = buildAvatarTouchSystemPrompt(
     '',
     character.name,
@@ -861,13 +863,14 @@ export const requestAvatarTouchReactionPack = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const { apiMessages: rawApiMessages } = ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
   );
+  const apiMessages = await fitChatImagesToBudget(rawApiMessages);
   const boundedReactionCount = Math.max(3, Math.min(6, reactionsPerZone));
   const systemPrompt = buildAvatarTouchReactionPackPrompt(
     '',

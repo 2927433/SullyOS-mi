@@ -25,6 +25,8 @@ export interface ShareOrDownloadBlobOptions {
     nativeChunked?: boolean;
     /** 网页端明确显示为“下载”的入口跳过 Web Share；原生 App 仍使用系统分享。 */
     preferDownloadOnWeb?: boolean;
+    /** 系统备份已经生成时，用户关闭分享面板仍应保留“已完成”状态。 */
+    systemBackup?: boolean;
 }
 
 const NATIVE_WRITE_CHUNK_SIZE = 3 * 1024 * 1024;
@@ -76,7 +78,7 @@ export async function fetchBlobForShare(sourceUrl: string, fallbackMimeType = 'a
  * 桌面浏览器才使用 a.download。WebView 普遍不可靠的裸 download 点击只作为末级兜底。
  */
 export async function shareOrDownloadBlob(options: ShareOrDownloadBlobOptions): Promise<'shared' | 'downloaded' | 'cancelled'> {
-    const { blob, fileName, shareTitle = fileName, nativeChunked = false, preferDownloadOnWeb = false } = options;
+    const { blob, fileName, shareTitle = fileName, nativeChunked = false, preferDownloadOnWeb = false, systemBackup = false } = options;
     if (!(blob instanceof Blob) || blob.size === 0) throw new Error('文件为空，无法保存');
     if (options.card) {
         const { openShareCardDialog } = await import('../components/share/ShareCardDialog');
@@ -109,7 +111,7 @@ export async function shareOrDownloadBlob(options: ShareOrDownloadBlobOptions): 
             await Share.share({ title: shareTitle, files: [uriResult.uri] });
             return 'shared';
         } catch (error: any) {
-            if (isShareCancelled(error)) return 'cancelled';
+            if (isShareCancelled(error)) return systemBackup ? 'shared' : 'cancelled';
             console.error('Native Blob Share Error', error);
             nativeFailure = error;
             if (nativeChunked) {
@@ -129,7 +131,7 @@ export async function shareOrDownloadBlob(options: ShareOrDownloadBlobOptions): 
             return 'shared';
         }
     } catch (error: any) {
-        if (isShareCancelled(error)) return 'cancelled';
+        if (isShareCancelled(error)) return systemBackup ? 'shared' : 'cancelled';
         const expectedPermissionFallback = error?.name === 'NotAllowedError'
             || /permission denied|not allowed|user activation/i.test(String(error?.message || error));
         if (!expectedPermissionFallback) console.error('Web Blob Share Error', error);

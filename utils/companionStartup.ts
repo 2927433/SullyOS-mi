@@ -8,6 +8,7 @@ import type {
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { ChatPrompts } from './chatPrompts';
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { extractContent, safeFetchJson } from './safeApi';
 import {
   normalizeCompanionDialogue,
@@ -282,13 +283,14 @@ export const requestCompanionStartupDraft = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const { apiMessages: rawApiMessages } = ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
   );
+  const apiMessages = await fitChatImagesToBudget(rawApiMessages);
   const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {

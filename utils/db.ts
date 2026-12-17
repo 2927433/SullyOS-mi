@@ -3,7 +3,7 @@ import {anniversaryIdentity} from './sharedAnniversaries';
 import type { ShijiOrder } from './shijiTypes';
 import { SHIJI_ORDERS } from './shijiTypes';
 import { readLocalCursor } from './localRead';
-import { reportDatabaseFailure } from './databaseHealth';
+import { reportDatabaseFailure, forgetDatabase, noteDatabaseCreated, noteDatabaseOpened } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
 import {migrateLegacyWhiteboxPresets} from './legacyWhiteboxPresets';
 import {restoreDecorationMedia} from './decorationMediaBackup';
@@ -205,6 +205,7 @@ export const openDB = (): Promise<IDBDatabase> => {
                     recordDatabaseOpen('connection-closed', { ...openVersions, actualVersion: db.version });
                     if (dbPromise === promise) dbPromise = null;
                 };
+                noteDatabaseOpened(DB_NAME);
                 resolve(db);
             };
             fb.onerror = () => {
@@ -258,6 +259,7 @@ export const openDB = (): Promise<IDBDatabase> => {
             recordDatabaseOpen('connection-closed', { ...openVersions, actualVersion: db.version });
             if (dbPromise === promise) dbPromise = null;
         };
+        noteDatabaseOpened(DB_NAME);
         resolve(db);
     };
 
@@ -278,6 +280,9 @@ export const openDB = (): Promise<IDBDatabase> => {
       const db = (event.target as IDBOpenDBRequest).result;
       const upgradeVersions = { ...openVersions, fromVersion: event.oldVersion, actualVersion: db.version };
       recordDatabaseOpen('upgrade-started', upgradeVersions);
+      const browserReportedLoss = (event as IDBVersionChangeEvent & { dataLoss?: string }).dataLoss === 'total';
+      const lossSource = event.oldVersion === 0 ? noteDatabaseCreated(DB_NAME, browserReportedLoss) : null;
+      if (lossSource) recordDatabaseOpen(lossSource === 'reported' ? 'data-loss-reported' : 'data-loss', upgradeVersions);
       const upgradeTransaction = request.transaction!;
       upgradeTransaction.addEventListener('complete', () => recordDatabaseOpen('upgrade-committed', upgradeVersions));
       upgradeTransaction.addEventListener('abort', () => recordDatabaseOpen('upgrade-aborted', upgradeVersions, upgradeTransaction.error));
@@ -593,7 +598,7 @@ export const DB = {
       }
       return new Promise((resolve, reject) => {
           const req = indexedDB.deleteDatabase(DB_NAME);
-          req.onsuccess = () => resolve();
+          req.onsuccess = () => { forgetDatabase(DB_NAME); resolve(); };
           req.onerror = () => reject(req.error);
           req.onblocked = () => console.warn('Delete blocked');
       });

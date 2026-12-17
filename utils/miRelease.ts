@@ -1,10 +1,12 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.22';
+export const MI_RELEASE_ID='km1.23';
 // A new deployment can share the product version, so receipt follows the actual build.
 export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.22 · 多图发送与健康同步';
+export const MI_RELEASE_TITLE='km1.23 · 数据保护、健康记录与图片预算';
 export const MI_RELEASE_ITEMS=[
- ['多图相册','聊天相册一次最多选择 10 张图片，确认后按顺序逐张发送，沿用当前项目的压缩和本地存储流程。'],
- ['健康同步','个人档案的健康页恢复快捷指令导入入口，可接收 Apple 健康数据并保存睡眠记录。'],
- ['二改稳定性','保留本项目现有的健康快捷指令接收器和聊天数据结构，减少上游大范围改动对二改功能的影响。'],
+ ['数据库保护','检测本机 IndexedDB 被浏览器清空或损坏的情况，先展示恢复提示，避免空白数据覆盖旧备份。'],
+ ['备份恢复','系统备份生成后即使关闭分享面板也会保留完成状态，并继续使用现有的分片导出与导入流程。'],
+ ['健康生活记录','健康页保留快捷指令接收器，同时加入用药记录、疗程和未打卡顺延的日程提示。'],
+ ['历史图片预算','聊天、通话、陪伴触摸和见面历史超过请求预算时压缩较早图片，最近一轮保持完整。'],
+ ['二改稳定性','保留 km 现有的多图发送、健康数据结构与本地存储路径，不合并 MagicOS 的独立改动。'],
 ] as const;

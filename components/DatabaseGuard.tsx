@@ -1,12 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { openDB } from '../utils/db';
-import { checkDatabaseReadable, databaseFailure, subscribeDatabaseFailure, type DatabaseFailure } from '../utils/databaseHealth';
+import {
+  acknowledgeDatabaseLoss,
+  checkDatabaseReadable,
+  databaseFailure,
+  pendingDatabaseLoss,
+  subscribeDatabaseFailure,
+  subscribeDatabaseLoss,
+  type DatabaseFailure,
+  type DatabaseLossSource,
+} from '../utils/databaseHealth';
 import DatabaseDiagnosticDetails from './DatabaseDiagnosticDetails';
 import './DatabaseGuard.css';
 
 export default function DatabaseGuard({ children, readiness }: { children: React.ReactNode; readiness?: Promise<void> }) {
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<DatabaseFailure | null>(null);
+  const [loss, setLoss] = useState<DatabaseLossSource | null>(pendingDatabaseLoss);
   useEffect(() => {
     let active = true, failed = false;
     const fail = (error: unknown) => {
@@ -16,11 +26,30 @@ export default function DatabaseGuard({ children, readiness }: { children: React
       setReady(false);
     };
     const unsubscribe = subscribeDatabaseFailure(fail);
+    const unsubscribeLoss = subscribeDatabaseLoss(() => { if (active) setLoss(pendingDatabaseLoss()); });
+    setLoss(pendingDatabaseLoss());
     void (readiness || checkDatabaseReadable(openDB)).then(() => {
       if (active && !failed) setReady(true);
     }, fail);
-    return () => { active = false; unsubscribe(); };
+    return () => { active = false; unsubscribe(); unsubscribeLoss(); };
   }, [readiness]);
+
+  if (loss) return <main className="database-guard">
+    <section aria-labelledby="database-loss-title">
+      <span className="database-guard-label">SULLYOS · 本地存档</span>
+      <h1 id="database-loss-title">本机数据已被清空</h1>
+      <p role="alert">{loss === 'reported' ? '浏览器检测到本地数据库文件损坏并清空了它' : '这台设备上的本地数据库被浏览器清空了'}，聊天、角色和记忆已不在本机。应用没有执行过重置。</p>
+      <ul>
+        <li>有云端备份或备份文件：继续后在「设置 → 备份与恢复」恢复。</li>
+        <li>恢复之前不要上传新的云备份，空白存档会覆盖较早的备份。</li>
+        <li>设备存储空间不足时容易再次发生，恢复前先腾出空间。</li>
+      </ul>
+      <div className="database-guard-actions">
+        <button type="button" onClick={() => { acknowledgeDatabaseLoss(); location.reload(); }}>继续</button>
+      </div>
+      <DatabaseDiagnosticDetails initiallyOpen />
+    </section>
+  </main>;
 
   if (ready && !failure) return <>{children}</>;
   const duplicateIndex = failure?.message.includes('Index with the same ID already exists');

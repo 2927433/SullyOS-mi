@@ -35,6 +35,7 @@ import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsSha
 import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { isImageValue, migrateDataUrlToRef, putImageBlob, putImageBlobDeduped, useBlobRefUrl } from '../utils/blobRef';
+import { claimLargeImageRoundNotice } from '../utils/chatImageBudget';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
 import { resolveLifeRecordCard } from '../utils/lifeRecords';
 import { isMcdConfigured } from '../utils/mcdMcpClient';
@@ -1772,6 +1773,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             const { token } = await putImageBlobDeduped(blob);
             if (!inputPreferences.autoReply) setShowPanel('none');
             await handleSendText(token, 'image');
+            if (await claimLargeImageRoundNotice([...messages, { role: 'user', type: 'image', content: token }])) {
+                addToast('这一轮图片较大，若回复失败可以减少原图数量', 'info');
+            }
         } catch (err: any) {
             addToast(err.message || '图片处理失败', 'error');
         } finally {

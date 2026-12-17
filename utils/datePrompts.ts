@@ -23,6 +23,7 @@
 import { CharacterProfile, UserProfile, Message, Emoji, DateStyleConfig, DateObservation, DateObserveConfig, DateObserveCustomField } from '../types';
 import { ContextBuilder } from './context';
 import { ChatPrompts } from './chatPrompts';
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { resolveCharTimeZone, nowInTimeZone } from './timezone';
 import { getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from './ttsProvider';
@@ -622,13 +623,13 @@ ${observeBlock}`;
  * 2. 复用 ChatPrompts.buildMessageHistory 压缩各类卡片。
  * 3. 排除最后一条（待重发的 user msg），由调用方单独追加带 System Note 的版本。
  */
-const buildDateHistory = (
+const buildDateHistory = async (
     allMsgs: Message[],
     char: CharacterProfile,
     userProfile: UserProfile | null | undefined,
     emojis: Emoji[],
     useVisionDescriptions: boolean = false,
-): ApiMessage[] => {
+): Promise<ApiMessage[]> => {
     const selected = selectCharacterContextMessages(allMsgs, char);
     const pendingId = allMsgs[allMsgs.length - 1]?.id;
     const historyForBuild = selected.filter(message => message.id !== pendingId);
@@ -641,7 +642,7 @@ const buildDateHistory = (
         undefined,
         { useVisionDescriptions, timeAwarenessEnabled: isDateTimeAwarenessOn(char) },
     );
-    return apiMessages;
+    return fitChatImagesToBudget(apiMessages);
 };
 
 export const DatePrompts = {
@@ -669,7 +670,7 @@ export const DatePrompts = {
         const lastMsg = allMsgs[allMsgs.length - 1];
         const gapHint = dateTimeOn ? getTimeGapHint(lastMsg?.timestamp, charTz) : '';
 
-        const { apiMessages } = ChatPrompts.buildMessageHistory(
+        const { apiMessages: rawApiMessages } = ChatPrompts.buildMessageHistory(
             selected,
             Math.max(1, selected.length),
             char,
@@ -681,6 +682,7 @@ export const DatePrompts = {
                 timeAwarenessEnabled: dateTimeOn,
             },
         );
+        const apiMessages = await fitChatImagesToBudget(rawApiMessages);
 
         // 线下时间感知关掉 → 抑制 buildCoreContext 的时间注入，让见面真正脱离现实时间线（纯架空）
         // conversational 不给：peek 是「用户还没走过去」的第三人称镜头，时间块末尾那句
@@ -750,7 +752,7 @@ ${extraBlock ? `\n${extraBlock}` : ''}${isObserveOn(char) ? `\n${buildObserveBlo
 
         const { char, userProfile, allMsgs, emojis, userText, variant } = input;
 
-        const historyMsgs = buildDateHistory(
+        const historyMsgs = await buildDateHistory(
             allMsgs,
             char,
             userProfile,
