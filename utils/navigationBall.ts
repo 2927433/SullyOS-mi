@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { normalizeNavigationShortcut, type NavigationShortcut } from './navigationShortcuts';
+import { NAV_ENABLED_KEY, NAV_SLOTS_KEY } from './floatingSettings';
 export { NAVIGATION_SLOT_APPS } from './navigationShortcuts';
-const KEY = 'sully_navigation_ball_enabled_v1';
+const KEY = NAV_ENABLED_KEY;
 let enabled: boolean | undefined;
 const listeners = new Set<() => void>();
 function snapshot() {
@@ -34,7 +35,7 @@ export function subscribeNavigationBallPositionReset(listener: () => void) {
   positionResetListeners.add(listener); return () => { positionResetListeners.delete(listener); };
 }
 
-const SLOTS_KEY = 'sully_navigation_ball_slots_v1';
+const SLOTS_KEY = NAV_SLOTS_KEY;
 const EMPTY_SLOTS: readonly (NavigationShortcut | null)[] = [null, null, null, null];
 let slots: readonly (NavigationShortcut | null)[] | undefined;
 const slotListeners = new Set<() => void>();

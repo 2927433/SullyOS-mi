@@ -10,6 +10,8 @@ import { launchNavigationShortcut } from '../../utils/navigationShortcutLaunch';
 import { clampBubblePos, resolveSafeTopInset } from '../../utils/floatingBallBounds';
 import { isIOSStandaloneWebApp, readSafeAreaInsets } from '../../utils/iosStandalone';
 import './NavigationBall.css';
+import NavigationBallFace from './NavigationBallFace';
+import { useNavigationBallAppearance, type NavigationBallAppearance } from '../../utils/navigationBallAppearance';
 
 const POSITION_KEY = NAVIGATION_BALL_POSITION_KEY;
 const SIZE = 44;
@@ -34,9 +36,10 @@ function measure(parent: HTMLElement) {
 type NavigationActions = {
   onBack: () => void; onHome: () => void; onApi: () => void;
   onShortcut: (shortcut: NavigationShortcut) => void; onConfigure: () => void;
+  appearance?: NavigationBallAppearance;
   characters?: readonly ShortcutCharacter[];
 };
-export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onConfigure, characters = [] }: NavigationActions) {
+export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onConfigure, appearance = {}, characters = [] }: NavigationActions) {
   const slots = useNavigationBallSlots();
   const root = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(readPosition);
@@ -117,7 +120,7 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
         latest.current = next; setPosition(next);
       }} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)}
       onClick={event => { if (event.detail !== 0 && suppressClick.current) { suppressClick.current = false; return; } setOpen(value => !value); }}>
-      <span aria-hidden="true" />
+      <NavigationBallFace {...appearance} />
     </button>
     {open && <div className="navigation-ball-panel" role="group" aria-label="快捷导航"
       style={{ left: panelLeft, top: panelTop, width: panelWidth, maxHeight: availableHeight, overflowY: 'auto' }}>
@@ -136,11 +139,12 @@ export function DraggableNavigationBall({ onBack, onHome, onApi, onShortcut, onC
 export default function NavigationBall() {
   const enabled = useNavigationBallEnabled();
   const pickerOpen = useNavigationPickerOpen();
+  const appearance = useNavigationBallAppearance();
   const { isLocked, handleBack, closeApp, openApp, characters = [], setActiveCharacterId, addToast } = useOS();
   const openSettingsAt = (target: 'api' | 'navigation') => { requestSettingsFocus(target); openApp(AppID.Settings); };
   return enabled && !isLocked && !pickerOpen ? <DraggableNavigationBall onBack={handleBack} onHome={closeApp}
     onApi={() => openSettingsAt('api')} characters={characters}
     onShortcut={shortcut => launchNavigationShortcut(shortcut, { characters, openApp, setActiveCharacterId,
       onMissingTarget: () => { addToast('这个角色已不存在，请重新设置槽位', 'error'); openSettingsAt('navigation'); } })}
-    onConfigure={() => openSettingsAt('navigation')} /> : null;
+    onConfigure={() => openSettingsAt('navigation')} appearance={appearance} /> : null;
 }

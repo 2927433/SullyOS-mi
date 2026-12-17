@@ -19,6 +19,12 @@ import {
 } from '../../utils/storageStats';
 import { optimizeResourceStorage, type OptimizeProgress, type OptimizeResult } from '../../utils/storageOptimize';
 import { trackEvent } from '../../utils/analytics';
+import {
+    buildSpaceManagerPlan,
+    cleanUnprotectedGalleryImages,
+    type SpaceManagerCleanupResult,
+    type SpaceManagerPlan,
+} from '../../utils/spaceManager';
 
 /**
  * 算好的结果放模块级缓存：SettingsSection 收起时会把子树整个卸载，
@@ -101,6 +107,13 @@ const StorageUsagePanel: React.FC = () => {
     const [optimizeResult, setOptimizeResult] = useState<OptimizeResult | null>(null);
     const [optimizeError, setOptimizeError] = useState<string | null>(null);
 
+    const [spacePlan, setSpacePlan] = useState<SpaceManagerPlan | null>(null);
+    const [spaceScanning, setSpaceScanning] = useState(false);
+    const [spaceCleaning, setSpaceCleaning] = useState(false);
+    const [spaceProgress, setSpaceProgress] = useState<{ done: number; total: number } | null>(null);
+    const [spaceResult, setSpaceResult] = useState<SpaceManagerCleanupResult | null>(null);
+    const [spaceError, setSpaceError] = useState<string | null>(null);
+
     const aliveRef = useRef(true);
     useEffect(() => {
         aliveRef.current = true;
@@ -177,6 +190,45 @@ const StorageUsagePanel: React.FC = () => {
             if (aliveRef.current) setPersisting(false);
         }
     }, [refreshOverview]);
+
+    const handleSpaceScan = useCallback(async () => {
+        if (spaceScanning || spaceCleaning) return;
+        setSpaceScanning(true);
+        setSpaceError(null);
+        setSpaceResult(null);
+        try {
+            setSpacePlan(await buildSpaceManagerPlan());
+            trackEvent('空间管家扫描本机图片');
+        } catch (error) {
+            setSpaceError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setSpaceScanning(false);
+        }
+    }, [spaceCleaning, spaceScanning]);
+
+    const handleSpaceClean = useCallback(async () => {
+        if (!spacePlan || spaceCleaning || spaceScanning || spacePlan.removable.length === 0) return;
+        const confirmed = typeof window === 'undefined' || window.confirm(
+            `将清理 ${spacePlan.removable.length} 张未收藏相册图片，保留 ${spacePlan.protected.length} 张收藏或关联图片。确定继续吗？`,
+        );
+        if (!confirmed) return;
+        setSpaceCleaning(true);
+        setSpaceError(null);
+        setSpaceResult(null);
+        setSpaceProgress({ done: 0, total: spacePlan.removable.length });
+        try {
+            const result = await cleanUnprotectedGalleryImages(spacePlan, (done, total) => setSpaceProgress({ done, total }));
+            setSpaceResult(result);
+            setSpacePlan(await buildSpaceManagerPlan());
+            trackEvent('空间管家清理本机图片', { 删除: result.removed, 失败: result.failed });
+            await refreshOverview();
+        } catch (error) {
+            setSpaceError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setSpaceCleaning(false);
+            setSpaceProgress(null);
+        }
+    }, [refreshOverview, spaceCleaning, spacePlan, spaceScanning]);
 
     const usage = overview?.usageBytes ?? null;
     const quota = overview?.quotaBytes ?? null;
@@ -295,6 +347,34 @@ const StorageUsagePanel: React.FC = () => {
                         立即刷新
                     </button>
                 )}
+            </div>
+
+            {/* ── 空间管家：清理未收藏相册图片，收藏和关联记录由数据库层保护 ── */}
+            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 mb-3">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-600">空间管家 · 本机图片</span>
+                    <div className="flex items-center gap-1.5">
+                        <button type="button" onClick={() => void handleSpaceScan()} disabled={spaceScanning || spaceCleaning}
+                            className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-500 active:scale-95 transition-all disabled:opacity-50">
+                            {spaceScanning ? '扫描中…' : '扫描'}
+                        </button>
+                        <button type="button" onClick={() => void handleSpaceClean()} disabled={!spacePlan || spacePlan.removable.length === 0 || spaceScanning || spaceCleaning}
+                            className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-100 text-[10px] font-bold text-rose-600 active:scale-95 transition-all disabled:opacity-50">
+                            {spaceCleaning ? '清理中…' : '清理未收藏'}
+                        </button>
+                    </div>
+                </div>
+                <p className={`mt-1.5 text-[10px] leading-relaxed ${spaceError ? 'text-rose-500' : 'text-slate-400'}`}>
+                    {spaceError
+                        ? spaceError
+                        : spaceProgress
+                            ? `正在清理 ${spaceProgress.done}/${spaceProgress.total} 张…`
+                            : spaceResult
+                                ? `已清理 ${spaceResult.removed} 张，保留 ${spaceResult.protected} 张收藏或关联图片${spaceResult.failed ? `，${spaceResult.failed} 张失败` : ''}。`
+                                : spacePlan
+                                    ? `共 ${spacePlan.all.length} 张，可清理 ${spacePlan.removable.length} 张，保留 ${spacePlan.protected.length} 张。`
+                                    : '只清理相册里未被收藏或关联的图片，收藏、聊天关联记录和图片收藏副本会保留。'}
+                </p>
             </div>
 
             {/* ── 细分（折叠） ── */}

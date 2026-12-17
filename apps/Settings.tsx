@@ -1,4 +1,5 @@
 import NavigationBallSettings from '../components/settings/NavigationBallSettings';
+import NavigationBallAppearanceSettings from '../components/settings/NavigationBallAppearanceSettings';
 import { NaiSettingsLauncher } from '../components/nai/NaiWorkspace';
 import { useSettingsFocus } from '../utils/settingsNavigation';
 import ApiPresetGroups from '../components/settings/ApiPresetGroups';
@@ -2102,6 +2103,7 @@ const Settings: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar pb-20">
 
         <NavigationBallSettings characters={characters} loadWorlds={() => DB.getWorlds()} />
+        <NavigationBallAppearanceSettings />
         {/* 外观救急入口统一放在设置顶部，无需进入已被错误 CSS 遮住的聊天或日记。 */}
         <SettingsSection
             title="外观急救"

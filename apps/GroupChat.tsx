@@ -47,6 +47,13 @@ import { ImageViewer } from '../components/chat/ChatImage';
 import { useBlobRefUrl, migrateDataUrlToRef } from '../utils/blobRef';
 import { claimLargeImageRoundNotice } from '../utils/chatImageBudget';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
+import {
+    CONTENT_FAVORITES_CHANGED_EVENT,
+    contentFavoriteIdForMessage,
+    listContentFavorites,
+    removeContentFavoriteById,
+    saveMessageContentFavorite,
+} from '../utils/contentFavorites';
 import ChromeCssEditor from '../components/chat/ChromeCssEditor';
 import WhiteboxSoundEditor from '../components/chat/WhiteboxSoundEditor';
 import HtmlCard from '../components/chat/HtmlCard';
@@ -553,6 +560,7 @@ const GroupChat: React.FC = () => {
     const [modalType, setModalType] = useState<'none' | 'create' | 'settings' | 'transfer' | 'member_select' | 'message-options' | 'edit-message' | 'packet-detail' | 'chrome-css' | 'chrome-sound' | 'html-prompt' | 'help'>('none');
     const [tempHtmlPrompt, setTempHtmlPrompt] = useState('');
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+    const [contentFavoriteIds, setContentFavoriteIds] = useState<Set<string>>(new Set());
     const [replyTarget, setReplyTarget] = useState<Message | null>(null);
     const [editContent, setEditContent] = useState('');
     const [preserveContext, setPreserveContext] = useState(true);
@@ -577,6 +585,16 @@ const GroupChat: React.FC = () => {
     const [selectedMsgIds, setSelectedMsgIds] = useState<Set<number>>(new Set());
     const [voiceDialogueLines, setVoiceDialogueLines] = useState<DialogueLine[] | null>(null);
     useEffect(() => { setVoiceDialogueLines(null); }, [activeGroup?.id, view]);
+
+    useEffect(() => {
+        const refreshContentFavoriteIds = async () => {
+            const items = await listContentFavorites().catch(() => []);
+            setContentFavoriteIds(new Set(items.map(item => item.id)));
+        };
+        void refreshContentFavoriteIds();
+        window.addEventListener(CONTENT_FAVORITES_CHANGED_EVENT, refreshContentFavoriteIds);
+        return () => window.removeEventListener(CONTENT_FAVORITES_CHANGED_EVENT, refreshContentFavoriteIds);
+    }, []);
 
     // Data State
     const [emojis, setEmojis] = useState<{name: string, url: string, categoryId?: string}[]>([]);
@@ -733,6 +751,30 @@ const GroupChat: React.FC = () => {
         setSelectedMessage(null);
         addToast('已复制到剪贴板', 'success');
         trackEvent('复制一条群消息文字');
+    };
+
+    const handleToggleContentFavorite = async () => {
+        if (!selectedMessage?.id) return;
+        const favoriteId = contentFavoriteIdForMessage(selectedMessage);
+        try {
+            if (contentFavoriteIds.has(favoriteId)) {
+                await removeContentFavoriteById(favoriteId);
+                setContentFavoriteIds(previous => {
+                    const next = new Set(previous);
+                    next.delete(favoriteId);
+                    return next;
+                });
+                addToast(selectedMessage.type === 'image' ? '已取消收藏图片' : '已取消收藏群消息', 'info');
+            } else {
+                await saveMessageContentFavorite(selectedMessage, nameOf(selectedMessage.charId));
+                setContentFavoriteIds(previous => new Set(previous).add(favoriteId));
+                addToast(selectedMessage.type === 'image' ? '已收藏图片（仅保存引用）' : '已收藏群消息', 'success');
+                trackEvent(selectedMessage.type === 'image' ? '收藏群聊图片' : '收藏群聊消息');
+            }
+        } catch (error) {
+            console.warn('[GroupChat] favorite content failed', error);
+            addToast('收藏失败，请稍后重试', 'error');
+        }
     };
 
     const handleEnterSelectionMode = () => {
@@ -2286,6 +2328,18 @@ ${memberTimeline || '(暂无互动记录)'}
                     <button onClick={handleEnterSelectionMode} className="w-full py-3 bg-slate-50 text-slate-700 font-medium rounded-2xl active:bg-slate-100 transition-colors flex items-center justify-center gap-2">
                         多选 / 批量删除
                     </button>
+                    {selectedMessage && (selectedMessage.type === 'text' || selectedMessage.type === 'image') && (
+                        <button
+                            onClick={() => {
+                                void handleToggleContentFavorite();
+                                setModalType('none');
+                                setSelectedMessage(null);
+                            }}
+                            className="w-full py-3 bg-amber-50 text-amber-700 font-medium rounded-2xl active:bg-amber-100 transition-colors flex items-center justify-center gap-2"
+                        >
+                            {contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)) ? '取消收藏' : '收藏消息'}
+                        </button>
+                    )}
                     {selectedMessage?.type === 'text' && (
                         <button onClick={handleCopyMessage} className="w-full py-3 bg-slate-50 text-slate-700 font-medium rounded-2xl active:bg-slate-100 transition-colors flex items-center justify-center gap-2">
                             复制文字
