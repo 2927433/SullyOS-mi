@@ -25,6 +25,23 @@ const DURABLE_WRITERS = [
     'saveSong',
 ] as const;
 
+// km 自己的扩展表也必须等待事务提交。这里覆盖健康记录、备份关联数据、彼方和常用设置，
+// 避免后续新增的简单 put/delete 又回到“请求发出就算成功”的写法。
+const KM_TRANSACTION_WRITERS = [
+    'deleteCharacter', 'saveGroup', 'deleteGroup', 'saveSocialPost', 'deleteSocialPost', 'clearSocialPosts',
+    'deleteEmoji', 'saveEmojiCategory', 'deleteTheme', 'saveJournalSticker', 'deleteJournalSticker',
+    'saveDiary', 'deleteDiary', 'saveTask', 'deleteTask', 'saveRoomTodo', 'saveRoomNote', 'deleteRoomNote',
+    'deleteDailySchedule', 'saveHotNewsSnapshot', 'saveHandbook', 'deleteHandbook', 'saveTracker', 'deleteTracker',
+    'saveTrackerEntry', 'deleteTrackerEntry', 'saveLifeRecord', 'deleteLifeRecord', 'saveMedPlan', 'deleteMedPlan',
+    'saveLifeRecordSettings', 'saveCourse', 'deleteCourse', 'saveQuiz', 'deleteQuiz', 'saveGame', 'deleteGame',
+    'saveWorldbook', 'deleteWorldbook', 'deleteStoryTheaterPreset', 'deleteStoryTheaterMask', 'saveNovel', 'deleteNovel',
+    'deleteVRNovel', 'saveVRAnnotation', 'deleteVRAnnotation', 'deleteCustomCreatorPart', 'saveVRMusicRoom',
+    'saveVRGuestbook', 'clearVRGuestbook', 'saveVRScript', 'deleteVRScript', 'saveVRStagedPlay', 'deleteVRStagedPlay',
+    'saveVRPreset', 'deleteVRPreset', 'saveVRLetter', 'deleteVRLetter', 'saveVRApiConfig', 'setVRApiLog',
+    'appendVRApiLog', 'clearVRApiLog', 'saveVRSettingRecord', 'saveTransaction', 'deleteTransaction', 'deleteSong',
+    'saveGuidebookSession', 'deleteGuidebookSession', 'clearLifeSimState',
+] as const;
+
 const originalPut = IDBObjectStore.prototype.put;
 
 /**
@@ -146,6 +163,22 @@ describe('源码锚点：六个写函数都得等事务完成', () => {
             expect(body).toMatch(/\.oncomplete\s*=/);
             expect(body).toMatch(/\.onerror\s*=/);
             expect(body).toMatch(/\.onabort\s*=/);
+        });
+    }
+});
+
+describe('源码锚点：km 扩展表写入都得等事务完成', () => {
+    function sliceMember(name: string): string {
+        const start = DB_SOURCE.indexOf(`\n  ${name}: async (`);
+        expect(start, `db.ts 里找不到 ${name}`).toBeGreaterThan(-1);
+        const end = DB_SOURCE.indexOf('\n  },', start);
+        expect(end, `${name} 的函数体没找到结尾`).toBeGreaterThan(start);
+        return DB_SOURCE.slice(start, end);
+    }
+
+    for (const name of KM_TRANSACTION_WRITERS) {
+        it(`${name} 使用统一 transactionDone`, () => {
+            expect(sliceMember(name)).toContain('transactionDone(');
         });
     }
 });

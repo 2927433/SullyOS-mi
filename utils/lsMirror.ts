@@ -38,6 +38,10 @@ export const MIRRORED_KEYS: readonly string[] = [
     'os_remote_vector_config',
     'os_cloud_backup_config',            // 丢了连"从云端恢复"都要重新配
     'os_dream_collection',               // 梦境盲盒收藏册（账号级图鉴，纯积累不可再生）
+    'os_pending_diary_writes',           // 待写日记队列，后台发送前不能丢失
+    'os_char_groups_expanded',           // 角色分组展开状态
+    'os_app_lock_settings_v1',           // 应用锁设置
+    'os_app_locks_v1',                   // 应用锁状态
     'world_home_api',                    // 家园全局 API 覆盖
     'world_custom_styles',               // 家园自定义文风收藏
     'study_api_config',
@@ -61,6 +65,7 @@ export const MIRRORED_KEYS: readonly string[] = [
     'vr_sar_simulations_v1',
     'vr_fishing_simple_mode',
     'vr_sar_session_theme_v1',
+    'vr_sar_club_state_v1',
     'sar-garden-guide-v1',
     'sar-facility-guide-water-v1',
     'sar-facility-guide-garden-v1',
@@ -90,9 +95,14 @@ export const MIRRORED_KEYS: readonly string[] = [
     // 彼方邮局身份与信号坠落处归属
     'vr_po_base',
     'vr_po_device',
+    'vr_po_admin_token',
     'signal_my_authorship',
     'signal_my_lines',
+    'signal_whisper',
     'signal_notice_ack',
+    'world_tick_slots',
+    'world_tick_fired',
+    'vr_fail_streak',
     // 网络代理、搜索与其它全局偏好
     'sully_proxy_worker_url',
     'browser_brave_key',
@@ -113,6 +123,7 @@ export const MIRRORED_KEYS: readonly string[] = [
     'tama_board_fg',
     'tama_accent_hue',
     'sully-beauty-author-identity-v1',
+    'sully-beauty-author-session-v1',
     'sully-beauty-usage-v1',
     'sully-beauty-repo-status-v1',
     'sully-beauty-author-defaults-v1',
@@ -120,6 +131,13 @@ export const MIRRORED_KEYS: readonly string[] = [
     'sullyos_chat_wardrobe_guide_v2_done',
     'sully-beauty-catalog-notice-v1',
     'sully-beauty-author-notice-v1',
+    'sullyos_notice_custom_app_model_usage_v1',
+    'sullyos_notice_custom_app_revoke_ack_v1',
+    'sully_navigation_ball_appearance_v1',
+    'sully.home.photo-look-library.v1',
+    'sully.home.photo-lettering.v1',
+    'sully_story_theater_appearance_v1',
+    'sully-call-preferences-v1',
     // 免责声明、引导与版本更新公告已读标记（防清 localStorage 后重弹历史更新队列）
     'sullyos_disclaimer_accepted',
     'os_first_use_memory_guide_v1',
