@@ -3,6 +3,7 @@ import { useOS } from '../context/OSContext';
 import { extractContent, safeFetchJson } from '../utils/safeApi';
 import { DB } from '../utils/db';
 import { AppID } from '../types';
+import { parseMarkdownInline } from '../utils/markdownLite';
 
 type Tab = 'tarot' | 'stars' | 'dream';
 type ApiChoice = { id?: string; baseUrl?: string; apiKey?: string; model?: string; apiUrl?: string; endpoint?: string; provider?: string; apiType?: string };
@@ -195,7 +196,23 @@ const AstrologyApp: React.FC = () => {
     await DB.saveMessage({ charId: shareChar, role: 'user', type: 'text', content: `【星梦集·塔罗解读】\n问题：${question || '今日抽牌'}\n牌面：${spread.map((card, index) => `${positionsLabel(index)}·${card.name}`).join(' / ')}\n\n${result}` });
     setActiveCharacterId(shareChar); openApp(AppID.Chat);
   };
-  const renderReading = (text: string) => text.split('\n').map((line, index) => { const heading = line.match(/^#{2,6}\s*(.*)$/); if (heading) return <div key={index} className="mb-2 mt-5 text-lg font-semibold tracking-wide text-[#9b6871]">{heading[1]}</div>; if (/^\s*[-*>]/.test(line)) return <div key={index} className="my-1 pl-4 text-[#735961]">• {line.replace(/^\s*[-*>]\s*/, '')}</div>; return <div key={index} className="min-h-[1.4em]">{line || '\u00a0'}</div>; });
+  const renderInline = (line: string, keyPrefix: string) => parseMarkdownInline(line).map((token, tokenIndex) => {
+    const key = `${keyPrefix}-${tokenIndex}`;
+    if (token.kind === 'bold') return <strong key={key} className="font-semibold">{token.text}</strong>;
+    if (token.kind === 'italic') return <em key={key} className="italic">{token.text}</em>;
+    if (token.kind === 'code') return <code key={key} className="rounded bg-[#f3e5e2] px-1 py-0.5 font-mono text-[.92em]">{token.text}</code>;
+    return <React.Fragment key={key}>{token.text}</React.Fragment>;
+  });
+  const renderReading = (text: string) => text.split('\n').map((rawLine, index) => {
+    const line = rawLine.trimEnd();
+    const heading = line.match(/^#{1,6}\s+(.+)$/);
+    if (heading) return <div key={index} className="mb-2 mt-5 text-lg font-semibold tracking-wide text-[#9b6871]">{renderInline(heading[1], `heading-${index}`)}</div>;
+    const quote = line.match(/^\s*>\s+(.+)$/);
+    if (quote) return <div key={index} className="my-1 border-l-2 border-[#d7aeb0] pl-3 italic text-[#735961]">{renderInline(quote[1], `quote-${index}`)}</div>;
+    const list = line.match(/^\s*(?:[-+*]|[•·◦])\s+(.+)$/);
+    if (list) return <div key={index} className="my-1 pl-4 text-[#735961]">• {renderInline(list[1], `list-${index}`)}</div>;
+    return <div key={index} className="min-h-[1.4em]">{line ? renderInline(line, `line-${index}`) : '\u00a0'}</div>;
+  });
 
   return <div className="h-full w-full overflow-auto text-[#6f4c56]" style={{ background: 'radial-gradient(circle at 18% 0%, #f7e0e3 0, transparent 35%), radial-gradient(circle at 90% 16%, #f4e8dd 0, transparent 34%), #fffaf4' }}>
     <div className="mx-auto min-h-full max-w-3xl px-3 py-3 sm:px-6 sm:py-6">
