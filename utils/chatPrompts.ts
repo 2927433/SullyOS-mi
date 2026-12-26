@@ -1396,6 +1396,11 @@ ${voiceActingGuide()}`;
                             const userBlock = userText ? `${uName}的那页写道：\n「${userText}」` : `${uName}那页是空的`;
                             const charBlock = charText ? `你的那页回道：\n「${charText}」` : `你那页是空的`;
                             content = `${timeStr} [交换日记 ${card.date || ''}] ${uName}和你通过【交换日记】app 交换了一篇日记，这是一次正式的、留下记录的互动。\n${userBlock}\n${charBlock}\n（这是你们之间真实发生过的事，可以在后续聊天中自然提及。）`;
+                        } else if (card?.type === 'dream_reading_card') {
+                            const uName = userProfile?.name || '用户';
+                            const dreamText = String(card.dream || '').trim();
+                            const readingText = String(card.reading || '').trim();
+                            content = `${timeStr} [星梦集互动记录] ${uName}把自己记录的梦境和星梦集的解梦笔记分享给了你。这不是普通的文字输入，而是一次邀请你参与的互动。你可以先回应梦境里让你在意的细节，再结合你们的关系和语气自然聊下去，不必机械复述整张卡片，也不要把解梦里的推测当成确定事实。\n梦境记录：\n${dreamText || '（没有附上梦境原文）'}\n解梦笔记：\n${readingText || '（没有附上解梦笔记）'}\n（请把这次分享当成你们之间真实发生的一次星梦集互动，可以表达好奇、安慰、联想或追问。）`;
                         } else if (card?.type === 'guidebook_card') {
                             const diff = (card.finalAffinity ?? 0) - (card.initialAffinity ?? 0);
                             const uName = userProfile?.name || '用户';

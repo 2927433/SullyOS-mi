@@ -1,10 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.29';
+export const MI_RELEASE_ID='km1.30';
 // A new deployment can share the product version, so receipt follows the actual build.
 export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.29 · 解梦结果分享更新';
+export const MI_RELEASE_TITLE='km1.30 · 星梦集互动卡片';
 export const MI_RELEASE_ITEMS=[
- ['解梦分享给角色','解梦结果现在可以选择角色分享到聊天，梦境原文和解梦笔记会一起保存。'],
- ['保留 Markdown 渲染','星梦集继续支持粗体、斜体、标题和列表的正常显示。'],
- ['输出限制保持开放','客户端继续不发送 max_tokens 或 maxOutputTokens，最终长度交给所选模型和服务商。'],
+ ['解梦互动卡片','分享解梦结果时会生成星梦集模块卡片，不再显示成一条普通的用户输入。'],
+ ['角色可理解互动','聊天上下文会把这次分享标记为真实的星梦集互动，角色可以自然回应、安慰和继续追问。'],
+ ['保留完整内容','卡片和聊天上下文都会保留梦境原文与解梦笔记。'],
 ] as const;

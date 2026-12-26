@@ -199,11 +199,20 @@ const AstrologyApp: React.FC = () => {
   };
   const shareDream = async () => {
     if (!result || !dreamShareChar) return;
+    const card = {
+      type: 'dream_reading_card',
+      title: '星梦集 · 解梦馆',
+      dream,
+      reading: result,
+      readerName: dreamCharacter?.name || '星梦集',
+      createdAt: Date.now(),
+    };
     await DB.saveMessage({
       charId: dreamShareChar,
-      role: 'user',
-      type: 'text',
-      content: `【星梦集·解梦馆】\n梦境记录：\n${dream}\n\n解梦笔记：\n${result}`,
+      role: 'system',
+      type: 'score_card',
+      content: JSON.stringify(card),
+      metadata: { scoreCard: card, source: 'astrology-dream-share' },
     });
     setActiveCharacterId(dreamShareChar);
     openApp(AppID.Chat);

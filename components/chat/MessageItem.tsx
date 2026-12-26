@@ -1391,6 +1391,34 @@ const MessageItem = React.memo(({
                     </div>
                 );
             }
+            if (scoreData?.type === 'dream_reading_card') {
+                const dreamText = String(scoreData.dream || '').trim();
+                const readingText = String(scoreData.reading || '').trim();
+                return (
+                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                        {selectionMode && (
+                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                </div>
+                            </div>
+                        )}
+                        <div className="w-full px-4 my-3" {...interactionProps}>
+                            <article className="mx-auto w-full max-w-[min(92vw,34rem)] overflow-hidden rounded-[24px] border border-[#e6c6c8] bg-gradient-to-b from-[#fffaf8] via-[#fff] to-[#f9eeec] shadow-[0_10px_30px_rgba(173,116,124,.16)]">
+                                <header className="border-b border-[#edd9d5] bg-[#f8e8e7]/70 px-4 py-3">
+                                    <div className="text-[9px] uppercase tracking-[.28em] text-[#b4878e]">DREAM NOTE · 星梦集互动</div>
+                                    <div className="mt-1 flex items-center justify-between gap-2"><strong className="text-sm text-[#79525d]">{scoreData.title || '解梦馆'}</strong><span className="text-[10px] text-[#b18b91]">{scoreData.readerName || '星梦集'}</span></div>
+                                </header>
+                                <div className="space-y-3 px-4 py-3 text-[12px] leading-6 text-[#59454a]">
+                                    <section><div className="mb-1 text-[10px] font-semibold tracking-[.16em] text-[#a87982]">梦境记录</div><div className="whitespace-pre-wrap rounded-2xl border border-[#f0ded9] bg-white/75 px-3 py-2.5">{dreamText || '未留下梦境原文'}</div></section>
+                                    <section><div className="mb-1 text-[10px] font-semibold tracking-[.16em] text-[#a87982]">解梦笔记</div><div className="whitespace-pre-wrap rounded-2xl border border-[#ead5d1] bg-[#fff8f5]/85 px-3 py-2.5">{readingText || '暂时没有解梦笔记'}</div></section>
+                                </div>
+                                <footer className="border-t border-[#edd9d5] px-4 py-2 text-[10px] text-[#b18b91]">这是一张可以继续聊的星梦集互动记录</footer>
+                            </article>
+                        </div>
+                    </div>
+                );
+            }
             if (scoreData?.type === 'diary_card') {
                 const dateParts = (scoreData.date || '').split('-');
                 const monthDay = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : (scoreData.date || '');
