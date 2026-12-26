@@ -39,7 +39,7 @@ const tabs: { id: Tab; label: string; sub: string; icon: string }[] = [
 const cards: TarotCard[] = [
   { name: '愚者', keyword: '新的旅程', note: '相信第一步的直觉。', glyph: '✧' }, { name: '魔术师', keyword: '把想法变成现实', note: '你手里已经有足够的工具。', glyph: '☿' },
   { name: '女祭司', keyword: '安静的知道', note: '先听见心里的声音，再决定。', glyph: '☾' }, { name: '皇后', keyword: '滋养与丰盛', note: '让关系和生活留一点柔软。', glyph: '❀' },
-  { name: '皇帝', keyword: '边界与秩序', note: '把重要的事情放回自己的掌控。', glyph: '♜' }, { name: '恋人', keyword: '彼此选择', note: '诚实、靠近，也保留空间。', glyph: '♡' },
+  { name: '皇帝', keyword: '边界与秩序', note: '把重要的事情放回自己的掌控。', glyph: '♜' }, { name: '教皇', keyword: '传统与信念', note: '在经验、规则与传承中寻找答案。', glyph: '♝' }, { name: '恋人', keyword: '彼此选择', note: '诚实、靠近，也保留空间。', glyph: '♡' },
   { name: '战车', keyword: '向前', note: '方向明确时，犹豫会变轻。', glyph: '✦' }, { name: '力量', keyword: '温柔的勇气', note: '不必大声，也可以坚持。', glyph: '∞' },
   { name: '隐者', keyword: '回到内心', note: '暂时独处，是为了找回自己的灯。', glyph: '⌁' }, { name: '命运之轮', keyword: '流动', note: '变化正在打开另一种可能。', glyph: '◉' },
   { name: '正义', keyword: '如实看见', note: '平衡不是冷漠，而是清楚。', glyph: '⚖' }, { name: '倒吊人', keyword: '换个角度', note: '暂停并不等于后退。', glyph: '⋈' },
