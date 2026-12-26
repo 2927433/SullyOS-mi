@@ -74,3 +74,21 @@ describe('normalizeMessageContent · webpage_card', () => {
     expect(out).not.toContain('网页正文');
   });
 });
+
+describe('normalizeMessageContent · 星梦集卡片', () => {
+  it('解梦卡片保留梦境和解梦笔记，供记忆宫殿压缩', () => {
+    const out = normalizeMessageContent(mk('score_card', JSON.stringify({ type: 'dream_reading_card', dream: '我在雨里奔跑', reading: '这可能和近期压力有关', readerName: '小夏' }), { scoreCard: { type: 'dream_reading_card', dream: '我在雨里奔跑', reading: '这可能和近期压力有关', readerName: '小夏' } }), '角色', '我');
+    expect(out).toContain('[星梦集·解梦互动]');
+    expect(out).toContain('我在雨里奔跑');
+    expect(out).toContain('这可能和近期压力有关');
+  });
+
+  it('塔罗卡片保留问题、牌面和完整解读，供记忆宫殿压缩', () => {
+    const card = { type: 'tarot_reading_card', question: '我们会和好吗？', cards: [{ position: '过去', name: '恋人', keyword: '彼此选择' }], reading: '这组牌提示双方仍有连接', readerName: '星梦集' };
+    const out = normalizeMessageContent(mk('score_card', JSON.stringify(card), { scoreCard: card }), '角色', '我');
+    expect(out).toContain('[星梦集·塔罗互动]');
+    expect(out).toContain('我们会和好吗？');
+    expect(out).toContain('过去：恋人（彼此选择）');
+    expect(out).toContain('这组牌提示双方仍有连接');
+  });
+});

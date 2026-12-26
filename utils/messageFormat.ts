@@ -174,6 +174,20 @@ export function normalizeMessageContent(
                 const charBlock = charTextPart ? `${charName}回道：「${charTextPart}」` : `${charName}那页是空的`;
                 return `[交换日记 ${card.date || ''}] ${uName}和${charName}今天通过【交换日记】交换了一篇日记。${userBlock} ${charBlock}`;
             }
+            if (card?.type === 'dream_reading_card') {
+                const dreamText = String(card.dream || '').trim();
+                const readingText = String(card.reading || '').trim();
+                const readerName = String(card.readerName || '星梦集').trim();
+                return `[星梦集·解梦互动] ${userName}把一次梦境记录和${readerName}的解梦笔记分享给了${charName}。请把它视为一次真实的星梦集互动经历，保留梦境细节、情绪线索和解梦中的联想，不把推测当成确定事实。\n梦境记录：\n${dreamText || '（没有附上梦境原文）'}\n解梦笔记：\n${readingText || '（没有附上解梦笔记）'}`;
+            }
+            if (card?.type === 'tarot_reading_card') {
+                const cardsText = (Array.isArray(card.cards) ? card.cards : [])
+                    .map((item: any) => `${item.position || '牌位'}：${item.name || '未知牌'}${item.keyword ? `（${item.keyword}）` : ''}`)
+                    .join('；');
+                const readingText = String(card.reading || '').trim();
+                const readerName = String(card.readerName || '星梦集').trim();
+                return `[星梦集·塔罗互动] ${userName}把一次塔罗抽牌和${readerName}的解读分享给了${charName}。请把它视为一次真实的星梦集互动经历，保留问题、牌面和解读中的关系线索，不把占卜联想当成确定预言。\n${userName}的问题：${card.question || '今日抽牌'}\n牌面：${cardsText || '（没有附上牌面）'}\n塔罗解读：\n${readingText || '（没有附上解读笔记）'}`;
+            }
             if (card?.type === 'like520_card') {
                 // 520 特别活动：那个"小小的下午"+ char 给 user 的信。信的内容是这次活动的母题落点，
                 // 归档 / 月度总结 / 向量召回都应该读到它，否则只是一个"[系统卡片]"占位会让前后文断层。
