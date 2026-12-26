@@ -1401,6 +1401,11 @@ ${voiceActingGuide()}`;
                             const dreamText = String(card.dream || '').trim();
                             const readingText = String(card.reading || '').trim();
                             content = `${timeStr} [星梦集互动记录] ${uName}把自己记录的梦境和星梦集的解梦笔记分享给了你。这不是普通的文字输入，而是一次邀请你参与的互动。你可以先回应梦境里让你在意的细节，再结合你们的关系和语气自然聊下去，不必机械复述整张卡片，也不要把解梦里的推测当成确定事实。\n梦境记录：\n${dreamText || '（没有附上梦境原文）'}\n解梦笔记：\n${readingText || '（没有附上解梦笔记）'}\n（请把这次分享当成你们之间真实发生的一次星梦集互动，可以表达好奇、安慰、联想或追问。）`;
+                        } else if (card?.type === 'tarot_reading_card') {
+                            const uName = userProfile?.name || '用户';
+                            const cardsText = (Array.isArray(card.cards) ? card.cards : []).map((item: any) => `${item.position || '牌位'}：${item.name || '未知牌'}${item.keyword ? `（${item.keyword}）` : ''}`).join('；');
+                            const readingText = String(card.reading || '').trim();
+                            content = `${timeStr} [星梦集塔罗互动记录] ${uName}把一次塔罗抽牌和解读分享给了你。这是一张邀请你参与回应的互动卡片，不是普通的文字输入。你可以结合你们的关系自然回应问题、牌面或解读，不必机械复述，也不要把占卜内容当成确定预言。\n${uName}的问题：${card.question || '今日抽牌'}\n牌面：${cardsText || '（没有附上牌面）'}\n塔罗解读：\n${readingText || '（没有附上解读）'}\n（请把这次分享当成你们之间真实发生的一次星梦集互动，可以表达好奇、安慰、联想或继续追问。）`;
                         } else if (card?.type === 'guidebook_card') {
                             const diff = (card.finalAffinity ?? 0) - (card.initialAffinity ?? 0);
                             const uName = userProfile?.name || '用户';

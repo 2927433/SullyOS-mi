@@ -194,7 +194,22 @@ const AstrologyApp: React.FC = () => {
   const openReading = (item: SavedReading) => { setQuestion(item.question || ''); setSelectedChar(item.char || ''); setSpread(hydrateCards(item.cards)); setPickedSlots([0, 1, 2]); setResult(item.text || ''); setTab('tarot'); setHistoryOpen(false); };
   const shareReading = async () => {
     if (!result || !shareChar) return;
-    await DB.saveMessage({ charId: shareChar, role: 'user', type: 'text', content: `【星梦集·塔罗解读】\n问题：${question || '今日抽牌'}\n牌面：${spread.map((card, index) => `${positionsLabel(index)}·${card.name}`).join(' / ')}\n\n${result}` });
+    const card = {
+      type: 'tarot_reading_card',
+      title: '星梦集 · 塔罗解读',
+      question: question || '今日抽牌',
+      cards: spread.map((card, index) => ({ position: positionsLabel(index), name: card.name, keyword: card.keyword, glyph: card.glyph })),
+      reading: result,
+      readerName: chosenCharacter?.name || '星梦集',
+      createdAt: Date.now(),
+    };
+    await DB.saveMessage({
+      charId: shareChar,
+      role: 'system',
+      type: 'score_card',
+      content: JSON.stringify(card),
+      metadata: { scoreCard: card, source: 'astrology-tarot-share' },
+    });
     setActiveCharacterId(shareChar); openApp(AppID.Chat);
   };
   const shareDream = async () => {

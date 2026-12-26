@@ -1419,6 +1419,35 @@ const MessageItem = React.memo(({
                     </div>
                 );
             }
+            if (scoreData?.type === 'tarot_reading_card') {
+                const cardItems = Array.isArray(scoreData.cards) ? scoreData.cards : [];
+                const readingText = String(scoreData.reading || '').trim();
+                return (
+                    <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
+                        {selectionMode && (
+                            <div className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={() => onToggleSelect(m.id)}>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected ? 'bg-primary border-primary' : 'border-slate-300 bg-white/80'}`}>
+                                    {isSelected && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}
+                                </div>
+                            </div>
+                        )}
+                        <div className="w-full px-4 my-3" {...interactionProps}>
+                            <article className="mx-auto w-full max-w-[min(92vw,34rem)] overflow-hidden rounded-[24px] border border-[#d8c5e8] bg-gradient-to-b from-[#fcf8ff] via-[#fff] to-[#f3ebfb] shadow-[0_10px_30px_rgba(126,97,164,.16)]">
+                                <header className="border-b border-[#e5d9ef] bg-[#eee5f8]/70 px-4 py-3">
+                                    <div className="text-[9px] uppercase tracking-[.28em] text-[#9d82b2]">TAROT NOTE · 星梦集互动</div>
+                                    <div className="mt-1 flex items-center justify-between gap-2"><strong className="text-sm text-[#6e527e]">{scoreData.title || '塔罗解读'}</strong><span className="text-[10px] text-[#a38db1]">{scoreData.readerName || '星梦集'}</span></div>
+                                    <div className="mt-2 rounded-xl bg-white/70 px-3 py-2 text-[11px] leading-5 text-[#775f84]">问题：{scoreData.question || '今日抽牌'}</div>
+                                </header>
+                                <div className="space-y-3 px-4 py-3 text-[12px] leading-6 text-[#59445f]">
+                                    <section><div className="mb-1 text-[10px] font-semibold tracking-[.16em] text-[#9776aa]">牌面</div><div className="grid gap-2 sm:grid-cols-3">{cardItems.map((item: any, index: number) => <div key={`${item.name || 'card'}-${index}`} className="rounded-2xl border border-[#e7d9f0] bg-white/75 px-3 py-2"><div className="text-[10px] text-[#a088b0]">{item.position || `第${index + 1}张`}</div><div className="mt-0.5 text-sm font-semibold text-[#6d4d7b]">{item.glyph ? `${item.glyph} ` : ''}{item.name || '未知牌'}</div>{item.keyword && <div className="text-[10px] text-[#a38db1]">{item.keyword}</div>}</div>)}</div></section>
+                                    <section><div className="mb-1 text-[10px] font-semibold tracking-[.16em] text-[#9776aa]">解读笔记</div><div className="whitespace-pre-wrap rounded-2xl border border-[#e2d4ec] bg-[#fffaff]/85 px-3 py-2.5">{readingText || '暂时没有解读笔记'}</div></section>
+                                </div>
+                                <footer className="border-t border-[#e5d9ef] px-4 py-2 text-[10px] text-[#a38db1]">这是一张可以继续聊的星梦集互动记录</footer>
+                            </article>
+                        </div>
+                    </div>
+                );
+            }
             if (scoreData?.type === 'diary_card') {
                 const dateParts = (scoreData.date || '').split('-');
                 const monthDay = dateParts.length === 3 ? `${dateParts[1]}/${dateParts[2]}` : (scoreData.date || '');
