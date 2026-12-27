@@ -32,4 +32,10 @@ describe('Vibe 分组资料库',()=>{
  it('遇到不支持的蒙版或编码模型不悄悄丢弃',async()=>{
   const data=official() as any;data.vibes[0].importInfo.mask='mask';await expect(importNaiVibeGroups(JSON.stringify(data))).rejects.toThrow('蒙版');delete data.vibes[0].importInfo.mask;data.vibes[0].encodings={v5full:{unknown:{encoding:btoa('x')}}};await expect(importNaiVibeGroups(JSON.stringify(data))).rejects.toThrow('V4 / V4.5');
  });
+ it('兼容 V4.5 Full 的不同官方键格式并保留四个 Vibe',async()=>{
+  const data:any={identifier:'novelai-vibe-transfer-bundle',version:1,vibes:['v4-5-full','v45full','v4_5_full','v4.5-full'].map((key,index)=>({identifier:'novelai-vibe-transfer',version:1,type:'encoding',name:'Vibe '+index,encodings:{[key]:{unknown:{encoding:btoa('encoded-'+index)}}},importInfo:{model:'nai-diffusion-4-5-full',strength:0.6,information_extracted:0.7}}))};
+  const [group]=await importNaiVibeGroups(JSON.stringify(data));
+  expect(group.references).toHaveLength(4);
+  expect(group.references.every(ref=>ref.vibeEncodings?.some(item=>item.model==='nai-diffusion-4-5-full'))).toBe(true);
+ });
 });
