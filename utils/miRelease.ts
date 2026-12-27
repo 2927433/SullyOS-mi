@@ -1,11 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.40';
+export const MI_RELEASE_ID='km1.41';
 // A new deployment can share the product version, so receipt follows the actual build.
 export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.40 · 音乐日推聊天联动';
+export const MI_RELEASE_TITLE='km1.41 · NAI 与 GPT 生图分离';
 export const MI_RELEASE_ITEMS=[
- ['角色音乐日推','音乐 App 新增角色选择入口，会结合角色音乐人格、角色歌单和你分享过的歌曲挑选今日推荐。'],
- ['可播放推荐卡片','支持整组播放、喜欢、跳过、加入角色歌单和发送为聊天里的音乐推荐卡片。'],
- ['聊天触发与卡片互动','可从聊天功能面板或输入“让 ta 挑今天的歌”触发，卡片支持喜欢、跳过和“和 ta 聊聊”。'],
- ['反馈学习与记忆隔离','喜欢和跳过按角色在音乐模块本机学习，影响后续选曲，不写入记忆宫殿，也不改变原有记忆流程。'],
+ ['生图入口分离','NAI 生图和 GPT 生图在设置页与聊天加号中分别进入、分别配置，不再共用一个切换入口。'],
+ ['NAI 原始 PNG 一键导入','读取原始 PNG 的 Comment、模型、Seed、尺寸、采样、负面词和提示词，并填入 NAI 生图表单。'],
+ ['本机元数据解析','NAI 图片元数据只在本机解析，不上传图片，不修改已有聊天、相册和记忆宫殿数据。'],
 ] as const;

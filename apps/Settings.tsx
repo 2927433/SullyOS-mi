@@ -2814,7 +2814,7 @@ const Settings: React.FC = () => {
             </svg>
         </button>
 
-        <SettingsSection title="NovelAI 生图" icon={<span aria-hidden="true">✦</span>}>
+        <SettingsSection title="AI 生图" icon={<span aria-hidden="true">✦</span>}>
             <NaiSettingsLauncher />
         </SettingsSection>
 

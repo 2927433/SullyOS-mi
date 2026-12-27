@@ -15,8 +15,8 @@ import './nai.css';
 
 type Tab = 'generate' | 'presets' | 'character' | 'connection' | 'vibes';
 const errorText = (error: unknown) => (error as any)?.name === 'AbortError' ? '已取消等待。已发出的生图请求仍可能计费，请检查后再决定是否重发。' : error instanceof Error ? error.message : '操作失败，请重试';
-export default function NaiWorkspace({ characterId, initialTab = 'generate', onClose, onSendToChat }: {
-    characterId?: string; initialTab?: Tab; onClose: () => void; onSendToChat?: (image: NaiGeneratedImage) => Promise<void>;
+export default function NaiWorkspace({ characterId, initialTab = 'generate', initialProvider, onClose, onSendToChat }: {
+    characterId?: string; initialTab?: Tab; initialProvider?: 'nai' | 'gpt'; onClose: () => void; onSendToChat?: (image: NaiGeneratedImage) => Promise<void>;
 }) {
     const { characters, addToast, apiConfig, userProfile } = useOS();
     const [state, setState] = useState<NaiState | null>(null);
@@ -43,9 +43,9 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
     const pngImportRef = useRef<HTMLInputElement>(null);
     useEffect(() => {
         let active = true;
-        void loadNaiState().then(value => { if (active) { setState(value); setParamsText(JSON.stringify(value.parameters, null, 2)); } }).catch(e => { if (active) setError(errorText(e)); });
+        void loadNaiState().then(value => { if (active) { const next = initialProvider ? { ...value, provider: initialProvider } : value; setState(next); setParamsText(JSON.stringify(next.parameters, null, 2)); } }).catch(e => { if (active) setError(errorText(e)); });
         return () => { active = false; abortRef.current?.abort(); };
-    }, []);
+    }, [initialProvider]);
     const profile = selectedChar ? state?.characters[selectedChar] || emptyNaiCharacter() : { ...emptyNaiCharacter(), presetId: state?.defaultPresetId || '' };
     const setProfile = (patch: Partial<typeof profile>) => setState(current => current && (selectedChar ? { ...current, characters: { ...current.characters, [selectedChar]: { ...(current.characters[selectedChar] || emptyNaiCharacter()), ...patch } } } : { ...current, ...(patch.presetId !== undefined ? { defaultPresetId: patch.presetId } : {}) }));
     const setParameter = (key: string, value: unknown) => setState(current => current && ({ ...current, parameters: { ...current.parameters, [key]: value } }));
@@ -66,7 +66,7 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
         if (!rawMode && !scene.trim()) throw new Error('请输入本次画面内容');
         await saveNaiState(state);
         abortRef.current = new AbortController();
-        setNotice('正在向 '+(state.provider==='gpt'?'GPT':'NAI')+' 请求图片，请保持页面打开…');
+        setNotice('正在向 '+(provider==='gpt'?'GPT':'NAI')+' 请求图片，请保持页面打开…');
         const generated = await generateNaiImages(state, preview.request, abortRef.current.signal, { useSavedReferences: !rawMode, charId: selectedChar, omitPeople: !!sceneDetails?.photoType && sceneDetails.photoType !== 'selfie' });
         setImages(previous => [...generated, ...previous]);
         // Keep the exact sent payload including its resolved seed for inspection/reproduction.
@@ -86,7 +86,16 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
             setState(next); setParamsText(JSON.stringify(next.parameters, null, 2)); setNotice('资料已载入，角色自动生图保持关闭。请检查后点保存。');
         } else {
             const request = kind === 'png' ? await readNaiPng(file) : parseNaiRequest(await file.text());
-            setRaw(JSON.stringify(request, null, 2)); setRawMode(true); setTab('generate'); setNotice('已载入完整请求模式；将原样发送，不叠加画师组合或角色档案。');
+            setRaw(JSON.stringify(request, null, 2)); setTab('generate');
+            if (kind === 'png') {
+                const parameters = structuredClone(request.parameters);
+                setState(current => current ? ({ ...current, provider: 'nai', model: request.model, parameters, parameterProfiles: { ...current.parameterProfiles, [request.model]: parameters } }) : current);
+                setParamsText(JSON.stringify(parameters, null, 2));
+                setScene(request.input); setNegative(String(parameters.negative_prompt || '')); setRawMode(false);
+                setNotice('已读取 NAI 图片元数据并填入模型、Seed、尺寸、采样和提示词。请检查后点生成图片。');
+            } else {
+                setRawMode(true); setNotice('已载入完整请求模式；将原样发送，不叠加画师组合或角色档案。');
+            }
         }
     });
     const changeModel = (model: string) => setState(current => {
@@ -99,17 +108,23 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
     const normalizedModel = state ? normalizeNaiModel(state.model) : '';
     const userAppearance = state?.characters.__user__ || emptyNaiCharacter();
     const setUserAppearance = (patch: Partial<typeof userAppearance>) => setState(current => current && ({ ...current, characters: { ...current.characters, __user__: { ...(current.characters.__user__ || emptyNaiCharacter()), ...patch } } }));
-    return <div className="nai-workspace" role="dialog" aria-modal="true" aria-label="NovelAI 生图">
-        <header className="nai-head"><div><h2>AI 生图</h2><small>画面 · 画师组合 · 角色档案</small></div><div className="nai-row"><button disabled={busy || !state} onClick={() => void save()}>保存设置</button><button disabled={busy} onClick={onClose}>关闭</button></div></header>
-        {state&&<div className="nai-card"><label>生图服务<select aria-label="生图服务" disabled={busy} value={state.provider||'nai'} onChange={e=>{setState({...state,provider:e.target.value as 'nai'|'gpt'});setRawMode(false);}}><option value="nai">NovelAI</option><option value="gpt">GPT 生图</option></select></label><p className="nai-note">选项同时用于手动生图和已开启的角色自动发图。切换前确认对应连接设置；不会自动回退到另一服务。</p>{state.provider==='gpt'&&<p className="nai-note">GPT 只读取提示词、固定人物特征与 GPT 尺寸 / 质量设置。GPT 的尺寸、质量和模型在连接设置中调整；NAI 参考图与种子不用于 GPT。</p>}</div>}<nav className="nai-tabs">{([['generate', '生图'], ['presets', '画师组合'], ['vibes', 'Vibe 组合'], ['character', '角色外观'], ['connection', '连接设置']] as [Tab, string][]).map(([key, title]) => <button key={key} disabled={busy} data-active={tab === key} onClick={() => setTab(key)}>{title}</button>)}</nav>
+    const provider = state?.provider || initialProvider || 'nai';
+    const providerName = provider === 'gpt' ? 'GPT 生图' : 'NovelAI 生图';
+    const tabs: [Tab, string][] = provider === 'gpt'
+        ? [['generate', '生图'], ['character', '角色外观'], ['connection', '连接设置']]
+        : [['generate', '生图'], ['presets', '画师组合'], ['vibes', 'Vibe 组合'], ['character', '角色外观'], ['connection', '连接设置']];
+    return <div className="nai-workspace" role="dialog" aria-modal="true" aria-label={providerName}>
+        <header className="nai-head"><div><h2>{providerName}</h2><small>{provider === 'gpt' ? '独立接口 · 模型 · 角色外观' : '画面 · 画师组合 · 角色档案'}</small></div><div className="nai-row"><button disabled={busy || !state} onClick={() => void save()}>保存设置</button><button disabled={busy} onClick={onClose}>关闭</button></div></header>
+        {state&&<div className="nai-card nai-provider-banner"><strong>{provider === 'gpt' ? 'GPT 生图工作区' : 'NAI 生图工作区'}</strong><p className="nai-note">两套服务分别进入、分别配置。当前工作区不会自动切换到另一套生图服务。</p>{provider==='gpt'&&<p className="nai-note">GPT 只读取提示词、固定人物特征与 GPT 尺寸 / 质量设置。NAI 参考图、采样器、种子和 Vibe 不会传给 GPT。</p>}{provider==='nai'&&<p className="nai-note">NAI 原始 PNG 可以在“生图”页一键读取元数据并导入完整请求。</p>}</div>}
+        <nav className="nai-tabs">{tabs.map(([key, title]) => <button key={key} disabled={busy} data-active={tab === key} onClick={() => setTab(key)}>{title}</button>)}</nav>
         {error && <div className="nai-error" role="alert">{error}</div>}
         {notice && <div className="nai-head nai-note" role="status">{notice}</div>}
         <main className="nai-body"><div className="nai-content">
             {!state ? <p className="nai-note">{error ? '配置读取失败，关闭后重试；没有覆盖原配置。' : '正在读取本机生图资料…'}</p> : <>
             {(tab === 'generate' || tab === 'character' || tab === 'vibes') && <section className="nai-card"><label>归属角色<select disabled={busy || !!characterId} value={selectedChar} onChange={e => setSelectedChar(e.target.value)}><option value="">不选择角色</option>{characters.map(char => <option key={char.id} value={char.id}>{char.name}</option>)}</select></label><p className="nai-note">固定特征按角色 ID 保存；画师组合与角色档案可以在不同聊天中复用。</p></section>}
             {tab === 'vibes' && <NaiVibeGroups state={state} charId={selectedChar} disabled={busy} onChange={setState} onError={setError} />}
-            {tab === 'connection' && <GptImageSettings disabled={busy} value={state.gptImage} onChange={gptImage=>setState({...state,gptImage})}/>}
-            {tab === 'connection' && <section className="nai-card">
+            {tab === 'connection' && provider === 'gpt' && <GptImageSettings disabled={busy} value={state.gptImage} onChange={gptImage=>setState({...state,gptImage})}/>}
+            {tab === 'connection' && provider === 'nai' && <section className="nai-card">
                 <label>NAI Persistent API Token<input type="password" autoComplete="new-password" spellCheck={false} disabled={busy} value={state.connection.apiKey} onChange={e => setState({ ...state, connection: { ...state.connection, apiKey: e.target.value } })} placeholder="在自己的设备里填写" /></label>
                 <label className="nai-check"><input type="checkbox" disabled={busy} checked={state.promptApi?.enabled || false} onChange={e => setState({ ...state, promptApi: { baseUrl: '', apiKey: '', model: '', ...state.promptApi, enabled: e.target.checked } })} />使用独立提示词 API（关闭则跟随全局）</label>
                 {state.promptApi?.enabled && (['baseUrl', 'apiKey', 'model'] as const).map(key => <label key={key}>提示词 {key === 'baseUrl' ? 'API 地址（含 /v1）' : key === 'apiKey' ? 'API Key' : '模型 ID'}<input type={key === 'apiKey' ? 'password' : 'text'} disabled={busy} value={state.promptApi?.[key] || ''} onChange={e => setState({ ...state, promptApi: { enabled: true, baseUrl: '', apiKey: '', model: '', ...state.promptApi, [key]: e.target.value } })} /></label>)}
@@ -135,10 +150,11 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
                 <section className="nai-card"><label>组合名称<input disabled={busy} value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} /></label><label>分类<input disabled={busy} value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })} placeholder="例如厚涂、漫画、清透" /></label><label>正面提示词<textarea disabled={busy} rows={6} value={editing.positive} onChange={e => setEditing({ ...editing, positive: e.target.value })} /></label><label>负面提示词<textarea disabled={busy} rows={5} value={editing.negative} onChange={e => setEditing({ ...editing, negative: e.target.value })} /></label><p className="nai-note">保留原有顺序、权重和标点。需要官网质量词或 UC 词时，把实际词串明确写在这里；不会暗中添加。编辑完成先点“加入资料库”，再保存设置。</p><div className="nai-row"><button disabled={busy || !editing.name.trim()} onClick={() => { const item = { ...editing, id: editing.id || crypto.randomUUID() }; setState({ ...state, presets: [...state.presets.filter(p => p.id !== item.id), item] }); setEditing(item); setNotice('组合已加入待保存资料，请点顶部保存设置。'); }}>加入资料库</button>{editing.id && <button disabled={busy} onClick={() => { if (!window.confirm('删除这套画师组合？')) return; setState({ ...state, presets: state.presets.filter(p => p.id !== editing.id), characters: Object.fromEntries(Object.entries(state.characters).map(([id, p]) => [id, p.presetId === editing.id ? { ...p, presetId: '' } : p])) }); setEditing({ id: '', name: '', category: '', positive: '', negative: '' }); }}>删除组合</button>}</div></section>
             </>}
             {tab === 'generate' && <>
-                <section className="nai-card">{state.provider!=='gpt' && <><label className="nai-check"><input disabled={busy} type="checkbox" checked={rawMode} onChange={e => { if (e.target.checked && !raw && preview.request) setRaw(JSON.stringify(preview.request, null, 2)); setRawMode(e.target.checked); }} />完整请求模式（官网参数复现）</label><div className="nai-row"><button disabled={busy} onClick={() => pngImportRef.current?.click()}>读取 NAI 原始 PNG 参数</button><button disabled={busy} onClick={() => requestImportRef.current?.click()}>导入完整请求 JSON</button></div>
+                <section className="nai-card">{provider!=='gpt' && <><label className="nai-check"><input disabled={busy} type="checkbox" checked={rawMode} onChange={e => { if (e.target.checked && !raw && preview.request) setRaw(JSON.stringify(preview.request, null, 2)); setRawMode(e.target.checked); }} />完整请求模式（官网参数复现）</label><div className="nai-row"><button disabled={busy} onClick={() => pngImportRef.current?.click()}>读取 NAI 原始 PNG 参数</button><button disabled={busy} onClick={() => requestImportRef.current?.click()}>导入完整请求 JSON</button></div>
+                <div className="nai-import-callout"><strong>从图片继续</strong><span>读取原始 PNG 里的 Comment、模型、Seed、尺寸、负面词和采样参数</span><button disabled={busy} onClick={() => pngImportRef.current?.click()}>一键导入 NAI 图片元数据</button></div>
  </>}
                 {rawMode ? <><textarea aria-label="NAI 完整请求 JSON" disabled={busy} rows={16} value={raw} onChange={e => setRaw(e.target.value)} /><p className="nai-note">完整请求原样发送，不追加角色、画师、质量或负面词。请自行确认其中的角色特征。当前只支持文生图；导入参考图参数需要数据也在请求中，图生图/重绘请用官网。</p></> : <>
-                    {state.provider!=='gpt' && <>
+                    {provider!=='gpt' && <>
                     <label>模型<select disabled={busy} value={NAI_MODELS.some(m => m.id === normalizedModel) ? normalizedModel : '__custom'} onChange={e => changeModel(e.target.value === '__custom' ? 'nai-diffusion-' : e.target.value)}>{NAI_MODELS.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="__custom">自定义官方模型 ID</option></select></label>
                     {!NAI_MODELS.some(m => m.id === normalizedModel) && <label>模型 ID<input disabled={busy} value={state.model} onChange={e => setState({ ...state, model: e.target.value })} onBlur={() => setState({ ...state, model: normalizeNaiModel(state.model) })} /><p className="nai-note">填写接口 ID，不要填写显示名称，例如 nai-diffusion-4-5-full。</p></label>}
                     <p className="nai-note">模型列表为内置官方名称，并非账号实时拉取；参数按模型分别保存。选中模型不保证订阅具有使用权限。</p>
@@ -160,7 +176,7 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
                     {sceneDetails?.characters?.length ? <details open><summary>本次人物动作与位置</summary>{sceneDetails.characters.filter(c => c.id === selectedChar || (c.id === '__user__' && profile.includeUser)).map((person, index) => <div key={person.id + index} className="nai-reference"><strong>{person.id === '__user__' ? '用户' : '当前角色'}</strong><label>人物动作提示词<textarea disabled={busy} value={person.positive} onChange={e => setSceneDetails({ ...sceneDetails, characters: sceneDetails.characters?.map(c => c === person ? { ...c, positive: e.target.value } : c) })} /></label><div className="nai-grid">{(['x', 'y'] as const).map(axis => <label key={axis}>{axis.toUpperCase()} 位置<input disabled={busy} type="number" min="0" max="1" step="0.1" value={person[axis] ?? 0.5} onChange={e => setSceneDetails({ ...sceneDetails, characters: sceneDetails.characters?.map(c => c === person ? { ...c, [axis]: Number(e.target.value) } : c) })} /></label>)}</div></div>)}<button disabled={busy} onClick={() => setSceneDetails(undefined)}>清除此轮人物动作</button></details> : null}
                     <label>本次额外负面词<textarea disabled={busy} rows={3} value={negative} onChange={e => setNegative(e.target.value)} /></label>
                     <label>画师组合<select disabled={busy} value={profile.presetId} onChange={e => setProfile({ presetId: e.target.value })}><option value="">无</option>{state.presets.map(p => <option key={p.id} value={p.id}>{p.category || '未分类'} / {p.name}</option>)}</select></label>
-                    {state.provider!=='gpt' && <>
+                    {provider!=='gpt' && <>
                     <div className="nai-grid">{([['width', '宽度'], ['height', '高度'], ['seed', 'Seed（-1 随机）'], ['n_samples', '张数']] as [string, string][]).map(([key, title]) => <label key={key}>{title}<input type="number" disabled={busy} value={state.parameters[key] ?? ''} onChange={e => setParameter(key, e.target.value === '' ? NaN : Number(e.target.value))} /></label>)}</div>
                     {([['steps', '步数 Steps', 1, 50, 1], ['scale', 'CFG 强度', 0, 10, 0.1], ['cfg_rescale', 'CFG 重缩放', 0, 1, 0.01]] as const).map(([key, title, min, max, step]) => <label key={key}>{title}：{state.parameters[key] ?? 0}<div className="nai-range"><input aria-label={`${title} 滑块`} type="range" disabled={busy} min={min} max={max} step={step} value={state.parameters[key] ?? 0} onChange={e => setParameter(key, Number(e.target.value))} /><input aria-label={`${title} 数值`} type="number" disabled={busy} min={min} max={key === 'scale' ? 100 : max} step={step} value={state.parameters[key] ?? 0} onChange={e => setParameter(key, Number(e.target.value))} /></div></label>)}
                     <label>采样器<select disabled={busy} value={state.parameters.sampler || ''} onChange={e => setParameter('sampler', e.target.value)}>{!NAI_SAMPLERS.some(s => s.id === state.parameters.sampler) && <option value={state.parameters.sampler || ''}>{state.parameters.sampler || '请选择'}</option>}{NAI_SAMPLERS.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -170,12 +186,12 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
                     <details><summary>其他参数 JSON</summary><textarea aria-label="NAI 其他参数 JSON" rows={12} disabled={busy} value={paramsText} onChange={e => setParamsText(e.target.value)} /><button disabled={busy} onClick={() => { try { const value = JSON.parse(paramsText); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('需要 JSON 对象'); setState({ ...state, parameters: value }); setNotice('JSON 参数已应用。组合模式会重新组装正负面/角色提示词，质量和 UC 使用显式词串。'); } catch (e) { setError(errorText(e)); } }}>应用 JSON 参数</button><button disabled={busy} onClick={() => setParamsText(JSON.stringify(state.parameters, null, 2))}>从当前表单刷新</button></details>
                     </>}
                 </>}
-                <details><summary>{state.provider==='gpt'?'画面草稿（实际请求另含 GPT 尺寸与质量）':rawMode ? '完整请求预览（不含 Key）' : '基础请求预览（参考图发出前加入）'}</summary><pre className="nai-preview">{preview.request ? JSON.stringify(preview.request, null, 2) : preview.error}</pre></details>
-                {!rawMode && state.provider!=='gpt' && <p className="nai-note">参考图会在发送前处理并加入；生成后可用“载入本图参数”查看或导出包含参考数据的完整请求。</p>}
-                <p className="nai-note">{state.provider==='gpt'?'生成会使用当前选定的 GPT 生图接口，可能收费；每次一张，不自动重试。返回原图直接保存。':'生成会使用你的 NAI 账号，可能消耗 Anlas；不会自动重试。图片以 NAI 返回的原始文件保存，不进行重绘或压缩。'}</p>
-                <div className="nai-row"><button className="nai-primary" disabled={busy || !preview.request} onClick={() => void generate()}>{busy ? '正在处理…' : '生成图片'}</button>{busy && <button onClick={() => abortRef.current?.abort()}>取消等待</button>}<button disabled={busy || !preview.request || state.provider==='gpt'} onClick={() => void action(async () => { await shareOrDownloadBlob({ blob: new Blob([JSON.stringify(preview.request, null, 2)], { type: 'application/json' }), fileName: 'NAI-request.json', preferDownloadOnWeb: true }); })}>{rawMode ? '导出完整请求' : '导出基础参数'}</button></div>
+                <details><summary>{provider==='gpt'?'画面草稿（实际请求另含 GPT 尺寸与质量）':rawMode ? '完整请求预览（不含 Key）' : '基础请求预览（参考图发出前加入）'}</summary><pre className="nai-preview">{preview.request ? JSON.stringify(preview.request, null, 2) : preview.error}</pre></details>
+                {!rawMode && provider!=='gpt' && <p className="nai-note">参考图会在发送前处理并加入；生成后可用“载入本图参数”查看或导出包含参考数据的完整请求。</p>}
+                <p className="nai-note">{provider==='gpt'?'生成会使用当前选定的 GPT 生图接口，可能收费；每次一张，不自动重试。返回原图直接保存。':'生成会使用你的 NAI 账号，可能消耗 Anlas；不会自动重试。图片以 NAI 返回的原始文件保存，不进行重绘或压缩。'}</p>
+                <div className="nai-row"><button className="nai-primary" disabled={busy || !preview.request} onClick={() => void generate()}>{busy ? '正在处理…' : '生成图片'}</button>{busy && <button onClick={() => abortRef.current?.abort()}>取消等待</button>}<button disabled={busy || !preview.request || provider==='gpt'} onClick={() => void action(async () => { await shareOrDownloadBlob({ blob: new Blob([JSON.stringify(preview.request, null, 2)], { type: 'application/json' }), fileName: 'NAI-request.json', preferDownloadOnWeb: true }); })}>{rawMode ? '导出完整请求' : '导出基础参数'}</button></div>
                 </section>
-                {!rawMode && state.provider!=='gpt' && <NaiReferencePanel state={state} charId={selectedChar} disabled={busy} onChange={setState} onError={setError} />}
+                {!rawMode && provider!=='gpt' && <NaiReferencePanel state={state} charId={selectedChar} disabled={busy} onChange={setState} onError={setError} />}
                 {images.map(image => <section key={image.generationId} className="nai-card nai-result"><TokenImg value={image.token} className="nai-image" /><p className="nai-note">{image.request.model}{image.provider==='gpt'?' · GPT 生图':' · Seed '+image.request.parameters.seed}</p><div className="nai-row"><button disabled={busy} onClick={() => void action(async () => { await shareOrDownloadBlob({ blob: image.blob, fileName: `${image.provider==='gpt'?'GPT':'NAI'}-${image.generationId}.${image.blob.type === 'image/webp' ? 'webp' : image.blob.type === 'image/jpeg' ? 'jpg' : 'png'}`, preferDownloadOnWeb: true }); })}>保存原图</button><button disabled={busy || !selectedChar} onClick={() => void action(async () => { await saveNaiImageToAlbum(image, selectedChar); setNotice('相册已保存。'); })}>保存相册</button>{onSendToChat && <button disabled={busy || sent.has(image.generationId)} onClick={() => void action(async () => { await onSendToChat(image); setSent(previous => new Set([...previous, image.generationId])); addToast('图片已发到聊天', 'success'); })}>{sent.has(image.generationId) ? '已发送' : '发到当前聊天'}</button>}<button disabled={busy || image.provider==='gpt'} onClick={() => { setRaw(JSON.stringify(image.request, null, 2)); setRawMode(true); }}>载入本图参数</button></div></section>)}
             </>}
             <input ref={importRef} hidden type="file" accept=".json,application/json" onChange={e => { void importFile('library', e.target.files?.[0]); e.target.value = ''; }} />
@@ -187,6 +203,10 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', onC
 }
 
 export function NaiSettingsLauncher() {
-    const [open, setOpen] = useState(false);
-    return <><button className="nai-launch" type="button" onClick={() => setOpen(true)}>AI 生图设置与资料库（NAI / GPT）<small>API Key、模型参数、分类画师组合、角色固定外观</small></button>{open && <NaiWorkspace initialTab="connection" onClose={() => setOpen(false)} />}</>;
+    const [provider, setProvider] = useState<'nai' | 'gpt' | null>(null);
+    return <div className="nai-launch-grid">
+        <button className="nai-launch nai-launch-nai" type="button" onClick={() => setProvider('nai')}>NovelAI 生图<small>NAI Token、模型参数、画师组合、Vibe 与 PNG 元数据导入</small></button>
+        <button className="nai-launch nai-launch-gpt" type="button" onClick={() => setProvider('gpt')}>GPT 生图<small>独立 Key、接口地址、模型、尺寸与质量</small></button>
+        {provider && <NaiWorkspace initialProvider={provider} initialTab="connection" onClose={() => setProvider(null)} />}
+    </div>;
 }
