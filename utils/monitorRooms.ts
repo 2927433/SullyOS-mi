@@ -72,14 +72,46 @@ export const getMonitorRoomsForCharacter = (character: any): MonitorRoom[] => {
   return merged.length ? merged : LEGACY_MONITOR_ROOMS.map(item => ({ ...item, keywords: [...item.keywords] }));
 };
 
+const scheduleMinutes = (value: unknown): number | null => {
+  const match = String(value || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60 ? hours * 60 + minutes : null;
+};
+
+/** 当前日程上下文。未来的第一项日程不会被提前当成当前活动。 */
+export const getMonitorScheduleContext = (schedule: { slots?: any[] } | null | undefined, at: Date = new Date()) => {
+  const slots = (Array.isArray(schedule?.slots) ? schedule!.slots : [])
+    .map(slot => ({ slot, minutes: scheduleMinutes(slot?.startTime) }))
+    .filter(item => item.minutes !== null)
+    .sort((a, b) => (a.minutes as number) - (b.minutes as number));
+  const nowMinutes = at.getHours() * 60 + at.getMinutes();
+  const first = slots[0];
+  const current = slots.filter(item => (item.minutes as number) <= nowMinutes).at(-1);
+  const beforeFirst = Boolean(first && nowMinutes < (first.minutes as number));
+  const currentActivity = `${current?.slot?.activity || ''} ${current?.slot?.description || ''}`;
+  const explicitAwakeAtNight = /起床|早起|出门|夜班|值班|通宵|赶工|工作/.test(currentActivity);
+  return {
+    currentSlot: current?.slot,
+    firstSlot: first?.slot,
+    isBeforeFirstSlot: beforeFirst,
+    isNightRest: nowMinutes < 6 * 60 && !explicitAwakeAtNight,
+    nowMinutes,
+  };
+};
+
 export const inferMonitorRoom = (schedule: { slots?: any[] } | null, messages: Array<{ content?: string }>, rooms: MonitorRoom[]): { room: MonitorRoom; reason: string } => {
   const now = new Date();
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  const slots = Array.isArray(schedule?.slots) ? schedule!.slots : [];
-  const slot = [...slots].reverse().find(item => {
-    const [h, m] = String(item.startTime || '').split(':').map(Number);
-    return Number.isFinite(h) && Number.isFinite(m) && h * 60 + m <= minutes;
-  });
+  const context = getMonitorScheduleContext(schedule, now);
+  const slot = context.currentSlot;
+  if (context.isNightRest) {
+    const restRoom = rooms.find(item => item.keywords.some(keyword => /卧室|睡|床|休息|bedroom|sleep/i.test(keyword)));
+    return {
+      room: restRoom || rooms[0] || LEGACY_MONITOR_ROOMS[2],
+      reason: context.isBeforeFirstSlot ? '当前时间早于今日第一项日程，按夜间休息处理' : '当前处于凌晨时段，默认按夜间休息处理',
+    };
+  }
   const slotRoomId = slot?.homePosition?.kind === 'home' ? String(slot.homePosition.roomId || '') : '';
   const byId = rooms.find(item => item.id === slotRoomId);
   if (byId) return { room: byId, reason: `当前日程：${slot.activity || '在家活动'}` };

@@ -294,6 +294,8 @@ export interface CharacterMonitorConfig {
   rooms?: MonitorRoom[];
   /** 已保存的系统 API 预设 ID。缺省表示跟随全局 API。 */
   textApiPresetId?: string;
+  /** 开启后抓拍按当前日程、聊天和房间册自动选房，关闭后由主页手动选择。 */
+  autoInferRooms?: boolean;
 }
 
 export interface APIConfig {
