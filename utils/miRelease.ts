@@ -1,10 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.35';
+export const MI_RELEASE_ID='km1.36';
 // A new deployment can share the product version, so receipt follows the actual build.
 export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.35 · 更新塔罗牌堆封面';
+export const MI_RELEASE_TITLE='km1.36 · 解梦收藏';
 export const MI_RELEASE_ITEMS=[
- ['更新牌堆封面','更换为新的猫咪星月牌堆封面，默认牌背显示更统一。'],
- ['移除旧封面','默认资源已替换为新图片，旧牌堆封面不再随项目提供。'],
- ['保留自定义牌面','已保存的自定义牌面设置继续保留，不影响 22 张大阿尔卡那。'],
+ ['收藏解梦','解梦结果可以收藏到本机，保留梦境原文、解读角色和完整笔记。'],
+ ['历史恢复','从解梦收藏中重新打开后，可以继续查看、分享或再次整理。'],
+ ['本机保存','最多保留最近 30 条解梦记录，不上传到 GitHub 或云端。'],
 ] as const;
