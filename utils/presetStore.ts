@@ -1,0 +1,215 @@
+/**
+ * 独立的预设存储。
+ *
+ * 预设刻意不使用 SullyOS 主数据库，因此首次打开这个 App 不会触发主库升级，
+ * 也不会读取或修改记忆宫殿、角色、消息和备份表。模块接入层可以在未来只读取
+ * 这里的文本，未配置时返回空值，保持原有请求完全不变。
+ */
+
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion';
+export type PresetScope = 'global' | 'character' | 'module';
+
+export interface PromptPreset {
+    id: string;
+    name: string;
+    scope: PresetScope;
+    module: PresetModule;
+    characterId?: string;
+    text: string;
+    enabled: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface PromptPresetExport {
+    schemaVersion: 1;
+    exportedAt: number;
+    presets: PromptPreset[];
+}
+
+const DB_NAME = 'SullyOS_PresetData';
+const DB_VERSION = 1;
+const STORE_NAME = 'presets';
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+const isModule = (value: unknown): value is PresetModule => (
+    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion'
+);
+
+const isScope = (value: unknown): value is PresetScope => (
+    value === 'global' || value === 'character' || value === 'module'
+);
+
+const makeId = (): string => `preset-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+const clonePreset = (preset: PromptPreset): PromptPreset => ({ ...preset });
+
+const normalizePreset = (input: Partial<PromptPreset>, existing?: PromptPreset): PromptPreset => {
+    const now = Date.now();
+    const scope = isScope(input.scope) ? input.scope : (existing?.scope || 'module');
+    const module = isModule(input.module) ? input.module : (existing?.module || 'chat');
+    const name = typeof input.name === 'string' && input.name.trim()
+        ? input.name.trim().slice(0, 120)
+        : (existing?.name || '未命名预设');
+    const characterId = typeof input.characterId === 'string' && input.characterId.trim()
+        ? input.characterId.trim()
+        : (existing?.characterId || undefined);
+    return {
+        id: typeof input.id === 'string' && input.id.trim() ? input.id.trim() : (existing?.id || makeId()),
+        name,
+        scope,
+        module,
+        ...(scope === 'character' && characterId ? { characterId } : {}),
+        text: typeof input.text === 'string' ? input.text : (existing?.text || ''),
+        enabled: typeof input.enabled === 'boolean' ? input.enabled : (existing?.enabled ?? false),
+        createdAt: Number.isFinite(input.createdAt) ? Number(input.createdAt) : (existing?.createdAt || now),
+        updatedAt: now,
+    };
+};
+
+const requestResult = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('预设存储读取失败'));
+});
+
+const transactionDone = (tx: IDBTransaction): Promise<void> => new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('预设存储事务失败'));
+    tx.onabort = () => reject(tx.error || new Error('预设存储事务已中止'));
+});
+
+const openDatabase = (): Promise<IDBDatabase> => {
+    if (typeof indexedDB === 'undefined') {
+        return Promise.reject(new Error('当前环境不支持本地预设存储'));
+    }
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                store.createIndex('module', 'module', { unique: false });
+                store.createIndex('updatedAt', 'updatedAt', { unique: false });
+            }
+        };
+        request.onsuccess = () => {
+            const db = request.result;
+            db.onversionchange = () => db.close();
+            db.onclose = () => { dbPromise = null; };
+            resolve(db);
+        };
+        request.onerror = () => {
+            dbPromise = null;
+            reject(request.error || new Error('预设数据库打开失败'));
+        };
+        request.onblocked = () => {
+            // 不主动关闭其他数据库连接。用户稍后重试即可，避免影响主数据库。
+            console.warn('[PresetStore] database open is blocked');
+        };
+    });
+    return dbPromise;
+};
+
+export async function listPromptPresets(): Promise<PromptPreset[]> {
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const values = await requestResult(tx.objectStore(STORE_NAME).getAll()) as PromptPreset[];
+    return values.map(clonePreset).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function getPromptPreset(id: string): Promise<PromptPreset | null> {
+    if (!id) return null;
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const value = await requestResult(tx.objectStore(STORE_NAME).get(id)) as PromptPreset | undefined;
+    return value ? clonePreset(value) : null;
+}
+
+/**
+ * 保存一条预设。启用某条预设时，会停用同一模块、同一作用域和同一角色范围内的其它条目，
+ * 以免之后桥接层把几份互相冲突的长提示词一起塞进请求。
+ */
+export async function savePromptPreset(input: Partial<PromptPreset>): Promise<PromptPreset> {
+    const db = await openDatabase();
+    // 先用只读事务完成读取，再开启写事务。IndexedDB 的事务在 await 期间
+    // 可能进入 inactive 状态，不能在同一 readwrite 事务里跨 await 再继续 put。
+    const readTx = db.transaction(STORE_NAME, 'readonly');
+    const all = await requestResult(readTx.objectStore(STORE_NAME).getAll()) as PromptPreset[];
+    const old = typeof input.id === 'string' ? all.find(item => item.id === input.id) : undefined;
+    const preset = normalizePreset(input, old);
+
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    if (preset.enabled) {
+        for (const item of all) {
+            const sameSlot = item.id !== preset.id
+                && item.module === preset.module
+                && item.scope === preset.scope
+                && (item.characterId || '') === (preset.characterId || '');
+            if (sameSlot && item.enabled) store.put({ ...item, enabled: false, updatedAt: Date.now() });
+        }
+    }
+    store.put(preset);
+    await transactionDone(tx);
+    return clonePreset(preset);
+}
+
+export async function setPromptPresetEnabled(id: string, enabled: boolean): Promise<PromptPreset | null> {
+    const current = await getPromptPreset(id);
+    if (!current) return null;
+    return savePromptPreset({ ...current, enabled });
+}
+
+export async function deletePromptPreset(id: string): Promise<void> {
+    if (!id) return;
+    const db = await openDatabase();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    await transactionDone(tx);
+}
+
+const validateImport = (value: unknown): PromptPresetExport => {
+    const raw = value as Partial<PromptPresetExport> | null;
+    if (!raw || raw.schemaVersion !== 1 || !Array.isArray(raw.presets)) {
+        throw new Error('预设文件格式不正确');
+    }
+    const presets = raw.presets.map(item => {
+        if (!item || typeof item !== 'object' || !isModule((item as PromptPreset).module)) {
+            throw new Error('预设文件包含未知模块');
+        }
+        const normalized = normalizePreset(item as Partial<PromptPreset>);
+        if (!normalized.text.trim() && !normalized.name.trim()) throw new Error('预设文件包含空条目');
+        return normalized;
+    });
+    return { schemaVersion: 1, exportedAt: Number(raw.exportedAt) || Date.now(), presets };
+};
+
+/** 合并导入，不清空原有预设。相同 id 会更新，便于用户在不同设备间传递修改。 */
+export async function importPromptPresets(payload: unknown): Promise<PromptPreset[]> {
+    const data = validateImport(payload);
+    const db = await openDatabase();
+    const readTx = db.transaction(STORE_NAME, 'readonly');
+    const existing = await requestResult(readTx.objectStore(STORE_NAME).getAll()) as PromptPreset[];
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    const byId = new Map(existing.map(item => [item.id, item]));
+    const imported: PromptPreset[] = [];
+    for (const item of data.presets) {
+        const preset = normalizePreset(item, byId.get(item.id));
+        store.put(preset);
+        byId.set(preset.id, preset);
+        imported.push(preset);
+    }
+    await transactionDone(tx);
+    return imported.map(clonePreset);
+}
+
+export async function exportPromptPresets(): Promise<PromptPresetExport> {
+    return { schemaVersion: 1, exportedAt: Date.now(), presets: await listPromptPresets() };
+}
+
+export function serializePromptPresets(payload: PromptPresetExport): string {
+    return JSON.stringify(payload, null, 2);
+}

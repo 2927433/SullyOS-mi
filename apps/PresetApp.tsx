@@ -1,0 +1,267 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, DownloadSimple, FloppyDisk, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
+import { useOS } from '../context/OSContext';
+import {
+    deletePromptPreset,
+    exportPromptPresets,
+    importPromptPresets,
+    listPromptPresets,
+    savePromptPreset,
+    setPromptPresetEnabled,
+    serializePromptPresets,
+    type PromptPreset,
+    type PromptPresetExport,
+    type PresetModule,
+} from '../utils/presetStore';
+
+const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji: string }> = [
+    { id: 'chat', label: '普通聊天', subtitle: '聊天回复、文风和表达习惯', emoji: '💬' },
+    { id: 'phone_ai', label: '查手机心声', subtitle: '查手机里的 AI 口吻、心声与八股', emoji: '📱' },
+    { id: 'schedule', label: '日程', subtitle: '日程、主动消息和生活节奏', emoji: '🗓️' },
+    { id: 'emotion', label: '情绪', subtitle: '情绪评估和内心状态的表达方式', emoji: '🌙' },
+];
+
+const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
+
+const downloadText = (filename: string, text: string) => {
+    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const PresetApp: React.FC = () => {
+    const { closeApp, characters, activeCharacterId, addToast } = useOS();
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [presets, setPresets] = useState<PromptPreset[]>([]);
+    const [module, setModule] = useState<PresetModule>('chat');
+    const [scope, setScope] = useState<'global' | 'character'>('global');
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [name, setName] = useState('');
+    const [text, setText] = useState('');
+    const [enabled, setEnabled] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    const currentCharacter = useMemo(
+        () => characters.find(character => character.id === activeCharacterId),
+        [characters, activeCharacterId],
+    );
+
+    const refresh = useCallback(async () => {
+        try {
+            setPresets(await listPromptPresets());
+        } catch (error) {
+            console.error('[PresetApp] load failed', error);
+            addToast('预设读取失败', 'error');
+        }
+    }, [addToast]);
+
+    useEffect(() => { void refresh(); }, [refresh]);
+
+    const visiblePresets = useMemo(() => presets.filter(item => (
+        item.module === module
+        && item.scope === scope
+        && (scope !== 'character' || item.characterId === activeCharacterId)
+    )), [presets, module, scope, activeCharacterId]);
+
+    const resetEditor = useCallback(() => {
+        setEditingId(null);
+        setName('');
+        setText('');
+        setEnabled(false);
+    }, []);
+
+    const editPreset = (preset: PromptPreset) => {
+        setEditingId(preset.id);
+        setName(preset.name);
+        setText(preset.text);
+        setEnabled(preset.enabled);
+        setScope(preset.scope === 'character' ? 'character' : 'global');
+    };
+
+    const startNew = () => {
+        resetEditor();
+        setName(`${moduleMeta(module).label}预设`);
+    };
+
+    const handleSave = async () => {
+        if (!name.trim()) { addToast('请先填写预设名称', 'error'); return; }
+        if (!text.trim()) { addToast('提示词内容还是空的', 'error'); return; }
+        if (scope === 'character' && !activeCharacterId) {
+            addToast('当前没有选中的角色，暂时只能保存全局预设', 'error');
+            return;
+        }
+        setBusy(true);
+        try {
+            await savePromptPreset({
+                id: editingId || undefined,
+                name,
+                text,
+                enabled,
+                scope,
+                module,
+                characterId: scope === 'character' ? activeCharacterId : undefined,
+            });
+            await refresh();
+            addToast('预设已保存', 'success');
+            resetEditor();
+        } catch (error) {
+            console.error('[PresetApp] save failed', error);
+            addToast('预设保存失败', 'error');
+        } finally { setBusy(false); }
+    };
+
+    const handleToggle = async (preset: PromptPreset) => {
+        setBusy(true);
+        try {
+            await setPromptPresetEnabled(preset.id, !preset.enabled);
+            await refresh();
+        } catch (error) {
+            console.error('[PresetApp] toggle failed', error);
+            addToast('预设状态更新失败', 'error');
+        } finally { setBusy(false); }
+    };
+
+    const handleDelete = async (preset: PromptPreset) => {
+        if (!window.confirm(`删除「${preset.name}」？`)) return;
+        setBusy(true);
+        try {
+            await deletePromptPreset(preset.id);
+            if (editingId === preset.id) resetEditor();
+            await refresh();
+            addToast('预设已删除', 'success');
+        } catch (error) {
+            console.error('[PresetApp] delete failed', error);
+            addToast('预设删除失败', 'error');
+        } finally { setBusy(false); }
+    };
+
+    const handleExport = async () => {
+        try {
+            const payload = await exportPromptPresets();
+            downloadText('sullyos-prompt-presets.json', serializePromptPresets(payload));
+            addToast('预设已导出', 'success');
+        } catch (error) {
+            console.error('[PresetApp] export failed', error);
+            addToast('预设导出失败', 'error');
+        }
+    };
+
+    const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        setBusy(true);
+        try {
+            const raw = JSON.parse(await file.text()) as PromptPresetExport;
+            const imported = await importPromptPresets(raw);
+            await refresh();
+            addToast(`已导入 ${imported.length} 条预设`, 'success');
+        } catch (error) {
+            console.error('[PresetApp] import failed', error);
+            addToast(error instanceof Error ? error.message : '预设导入失败', 'error');
+        } finally { setBusy(false); }
+    };
+
+    const activeName = currentCharacter?.name || '当前角色';
+
+    return (
+        <div className="h-full w-full overflow-hidden bg-[#fffaf5] text-[#523d36] flex flex-col">
+            <header className="shrink-0 px-5 pt-5 pb-3 border-b border-[#ead8cc] bg-[#fffaf5]/95 backdrop-blur">
+                <div className="flex items-center justify-between gap-3">
+                    <button type="button" onClick={closeApp} className="rounded-full p-2 -ml-2 text-[#8d6656] active:scale-95" aria-label="返回">
+                        <ArrowLeft size={22} />
+                    </button>
+                    <div className="flex-1 text-center">
+                        <div className="text-[11px] tracking-[0.25em] text-[#b48772]">PROMPT LIBRARY</div>
+                        <h1 className="text-xl font-bold tracking-wide">预设</h1>
+                    </div>
+                    <div className="w-8" />
+                </div>
+                <p className="text-center text-xs text-[#a98779] mt-1">只保存你写下的原文，不改写，不接入记忆宫殿</p>
+            </header>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <div className="grid grid-cols-2 gap-2">
+                    {MODULES.map(item => (
+                        <button key={item.id} type="button" onClick={() => { setModule(item.id); resetEditor(); }}
+                            className={`text-left rounded-2xl border p-3 transition ${module === item.id ? 'bg-[#f4dfd2] border-[#c88b70] shadow-sm' : 'bg-white/70 border-[#ead8cc]'}`}>
+                            <div className="text-lg">{item.emoji}</div>
+                            <div className="font-semibold text-sm mt-1">{item.label}</div>
+                            <div className="text-[10px] text-[#a98779] mt-1 leading-relaxed">{item.subtitle}</div>
+                        </button>
+                    ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/70 border border-[#ead8cc] p-2">
+                    <div className="flex gap-1">
+                        {(['global', 'character'] as const).map(item => (
+                            <button key={item} type="button" onClick={() => { setScope(item); resetEditor(); }}
+                                disabled={item === 'character' && !activeCharacterId}
+                                className={`px-3 py-1.5 rounded-xl text-xs ${scope === item ? 'bg-[#8e6253] text-white' : 'text-[#8e6253]'} disabled:opacity-40`}>
+                                {item === 'global' ? '全局' : `当前角色·${activeName}`}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex gap-1">
+                        <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2 rounded-xl text-[#8e6253]" title="导入预设"><UploadSimple size={17} /></button>
+                        <button type="button" onClick={() => void handleExport()} className="p-2 rounded-xl text-[#8e6253]" title="导出预设"><DownloadSimple size={17} /></button>
+                        <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={handleImportFile} className="hidden" />
+                    </div>
+                </div>
+
+                <section className="rounded-2xl bg-white/75 border border-[#ead8cc] p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                        <h2 className="font-semibold text-sm">{moduleMeta(module).label} · 已保存</h2>
+                        <button type="button" onClick={startNew} className="inline-flex items-center gap-1 rounded-xl bg-[#8e6253] text-white px-3 py-1.5 text-xs"><Plus size={14} />新建</button>
+                    </div>
+                    {visiblePresets.length === 0 ? (
+                        <div className="text-center py-5 text-xs text-[#b49487]">还没有预设，点“新建”放入你的原文提示词</div>
+                    ) : visiblePresets.map(preset => (
+                        <div key={preset.id} className={`rounded-xl border p-3 ${preset.enabled ? 'border-[#c88b70] bg-[#fff4ed]' : 'border-[#ead8cc] bg-white/60'}`}>
+                            <div className="flex items-center gap-2">
+                                <button type="button" onClick={() => void handleToggle(preset)} disabled={busy}
+                                    className={`w-10 h-6 rounded-full p-1 transition ${preset.enabled ? 'bg-[#8e6253]' : 'bg-[#d8c8c0]'}`} aria-label={preset.enabled ? '停用' : '启用'}>
+                                    <span className={`block w-4 h-4 rounded-full bg-white transition ${preset.enabled ? 'translate-x-4' : ''}`} />
+                                </button>
+                                <button type="button" onClick={() => editPreset(preset)} className="flex-1 text-left min-w-0">
+                                    <div className="font-semibold text-sm truncate">{preset.name}</div>
+                                    <div className="text-[10px] text-[#b49487]">{preset.enabled ? '当前启用' : '已停用'} · {preset.text.length} 字</div>
+                                </button>
+                                <button type="button" onClick={() => void handleDelete(preset)} disabled={busy} className="p-2 text-[#b86d67]" aria-label="删除"><Trash size={16} /></button>
+                            </div>
+                        </div>
+                    ))}
+                </section>
+
+                <section className="rounded-2xl bg-white/75 border border-[#ead8cc] p-3 space-y-3">
+                    <div className="flex items-center justify-between">
+                        <h2 className="font-semibold text-sm">{editingId ? '编辑预设' : '新建预设'}</h2>
+                        {editingId && <button type="button" onClick={resetEditor} className="text-xs text-[#a98779]">取消编辑</button>}
+                    </div>
+                    <input value={name} onChange={event => setName(event.target.value)} placeholder="预设名称，例如：去八股·聊天" maxLength={120}
+                        className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
+                    <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
+                        className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />
+                    <label className="flex items-center gap-2 text-xs text-[#8e6253]">
+                        <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} className="accent-[#8e6253]" />
+                        保存后启用这条预设（同一模块同一作用域只会保留一条启用）
+                    </label>
+                    <button type="button" onClick={() => void handleSave()} disabled={busy}
+                        className="w-full inline-flex justify-center items-center gap-2 rounded-xl bg-[#8e6253] text-white py-3 text-sm font-semibold disabled:opacity-50">
+                        <FloppyDisk size={17} />{busy ? '保存中…' : '保存预设'}
+                    </button>
+                </section>
+
+                <div className="rounded-xl bg-[#fff3e9] border border-[#f1d9c8] p-3 text-[11px] text-[#9a7567] leading-relaxed">
+                    当前版本只新增保存和管理入口。聊天、查手机心声、日程和情绪的读取桥接会单独接入，未启用预设时原有行为保持不变。记忆宫殿不会读取这里的内容。
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default PresetApp;
