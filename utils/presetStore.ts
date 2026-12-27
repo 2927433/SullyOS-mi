@@ -149,8 +149,10 @@ export async function getPromptPreset(id: string): Promise<PromptPreset | null> 
 }
 
 /**
- * 保存一条预设。启用某条预设时，会停用同一模块、同一作用域和同一角色范围内的其它条目，
- * 以免之后桥接层把几份互相冲突的长提示词一起塞进请求。
+ * 保存一条预设。
+ *
+ * 每条预设都保持独立的启用状态，允许用户把多条规则叠加到同一个模块。
+ * 是否冲突由用户自己决定，桥接层只读取启用且匹配模块的条目。
  */
 export async function savePromptPreset(input: Partial<PromptPreset>): Promise<PromptPreset> {
     const db = await openDatabase();
@@ -164,15 +166,6 @@ export async function savePromptPreset(input: Partial<PromptPreset>): Promise<Pr
 
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    if (preset.enabled) {
-        for (const item of all) {
-            const sameSlot = item.id !== preset.id
-                && item.scope === preset.scope
-                && item.modules.some(module => preset.modules.includes(module))
-                && (item.characterId || '') === (preset.characterId || '');
-            if (sameSlot && item.enabled) store.put({ ...item, enabled: false, updatedAt: Date.now() });
-        }
-    }
     store.put(preset);
     await transactionDone(tx);
     writeCache(await listPromptPresets());
