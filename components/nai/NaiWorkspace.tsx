@@ -89,6 +89,8 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
             setRaw(JSON.stringify(request, null, 2)); setTab(kind === 'png' ? 'presets' : 'generate');
             if (kind === 'png') {
                 const parameters = structuredClone(request.parameters);
+                // Keep the imported generation settings, but start future generations with a fresh seed.
+                parameters.seed = -1;
                 setState(current => current ? ({ ...current, provider: 'nai', model: request.model, parameters, parameterProfiles: { ...current.parameterProfiles, [request.model]: parameters } }) : current);
                 setParamsText(JSON.stringify(parameters, null, 2));
                 const negativePrompt = String(parameters.negative_prompt || parameters.uc || parameters.v4_negative_prompt?.caption?.base_caption || '');

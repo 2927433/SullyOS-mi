@@ -46,6 +46,9 @@ export async function readNaiPng(file: Blob, fallbackModel = ''): Promise<NaiReq
     const model = normalizeNaiModel(explicitModel || mapped || fallbackModel);
     if (!model) throw new Error('不能从原图确定模型，请改为导入包含 model 的完整请求 JSON');
     const p: Record<string, any> = { ...parameters, width: parameters.width || width, height: parameters.height || height, n_samples: parameters.n_samples || 1, negative_prompt: parameters.negative_prompt ?? parameters.uc ?? '' };
+    // NovelAI may include this internal testing-only field in downloaded PNG metadata.
+    // It is not accepted by the public generate-image schema, so never re-send it.
+    delete p.extra_passthrough_testing;
     if (!p.v4_prompt && /^nai-diffusion-[45]/.test(model)) {
         p.v4_prompt = { caption: { base_caption: parameters.prompt || '', char_captions: [] }, use_coords: false, use_order: true };
         p.v4_negative_prompt = { caption: { base_caption: p.negative_prompt, char_captions: [] } };
