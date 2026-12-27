@@ -495,6 +495,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       pointerId: number;
       key: string;
       kind: string;
+      pointerType: string;
       x: number;
       y: number;
       active: boolean;
@@ -847,10 +848,14 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       const kind = item.dataset.launcherKind;
       if (!key || !kind) return;
       clearLayoutPressTimer();
-      layoutPointer.current = { pointerId: e.pointerId, key, kind, x: e.clientX, y: e.clientY, active: layoutEditing, element: item };
+      layoutPointer.current = { pointerId: e.pointerId, key, kind, pointerType: e.pointerType, x: e.clientX, y: e.clientY, active: layoutEditing, element: item };
+      // Keep receiving the same pointer while the long-press timer is
+      // pending. Without capture, a tiny native scroll gesture can move the
+      // event stream to the scroller and cancel the timer before the user has
+      // a chance to enter layout mode.
+      try { launcherRoot.setPointerCapture(e.pointerId); } catch { /* pointer may already have ended */ }
       if (layoutEditing) {
           activateLayoutDrag(layoutPointer.current);
-          launcherRoot.setPointerCapture(e.pointerId);
           e.preventDefault();
           return;
       }
@@ -858,7 +863,6 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           if (!layoutPointer.current || layoutPointer.current.pointerId !== e.pointerId) return;
           layoutPointer.current.active = true;
           activateLayoutDrag(layoutPointer.current);
-          launcherRoot.setPointerCapture(e.pointerId);
           isDragging.current = false;
           suppressLayoutClickUntil.current = Date.now() + 700;
           setLayoutEditing(true);
@@ -870,8 +874,13 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       const pointer = layoutPointer.current;
       if (!pointer || pointer.pointerId !== e.pointerId) return;
       if (!pointer.active) {
-          if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 9) {
+          // A finger usually drifts a little while it is held down. The old
+          // 9px threshold cancelled the 520ms timer on normal phone touches,
+          // making it look as if desktop icons could no longer be moved.
+          const cancelDistance = pointer.pointerType === 'mouse' ? 9 : 24;
+          if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > cancelDistance) {
               clearLayoutPressTimer();
+              try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
               layoutPointer.current = null;
           }
           return;
@@ -919,6 +928,9 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
               launcherDockOrder: launcherDockOrderRef.current,
               launcherPinwheelOrder: pinwheelOrderRef.current,
           });
+      }
+      if (e) {
+          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
       }
       layoutPointer.current = null;
   };
@@ -983,6 +995,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
         .launcher-page > * { flex-shrink: 0; }
         .launcher-pinwheel-content { flex: 0 0 auto; margin-block: auto; }
         .launcher-editing .launcher-page { padding-top: max(5rem, calc(var(--safe-top, 0px) + 4rem)); }
+        .launcher-editing .launcher-pages { touch-action: none !important; }
         .launcher-widget-remove {
           position: absolute; top: 0; right: 0; z-index: 30;
           min-width: 44px; min-height: 44px; border-radius: 999px;
@@ -1053,7 +1066,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
             scrollBehavior: 'smooth',
             overscrollBehaviorX: 'contain',
             overscrollBehaviorY: 'none',
-            touchAction: layoutEditing ? 'pan-y' : 'pan-x pan-y',
+            touchAction: layoutEditing ? 'none' : 'pan-x pan-y',
             willChange: 'scroll-position',
             contain: 'layout paint',
             transform: 'translateZ(0)',
