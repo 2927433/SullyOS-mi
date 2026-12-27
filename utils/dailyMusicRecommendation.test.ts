@@ -1,11 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { buildDailyMusicSearchTerms, createDailyMusicRecommendation, getSharedMusicSongs } from './dailyMusicRecommendation';
+import { buildDailyMusicSearchTerms, createDailyMusicRecommendation, getSharedMusicSongs, getDailyMusicFeedback, rankDailyMusicCandidates, recordDailyMusicFeedback } from './dailyMusicRecommendation';
 import { DB } from './db';
 
 vi.mock('./db', () => ({ DB: { getMessagesByCharId: vi.fn() } }));
 
 describe('daily music recommendation helpers', () => {
-    beforeEach(() => vi.mocked(DB.getMessagesByCharId).mockReset());
+    beforeEach(() => { vi.mocked(DB.getMessagesByCharId).mockReset(); localStorage.clear(); });
 
     it('extracts and deduplicates user-shared music cards', async () => {
         vi.mocked(DB.getMessagesByCharId).mockResolvedValue([
@@ -31,5 +31,19 @@ describe('daily music recommendation helpers', () => {
         })));
         expect(record.id).toContain('daily-music-c1-');
         expect(record.items).toHaveLength(5);
+    });
+
+    it('learns likes and skips per character and ranks future candidates', () => {
+        recordDailyMusicFeedback('c1', { id: 7, artists: '周杰伦 / 方文山' }, 'liked');
+        recordDailyMusicFeedback('c1', { id: 8, artists: '陈奕迅' }, 'skipped');
+        const profile = getDailyMusicFeedback('c1');
+        expect(profile.likedSongIds).toContain(7);
+        expect(profile.skippedSongIds).toContain(8);
+        const ranked = rankDailyMusicCandidates([
+            { id: 8, artists: '陈奕迅' },
+            { id: 9, artists: '周杰伦' },
+            { id: 7, artists: '周杰伦' },
+        ], profile);
+        expect(ranked.map(song => song.id)).toEqual([7, 9, 8]);
     });
 });

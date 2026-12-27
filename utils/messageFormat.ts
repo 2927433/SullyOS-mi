@@ -223,6 +223,14 @@ export function normalizeMessageContent(
     // 音乐卡片：把 metadata.song + intent 翻成自然文本，否则归档/palace/向量只看到
     // "[音乐卡片]" 这种没信息量的占位，丢掉"谁因为什么歌做了什么"的语义
     if (type === 'music_card') {
+        const daily = msg.metadata?.recommendation;
+        if (msg.metadata?.intent === 'daily_recommendation' && Array.isArray(daily?.items)) {
+            const lines = daily.items.map((item: any, index: number) => {
+                const song = item?.song || {};
+                return (index + 1) + '.《' + (song.name || '未命名') + '》— ' + (song.artists || '未知歌手') + (item?.reason ? '（' + item.reason + '）' : '');
+            }).join('；');
+            return '[角色日推] ' + (daily.charName || charName) + '为' + userName + '挑选了' + daily.items.length + '首歌：' + lines + '。这是音乐推荐卡片，可继续与角色讨论这些歌曲。';
+        }
         const song = msg.metadata?.song as { name?: string; artists?: string } | undefined;
         if (msg.role==='user' && msg.metadata?.intent==='share' && song?.name) return `[分享音乐] ${userName}分享了《${song.name}》— ${song.artists || '未知歌手'}${msg.metadata?.song?.album ? '；专辑：'+msg.metadata.song.album : ''}${msg.metadata?.note ? '；想聊：'+msg.metadata.note : ''}。仅分享歌曲信息，不能假装实际听过音频。`;
         const intent = msg.metadata?.intent as 'join' | 'add' | 'join_and_add' | undefined;

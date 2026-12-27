@@ -2,7 +2,7 @@ import type { CharMusicProfile, CharPlaylistSong, Message } from '../types';
 import { DB } from './db';
 
 /** A light-weight song snapshot used by the daily recommendation card. */
-export type DailyMusicSong = CharPlaylistSong & {
+export type DailyMusicSong = Omit<CharPlaylistSong, 'source'> & {
     /** `shared` means the user previously sent this song to the character. */
     source?: 'shared' | 'taste';
 };
@@ -23,7 +23,17 @@ export interface DailyMusicRecommendation {
     updatedAt: number;
 }
 
+export interface DailyMusicFeedbackProfile {
+    charId: string;
+    likedSongIds: number[];
+    skippedSongIds: number[];
+    likedArtists: string[];
+    skippedArtists: string[];
+    updatedAt: number;
+}
+
 const CACHE_KEY = 'sullyos_daily_music_recommendations_v1';
+const FEEDBACK_KEY = 'sullyos_daily_music_feedback_v1';
 
 const localDateKey = (at = new Date()): string => {
     const y = at.getFullYear();
@@ -67,6 +77,103 @@ const writeCache = (records: DailyMusicRecommendation[]) => {
     }
 };
 
+const readFeedback = (): DailyMusicFeedbackProfile[] => {
+    try {
+        const raw = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]');
+        return Array.isArray(raw) ? raw.filter(item => item && typeof item.charId === 'string') : [];
+    } catch { return []; }
+};
+
+const writeFeedback = (records: DailyMusicFeedbackProfile[]) => {
+    try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify(records.slice(-80))); } catch { /* local-only best effort */ }
+};
+
+export const getDailyMusicFeedback = (charId: string): DailyMusicFeedbackProfile => {
+    return readFeedback().find(item => item.charId === charId) || {
+        charId, likedSongIds: [], skippedSongIds: [], likedArtists: [], skippedArtists: [], updatedAt: 0,
+    };
+};
+
+/** Store preference signals per character. This is music-local data, separate from chat and memory palace. */
+export const recordDailyMusicFeedback = (
+    charId: string,
+    song: Pick<DailyMusicSong, 'id' | 'artists'>,
+    feedback: 'liked' | 'skipped',
+): DailyMusicFeedbackProfile => {
+    const all = readFeedback().filter(item => item.charId !== charId);
+    const current = getDailyMusicFeedback(charId);
+    const songId = Number(song.id);
+    const artists = String(song.artists || '').split(/\s*(?:\/|、|,|，|&|·)\s*/).map(item => item.trim()).filter(Boolean);
+    const likedSongIds = new Set(current.likedSongIds || []);
+    const skippedSongIds = new Set(current.skippedSongIds || []);
+    const likedArtists = new Set(current.likedArtists || []);
+    const skippedArtists = new Set(current.skippedArtists || []);
+    if (feedback === 'liked') {
+        likedSongIds.add(songId); skippedSongIds.delete(songId);
+        artists.forEach(artist => { likedArtists.add(artist); skippedArtists.delete(artist); });
+    } else {
+        skippedSongIds.add(songId); likedSongIds.delete(songId);
+        artists.forEach(artist => { skippedArtists.add(artist); likedArtists.delete(artist); });
+    }
+    const next: DailyMusicFeedbackProfile = {
+        charId,
+        likedSongIds: [...likedSongIds].slice(-200),
+        skippedSongIds: [...skippedSongIds].slice(-200),
+        likedArtists: [...likedArtists].slice(-100),
+        skippedArtists: [...skippedArtists].slice(-100),
+        updatedAt: Date.now(),
+    };
+    all.push(next); writeFeedback(all); return next;
+};
+
+/** Rank candidates using learned feedback while preserving the original order for ties. */
+export const rankDailyMusicCandidates = <T extends Pick<DailyMusicSong, 'id' | 'artists'>>(
+    candidates: T[],
+    feedback: DailyMusicFeedbackProfile,
+): T[] => {
+    const likedSongs = new Set(feedback.likedSongIds || []);
+    const skippedSongs = new Set(feedback.skippedSongIds || []);
+    const likedArtists = new Set(feedback.likedArtists || []);
+    const skippedArtists = new Set(feedback.skippedArtists || []);
+    const artistNames = (song: T) => String(song.artists || '').split(/\s*(?:\/|、|,|，|&|·)\s*/).map(item => item.trim()).filter(Boolean);
+    return candidates.map((song, index) => {
+        const artists = artistNames(song);
+        const score = (likedSongs.has(song.id) ? 100 : 0)
+            - (skippedSongs.has(song.id) ? 120 : 0)
+            + artists.filter(artist => likedArtists.has(artist)).length * 12
+            - artists.filter(artist => skippedArtists.has(artist)).length * 16;
+        return { song, index, score };
+    }).sort((a, b) => b.score - a.score || a.index - b.index).map(item => item.song);
+};
+
+/** Merge shared songs, local taste playlists and search hits for any caller. */
+export const buildDailyMusicRecommendationItems = (
+    charId: string,
+    charName: string,
+    profile: CharMusicProfile,
+    sharedSongs: DailyMusicSong[],
+    searchedSongs: DailyMusicSong[] = [],
+): DailyMusicRecommendationItem[] => {
+    const candidates: DailyMusicSong[] = [...sharedSongs];
+    for (const playlist of profile.playlists || []) {
+        for (const song of playlist.songs || []) {
+            candidates.push({ ...song, source: song.source === 'user' ? 'shared' : 'taste' });
+        }
+    }
+    candidates.push(...searchedSongs);
+    const seen = new Set<number>();
+    const unique = candidates.filter(song => {
+        if (!Number.isSafeInteger(song.id) || !song.name?.trim() || seen.has(song.id)) return false;
+        seen.add(song.id);
+        return true;
+    });
+    return rankDailyMusicCandidates(unique, getDailyMusicFeedback(charId)).slice(0, 5).map(song => ({
+        song,
+        reason: song.source === 'shared'
+            ? `你分享过这首歌，${charName}把它放进了今天的歌单。`
+            : `${charName}觉得这首和自己的${profile.genreTags?.slice(0, 2).join('、') || '音乐口味'}很合拍。`,
+    }));
+};
 /** Read today's cached card without making a network request. */
 export const getDailyMusicRecommendation = (
     charId: string,
@@ -94,6 +201,8 @@ export const updateDailyMusicRecommendationFeedback = (
 ): DailyMusicRecommendation | null => {
     const current = getDailyMusicRecommendation(charId, dateKey);
     if (!current) return null;
+    const item = current.items.find(entry => entry.song.id === songId);
+    if (item && feedback) recordDailyMusicFeedback(charId, item.song, feedback);
     const next = saveDailyMusicRecommendation({
         ...current,
         items: current.items.map(item => item.song.id === songId ? { ...item, feedback } : item),

@@ -140,6 +140,8 @@ import {
     validateInstallableArtifact,
 } from '../features/collaboration/makers';
 import { upsertMountedWorldbooks } from '../utils/worldbook';
+import { loadMusicCfgStandalone, musicApi, toHttps } from '../context/MusicContext';
+import { buildDailyMusicSearchTerms, buildDailyMusicRecommendationItems, createDailyMusicRecommendation, dailyMusicDateKey, getDailyMusicRecommendation, getSharedMusicSongs, saveDailyMusicRecommendation, updateDailyMusicRecommendationFeedback, type DailyMusicRecommendation, type DailyMusicSong } from '../utils/dailyMusicRecommendation';
 
 const CollaborationWindow = React.lazy(() => import('../features/collaboration/CollaborationWindow'));
 
@@ -1435,6 +1437,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const text = customContent || input.trim();
         const type = customType || 'text';
 
+        // 聊天中直接说“让 ta 挑今天的歌”时，走日推卡片流程。
+        if (!customContent && type === 'text' && /(?:今天|今日|日推).*(?:推荐|歌)|(?:推荐|挑).*(?:今天|今日).*(?:歌|音乐)/i.test(text)) {
+            setInput(''); localStorage.removeItem(draftKey);
+            await generateAndSendDailyMusic();
+            return true;
+        }
+
         // 发消息隐含"回到当前聊天"——退出 windowed 旧消息浏览模式
         if (windowedFocusMsgId !== null) {
             setWindowedFocusMsgId(null);
@@ -1784,6 +1793,26 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
+    const saveDailyMusicCardAndReply = useCallback(async (recommendation: DailyMusicRecommendation, targetChar: typeof char) => {
+        await DB.saveMessageOnce('daily-music-' + recommendation.id + '-' + targetChar.id, { charId: targetChar.id, role: 'user', type: 'music_card', content: '[角色日推] ' + targetChar.name + '为你挑了' + recommendation.items.length + '首歌', metadata: { intent: 'daily_recommendation', recommendation: { ...recommendation, charName: targetChar.name } } });
+        const recent = await DB.getRecentMessagesByCharId(targetChar.id, 200); setMessages(recent); triggerAI(recent);
+    }, [triggerAI]);
+    const generateAndSendDailyMusic = useCallback(async () => {
+        if (!char?.musicProfile) { addToast('先为这个角色开启音乐角落并生成音乐人格', 'info'); return; }
+        const dateKey = dailyMusicDateKey(); let recommendation = getDailyMusicRecommendation(char.id, dateKey);
+        if (!recommendation) {
+            try { const shared = await getSharedMusicSongs(char.id, 40); const searched: DailyMusicSong[] = []; const cfg = loadMusicCfgStandalone();
+                if (cfg.cookie) for (const term of buildDailyMusicSearchTerms(char.musicProfile, shared).slice(0, 6)) { try { const result = await musicApi.search(cfg, term); searched.push(...(result?.result?.songs || []).slice(0, 6).map((song: any) => ({ id: Number(song.id), name: song.name || '', artists: (song.ar || song.artists || []).map((artist: any) => artist.name).join(' / '), album: song.al?.name || song.album?.name || '', albumPic: toHttps(song.al?.picUrl || song.album?.picUrl || ''), duration: Number(song.dt || song.duration || 0) / 1000, fee: song.fee ? 1 : 0, source: 'taste' as const }))); } catch {} }
+                const items = buildDailyMusicRecommendationItems(char.id, char.name, char.musicProfile, shared, searched); if (!items.length) { addToast('暂时没有可推荐的歌曲，请先在音乐 App 里生成一次日推', 'info'); return; } recommendation = saveDailyMusicRecommendation(createDailyMusicRecommendation(char.id, items, dateKey));
+            } catch (error: any) { addToast('日推生成失败：' + (error?.message || '未知错误'), 'error'); return; }
+        } setShowPanel('none'); await saveDailyMusicCardAndReply(recommendation, char);
+    }, [char, addToast, saveDailyMusicCardAndReply]);
+    const handleDailyMusicAction = useCallback(async (message: Message, action: 'chat' | 'like' | 'skip', songId?: number) => {
+        if (!char || message.metadata?.intent !== 'daily_recommendation') return; const recommendation = message.metadata?.recommendation as DailyMusicRecommendation | undefined; if (!recommendation) return;
+        if (action === 'chat') { await handleSendText('想听听你为什么为我挑这些歌', 'text', { musicDailyInteraction: 'chat', recommendationId: recommendation.id }); const recent = await DB.getRecentMessagesByCharId(char.id, 200); triggerAI(recent); return; }
+        if (songId == null) return; const next = updateDailyMusicRecommendationFeedback(char.id, songId, action === 'like' ? 'liked' : 'skipped'); if (next) await reloadMessages(visibleCountRef.current);
+    }, [char, handleSendText, reloadMessages, triggerAI]);
+
     const handlePanelAction = (type: string, payload?: any) => {
         // 只统计「打开某个面板 / 开关某个能力」这几个固定入口，名单写死在这里；
         // 选表情、选分类之类的动作不上报。
@@ -1798,6 +1827,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             trackEvent('打开聊天功能面板项', { action: type });
         }
         switch (type) {
+            case 'music-daily': void generateAndSendDailyMusic(); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
             case 'memory-link': setShowPanel('none'); setMemoryRepairOpen(true); break;
             case 'favorites': setShowPanel('none'); setFavoritesOpen(true); break;
@@ -4237,6 +4267,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
                             onLongPress={handleMessageLongPress}
                             onReply={handleQuickReply}
+                            onDailyMusicAction={handleDailyMusicAction}
                             selectionMode={selectionMode}
                             isSelected={selectedMsgIds.has(m.id)}
                             onToggleSelect={toggleMessageSelection}

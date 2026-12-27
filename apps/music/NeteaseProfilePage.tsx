@@ -23,6 +23,8 @@ import {
   getSharedMusicSongs,
   saveDailyMusicRecommendation,
   updateDailyMusicRecommendationFeedback,
+  getDailyMusicFeedback,
+  rankDailyMusicCandidates,
   type DailyMusicRecommendation,
   type DailyMusicRecommendationItem,
   type DailyMusicSong,
@@ -211,7 +213,7 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
       const terms = buildDailyMusicSearchTerms(char.musicProfile, shared);
       const candidate: DailyMusicSong[] = [...shared];
       for (const pl of char.musicProfile.playlists || []) {
-        for (const song of pl.songs || []) candidate.push({ ...song, source: song.source === 'user' ? 'shared' : 'taste' });
+        for (const song of pl.songs || []) candidate.push({ ...song, source: (song.source === 'user' ? 'shared' : 'taste') as DailyMusicSong['source'] });
       }
       if (cfg.cookie) {
         for (const term of terms.slice(0, 6)) {
@@ -220,17 +222,19 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
             const found = (result?.result?.songs || []).slice(0, 6).map((song: any): DailyMusicSong => ({
               id: song.id, name: song.name || '', artists: (song.ar || song.artists || []).map((a: any) => a.name).join(' / '),
               album: song.al?.name || song.album?.name || '', albumPic: toHttps(song.al?.picUrl || song.album?.picUrl || ''),
-              duration: (song.dt || song.duration || 0) / 1000, fee: song.fee ?? 0, source: 'taste',
+              duration: (song.dt || song.duration || 0) / 1000, fee: song.fee ?? 0, source: 'taste' as DailyMusicSong['source'],
             }));
             candidate.push(...found);
           } catch { /* 单个搜索失败不影响其它候选 */ }
         }
       }
       const seen = new Set<number>();
-      const items: DailyMusicRecommendationItem[] = candidate.filter(song => {
+      const uniqueCandidates = candidate.filter(song => {
         if (!Number.isSafeInteger(song.id) || !song.name?.trim() || seen.has(song.id)) return false;
         seen.add(song.id); return true;
-      }).slice(0, 5).map(song => ({
+      });
+      const rankedCandidates = rankDailyMusicCandidates(uniqueCandidates, getDailyMusicFeedback(char.id));
+      const items: DailyMusicRecommendationItem[] = rankedCandidates.slice(0, 5).map(song => ({
         song,
         reason: song.source === 'shared'
           ? `你分享过这首歌，${char.name}把它放进了今天的歌单。`

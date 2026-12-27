@@ -1134,6 +1134,8 @@ interface MessageItemProps {
     onResolveTransfer?: (m: Message, action: 'accepted' | 'returned') => void;
     /** 用户点「生活记录」卡 → 确认 / 否决（角色代记的记录） */
     onResolveLifeRecord?: (m: Message, action: 'confirmed' | 'rejected') => void;
+    /** 聊天中的角色日推卡片交互。 */
+    onDailyMusicAction?: (m: Message, action: 'chat' | 'like' | 'skip', songId?: number) => void;
     /** 打开协同文件柜里的原始 Blob；消息本身只保存 assetId 引用。 */
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 思考链卡片视觉与交互 */
@@ -1185,6 +1187,7 @@ const MessageItem = React.memo(({
     onLuckinCandidate,
     onResolveTransfer,
     onResolveLifeRecord,
+    onDailyMusicAction,
     onOpenCollaborationFile,
     thinkingChainOptions,
 }: MessageItemProps) => {
@@ -1809,7 +1812,7 @@ const MessageItem = React.memo(({
         const recommendation = m.metadata.recommendation as {
             charName?: string;
             dateKey?: string;
-            items: Array<{ song?: { name?: string; artists?: string; albumPic?: string }; reason?: string }>;
+            items: Array<{ song?: { id?: number; name?: string; artists?: string; albumPic?: string }; reason?: string }>;
         };
         return commonLayout(
             <div className="w-72 rounded-2xl overflow-hidden shadow-sm border"
@@ -1830,11 +1833,18 @@ const MessageItem = React.memo(({
                                 <div className="text-[9px] truncate" style={{ color: '#6b5b8f' }}>{item.song?.artists || '未知歌手'}</div>
                                 {item.reason && <div className="text-[9px] truncate italic" style={{ color: '#a89bc5' }}>{item.reason}</div>}
                             </div>
+                            {onDailyMusicAction && item.song?.id != null && (
+                                <div className="flex shrink-0 gap-0.5">
+                                    <button type="button" onClick={(event) => { event.stopPropagation(); onDailyMusicAction(m, 'like', item.song?.id); }} className="rounded-full px-1.5 py-1 text-[10px] text-[#9c6fc2]">♥</button>
+                                    <button type="button" onClick={(event) => { event.stopPropagation(); onDailyMusicAction(m, 'skip', item.song?.id); }} className="rounded-full px-1.5 py-1 text-[10px] text-[#8b7aa8]">跳过</button>
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>
-                <div className="px-3 py-2 text-[9px] border-t" style={{ color: '#8b7aa8', borderColor: '#e0d9f0' }}>
-                    角色日推 · 推荐结果保存在音乐 App 本机
+                <div className="px-3 py-2 text-[9px] border-t flex items-center justify-between gap-2" style={{ color: '#8b7aa8', borderColor: '#e0d9f0' }}>
+                    <span>角色日推 · 喜欢或跳过会影响之后的选曲</span>
+                    {onDailyMusicAction && <button type="button" onClick={(event) => { event.stopPropagation(); onDailyMusicAction(m, 'chat'); }} className="rounded-full bg-[#8b7ab8] px-2 py-1 text-white text-[10px]">和 ta 聊聊</button>}
                 </div>
             </div>,
         );
