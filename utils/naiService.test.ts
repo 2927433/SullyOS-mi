@@ -58,4 +58,18 @@ describe('NAI 接口与保存', () => {
         expect(request.parameters.negative_prompt).toBe('text, lowres');
         expect(request.parameters.v4_prompt.caption.base_caption).toBe('1boy, garden');
     });
+    it('模型未写入 PNG 时使用当前面板选择的模型，并保留为可复用提示词', async () => {
+        const encoder = new TextEncoder();
+        const chunk = (type: string, text: string) => {
+            const data = encoder.encode(text); const bytes = new Uint8Array(data.length + 12);
+            new DataView(bytes.buffer).setUint32(0, data.length); bytes.set(encoder.encode(type), 4); bytes.set(data, 8);
+            return bytes;
+        };
+        const parameters = { prompt: '1girl, rainy street', uc: 'lowres', seed: 7, width: 832, height: 1216, steps: 28, scale: 5, sampler: 'k_euler_ancestral', noise_schedule: 'karras' };
+        const png = new Blob([Uint8Array.from([137,80,78,71,13,10,26,10]), chunk('tEXt', 'Source\0NovelAI Diffusion V5'), chunk('tEXt', 'Comment\0' + JSON.stringify(parameters))]);
+        const request = await readNaiPng(png, 'nai-diffusion-5-full');
+        expect(request.model).toBe('nai-diffusion-5-full');
+        expect(request.input).toBe('1girl, rainy street');
+        expect(request.parameters.negative_prompt).toBe('lowres');
+    });
 });

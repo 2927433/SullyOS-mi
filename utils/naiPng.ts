@@ -1,7 +1,7 @@
-import { NAI_MODELS, validateNaiRequest, type NaiRequest } from './nai';
+import { NAI_MODELS, normalizeNaiModel, validateNaiRequest, type NaiRequest } from './nai';
 
 /** Standard PNG text metadata only. Missing/stripped metadata must be reported. */
-export async function readNaiPng(file: Blob): Promise<NaiRequest> {
+export async function readNaiPng(file: Blob, fallbackModel = ''): Promise<NaiRequest> {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const view = new DataView(bytes.buffer);
     if (bytes.length < 8 || Array.from(bytes.slice(0, 8)).join(',') !== '137,80,78,71,13,10,26,10') throw new Error('请选择 NAI 原始 PNG 图片');
@@ -31,14 +31,19 @@ export async function readNaiPng(file: Blob): Promise<NaiRequest> {
         }
         pos = end;
     }
-    if (!metadata.Comment) throw new Error('图片没有可读取的 NAI Comment 元数据。请使用官网下载的原图，或导入完整请求 JSON；不支持已剥除或隐藏编码的参数');
+    const getMetadata = (name: string) => Object.entries(metadata).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] || '';
+    const comment = getMetadata('Comment');
+    if (!comment) throw new Error('图片没有可读取的 NAI Comment 元数据。请使用官网下载的原图，或导入完整请求 JSON；不支持已剥除或隐藏编码的参数');
     let parameters: Record<string, any>;
-    try { parameters = JSON.parse(metadata.Comment); } catch { throw new Error('PNG 中的 NAI 参数不是有效 JSON'); }
-    const source = metadata.Source || '';
+    try { parameters = JSON.parse(comment); } catch { throw new Error('PNG 中的 NAI 参数不是有效 JSON'); }
+    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) throw new Error('PNG 中的 NAI 参数不是有效 JSON 对象');
+    const source = getMetadata('Source');
+    const explicitModel = String(parameters.model || parameters.model_id || getMetadata('Model') || getMetadata('model') || '');
     const mapped = /\bV?4\.5\b/i.test(source) && /curated/i.test(source) ? NAI_MODELS[0].id
         : /\bV?4\.5\b/i.test(source) && /full/i.test(source) ? NAI_MODELS[1].id
+        : /\bV?5\b/i.test(source) && /curated/i.test(source) ? 'nai-diffusion-5-curated'
         : /\bV?5\b/i.test(source) && /full/i.test(source) ? 'nai-diffusion-5-full' : '';
-    const model = parameters.model || mapped;
+    const model = normalizeNaiModel(explicitModel || mapped || fallbackModel);
     if (!model) throw new Error('不能从原图确定模型，请改为导入包含 model 的完整请求 JSON');
     const p: Record<string, any> = { ...parameters, width: parameters.width || width, height: parameters.height || height, n_samples: parameters.n_samples || 1, negative_prompt: parameters.negative_prompt ?? parameters.uc ?? '' };
     if (!p.v4_prompt && /^nai-diffusion-[45]/.test(model)) {

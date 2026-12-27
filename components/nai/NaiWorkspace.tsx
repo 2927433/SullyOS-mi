@@ -85,14 +85,19 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
             const next = await importNaiPortableLibrary(await file.text(), state);
             setState(next); setParamsText(JSON.stringify(next.parameters, null, 2)); setNotice('资料已载入，角色自动生图保持关闭。请检查后点保存。');
         } else {
-            const request = kind === 'png' ? await readNaiPng(file) : parseNaiRequest(await file.text());
-            setRaw(JSON.stringify(request, null, 2)); setTab('generate');
+            const request = kind === 'png' ? await readNaiPng(file, state.model) : parseNaiRequest(await file.text());
+            setRaw(JSON.stringify(request, null, 2)); setTab(kind === 'png' ? 'presets' : 'generate');
             if (kind === 'png') {
                 const parameters = structuredClone(request.parameters);
                 setState(current => current ? ({ ...current, provider: 'nai', model: request.model, parameters, parameterProfiles: { ...current.parameterProfiles, [request.model]: parameters } }) : current);
                 setParamsText(JSON.stringify(parameters, null, 2));
-                setScene(request.input); setNegative(String(parameters.negative_prompt || '')); setRawMode(false);
-                setNotice('已读取 NAI 图片元数据并填入模型、Seed、尺寸、采样和提示词。请检查后点生成图片。');
+                const negativePrompt = String(parameters.negative_prompt || parameters.uc || parameters.v4_negative_prompt?.caption?.base_caption || '');
+                const importedPreset: NaiPreset = { id: crypto.randomUUID(), name: `PNG 画师组 ${new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit' })}`, category: 'NAI PNG', positive: request.input, negative: negativePrompt };
+                const nextState = { ...state, provider: 'nai' as const, model: request.model, parameters, parameterProfiles: { ...state.parameterProfiles, [request.model]: parameters }, presets: [...state.presets, importedPreset] };
+                await saveNaiState(nextState);
+                setState(nextState);
+                setScene(request.input); setNegative(negativePrompt); setRawMode(false); setEditing(importedPreset);
+                setNotice('已读取 NAI 图片元数据并加入画师组合资料库。可在这里改名、编辑提示词，之后点顶部保存设置。');
             } else {
                 setRawMode(true); setNotice('已载入完整请求模式；将原样发送，不叠加画师组合或角色档案。');
             }
@@ -151,7 +156,7 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
             </>}
             {tab === 'generate' && <>
                 <section className="nai-card">{provider!=='gpt' && <><label className="nai-check"><input disabled={busy} type="checkbox" checked={rawMode} onChange={e => { if (e.target.checked && !raw && preview.request) setRaw(JSON.stringify(preview.request, null, 2)); setRawMode(e.target.checked); }} />完整请求模式（官网参数复现）</label><div className="nai-row"><button disabled={busy} onClick={() => pngImportRef.current?.click()}>读取 NAI 原始 PNG 参数</button><button disabled={busy} onClick={() => requestImportRef.current?.click()}>导入完整请求 JSON</button></div>
-                <div className="nai-import-callout"><strong>从图片继续</strong><span>读取原始 PNG 里的 Comment、模型、Seed、尺寸、负面词和采样参数</span><button disabled={busy} onClick={() => pngImportRef.current?.click()}>一键导入 NAI 图片元数据</button></div>
+                <div className="nai-import-callout"><strong>从图片继续</strong><span>读取原始 PNG 里的 Comment、模型、Seed、尺寸、负面词和采样参数，并自动加入可重复使用的画师组合资料库。</span><button disabled={busy} onClick={() => pngImportRef.current?.click()}>一键导入 NAI 图片元数据</button></div>
  </>}
                 {rawMode ? <><textarea aria-label="NAI 完整请求 JSON" disabled={busy} rows={16} value={raw} onChange={e => setRaw(e.target.value)} /><p className="nai-note">完整请求原样发送，不追加角色、画师、质量或负面词。请自行确认其中的角色特征。当前只支持文生图；导入参考图参数需要数据也在请求中，图生图/重绘请用官网。</p></> : <>
                     {provider!=='gpt' && <>
