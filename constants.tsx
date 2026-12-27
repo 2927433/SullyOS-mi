@@ -103,7 +103,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Songwriting, name: '拾集', icon: 'Songwriting', color: 'fuchsia' },
   { id: AppID.VRWorld, name: '彼方', icon: 'VRWorld', color: 'indigo' },
   { id: AppID.Schedule, name: '时光契约', icon: 'Schedule', color: 'cyan' },
-  { id: AppID.Agreement, name: '约定', icon: 'Agreement', color: 'cyan' },
+  { id: AppID.Agreement, name: '计划', icon: 'Agreement', color: 'cyan' },
   { id: AppID.Worldbook, name: '世界书', icon: 'Worldbook', color: 'indigo' },
   // TRPG 放在第三页，避免占用第二页的常用功能位
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
