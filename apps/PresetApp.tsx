@@ -19,6 +19,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'phone_ai', label: '查手机心声', subtitle: '查手机里的 AI 口吻、心声与八股', emoji: '📱' },
     { id: 'schedule', label: '日程', subtitle: '日程、主动消息和生活节奏', emoji: '🗓️' },
     { id: 'emotion', label: '情绪', subtitle: '情绪评估和内心状态的表达方式', emoji: '🌙' },
+    { id: 'date', label: '线下见面', subtitle: '线下见面时的文风和行为规则', emoji: '🌷' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -43,6 +44,7 @@ const PresetApp: React.FC = () => {
     const [name, setName] = useState('');
     const [text, setText] = useState('');
     const [enabled, setEnabled] = useState(false);
+    const [selectedModules, setSelectedModules] = useState<PresetModule[]>(['chat']);
     const [busy, setBusy] = useState(false);
 
     const currentCharacter = useMemo(
@@ -62,7 +64,7 @@ const PresetApp: React.FC = () => {
     useEffect(() => { void refresh(); }, [refresh]);
 
     const visiblePresets = useMemo(() => presets.filter(item => (
-        item.module === module
+        (item.modules?.includes(module) || item.module === module)
         && item.scope === scope
         && (scope !== 'character' || item.characterId === activeCharacterId)
     )), [presets, module, scope, activeCharacterId]);
@@ -72,6 +74,7 @@ const PresetApp: React.FC = () => {
         setName('');
         setText('');
         setEnabled(false);
+        setSelectedModules([module]);
     }, []);
 
     const editPreset = (preset: PromptPreset) => {
@@ -79,6 +82,7 @@ const PresetApp: React.FC = () => {
         setName(preset.name);
         setText(preset.text);
         setEnabled(preset.enabled);
+        setSelectedModules(preset.modules?.length ? preset.modules : (preset.module ? [preset.module] : ['chat']));
         setScope(preset.scope === 'character' ? 'character' : 'global');
     };
 
@@ -94,6 +98,10 @@ const PresetApp: React.FC = () => {
             addToast('当前没有选中的角色，暂时只能保存全局预设', 'error');
             return;
         }
+        if (selectedModules.length === 0) {
+            addToast('至少选择一个启用模块', 'error');
+            return;
+        }
         setBusy(true);
         try {
             await savePromptPreset({
@@ -102,7 +110,7 @@ const PresetApp: React.FC = () => {
                 text,
                 enabled,
                 scope,
-                module,
+                modules: selectedModules,
                 characterId: scope === 'character' ? activeCharacterId : undefined,
             });
             await refresh();
@@ -229,7 +237,7 @@ const PresetApp: React.FC = () => {
                                 </button>
                                 <button type="button" onClick={() => editPreset(preset)} className="flex-1 text-left min-w-0">
                                     <div className="font-semibold text-sm truncate">{preset.name}</div>
-                                    <div className="text-[10px] text-[#b49487]">{preset.enabled ? '当前启用' : '已停用'} · {preset.text.length} 字</div>
+                                    <div className="text-[10px] text-[#b49487]">{preset.enabled ? '当前启用' : '已停用'} · {preset.text.length} 字 · {(preset.modules || [preset.module]).filter(Boolean).map(item => moduleMeta(item as PresetModule).label).join('、')}</div>
                                 </button>
                                 <button type="button" onClick={() => void handleDelete(preset)} disabled={busy} className="p-2 text-[#b86d67]" aria-label="删除"><Trash size={16} /></button>
                             </div>
@@ -246,9 +254,21 @@ const PresetApp: React.FC = () => {
                         className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
                     <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
                         className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />
+                    <div>
+                        <div className="mb-2 text-xs font-semibold text-[#8e6253]">启用到哪些模块</div>
+                        <div className="grid grid-cols-2 gap-2">
+                            {MODULES.map(item => {
+                                const checked = selectedModules.includes(item.id);
+                                return <label key={item.id} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs ${checked ? 'border-[#c88b70] bg-[#fff1e8] text-[#7d5142]' : 'border-[#ead8cc] bg-white text-[#a98779]'}`}>
+                                    <input type="checkbox" checked={checked} onChange={() => setSelectedModules(prev => checked ? prev.filter(id => id !== item.id) : [...prev, item.id])} className="accent-[#8e6253]" />
+                                    <span>{item.emoji} {item.label}</span>
+                                </label>;
+                            })}
+                        </div>
+                    </div>
                     <label className="flex items-center gap-2 text-xs text-[#8e6253]">
                         <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} className="accent-[#8e6253]" />
-                        保存后启用这条预设（同一模块同一作用域只会保留一条启用）
+                        保存后启用这条预设（选中的每个模块都会使用它）
                     </label>
                     <button type="button" onClick={() => void handleSave()} disabled={busy}
                         className="w-full inline-flex justify-center items-center gap-2 rounded-xl bg-[#8e6253] text-white py-3 text-sm font-semibold disabled:opacity-50">
