@@ -94,6 +94,7 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
         case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary || m.content || ''}`;
         case 'agreement_card': return `[你的约定本${meta.agreement?.title ? '：' + meta.agreement.title : ''}] ${meta.agreement?.progress ?? ''}%`;
+        case 'monitor_card': return `[监控抓拍：${meta.monitor?.roomLabel || meta.monitor?.roomName || '家中'}] ${meta.monitor?.description || ''}`;
         default: {
             const c = typeof m.content === 'string' ? m.content : '';
             // 兜底：任何 data:/http(s) 链接、blobref 令牌都不内联，防止异常/未来新增类型漏网
@@ -1313,6 +1314,10 @@ ${voiceActingGuide()}`;
                     const kind = agreement.kind === 'plan' ? '长期计划' : '日程';
                     const status = agreement.status === 'archived' ? '已归档' : agreement.status === 'completed' ? '已结束' : '进行中';
                     content = `${timeStr}（这是你自己的约定本记录，不是用户的任务：${kind}「${agreement.title || '未命名'}」，进度 ${Math.max(0, Math.min(100, Number(agreement.progress) || 0))}%，状态：${status}。它已经作为你的个人安排保存，可以在合适时自然提及或继续推进。）${agreement.description ? `\n说明：${agreement.description}` : ''}`;
+                }
+                else if ((m.type as string) === 'monitor_card') {
+                    const monitor: any = m.metadata?.monitor || {};
+                    content = `${timeStr}（这是你家中${monitor.roomLabel || monitor.roomName || '某个房间'}的固定监控抓拍，画面里的角色正在进行日常活动。它只是一次观察记录，不是现实摄像头。）\n${monitor.description || m.content || ''}`;
                 }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，

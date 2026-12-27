@@ -146,6 +146,11 @@ export function normalizeMessageContent(
         });
     }
 
+    if (type === 'monitor_card') {
+        const monitor: any = msg.metadata?.monitor || {};
+        return `[监控抓拍] ${charName}在${monitor.roomLabel || monitor.roomName || '家中'}留下了一张固定镜头画面：${msg.content || monitor.description || ''}`;
+    }
+
     // 结算卡：几种 app 产生，用字段逐一翻成自然文本
     if (type === 'score_card') {
         try {

@@ -540,21 +540,23 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       return [...(saved || []).filter((id, index, all) => valid.has(id) && all.indexOf(id) === index), ...available.filter(id => !(saved || []).includes(id))];
   }, []);
 
-  // Keep the new 约定 app on page 2 and TRPG on page 3 for existing users as
-  // well as fresh installs. The rest of a user's custom order is preserved.
-  const placeAgreementAndTrpg = useCallback((order: string[], available: string[]) => {
+  // Keep the monitoring app on page 2, 彼方 on page 3, and 使用帮助 on page 4
+  // for existing users as well as fresh installs. The rest of a user's custom
+  // order is preserved. APPS_PER_PAGE is eight, so these are offsets 8, 16, 24.
+  const placeLauncherSpecialApps = useCallback((order: string[], available: string[]) => {
       const has = new Set(available);
-      const withoutSpecial = order.filter(id => id !== AppID.Agreement && id !== AppID.Game);
+      const withoutSpecial = order.filter(id => id !== AppID.Monitor && id !== AppID.VRWorld && id !== AppID.FAQ);
       const next = [...withoutSpecial];
-      if (has.has(AppID.Agreement)) next.splice(Math.min(8, next.length), 0, AppID.Agreement);
-      if (has.has(AppID.Game)) next.splice(Math.min(16, next.length), 0, AppID.Game);
+      if (has.has(AppID.Monitor)) next.splice(Math.min(8, next.length), 0, AppID.Monitor);
+      if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
+      if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
       return next;
   }, []);
 
   const availableGridIds = useMemo(() => availableGridApps.map(app => app.id), [availableGridApps]);
   const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => {
       const available = INSTALLED_APPS.filter(app => !DOCK_APPS.includes(app.id)).map(app => app.id);
-      return placeAgreementAndTrpg(normalizeOrder(theme.launcherAppOrder, available), available);
+      return placeLauncherSpecialApps(normalizeOrder(theme.launcherAppOrder, available), available);
   });
   const [launcherDockOrder, setLauncherDockOrder] = useState<string[]>(() => normalizeOrder(theme.launcherDockOrder, DOCK_APPS));
   const [pinwheelOrder, setPinwheelOrder] = useState<Array<'music' | 'appsA' | 'appsB' | 'image'>>(() => {
@@ -570,7 +572,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   useEffect(() => {
       const normalized = normalizeOrder(theme.launcherAppOrder || launcherAppOrderRef.current, availableGridIds);
       const shouldMigrate = !placementMigrationDone.current;
-      const next = shouldMigrate ? placeAgreementAndTrpg(normalized, availableGridIds) : normalized;
+      const next = shouldMigrate ? placeLauncherSpecialApps(normalized, availableGridIds) : normalized;
       placementMigrationDone.current = true;
       setLauncherAppOrder(prev => {
           launcherAppOrderRef.current = next;
@@ -579,7 +581,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       if (shouldMigrate && !layoutEditing && (theme.launcherAppOrder?.length !== next.length || theme.launcherAppOrder?.some((id, index) => id !== next[index]))) {
           void updateTheme({ launcherAppOrder: next });
       }
-  }, [availableGridIds, layoutEditing, normalizeOrder, placeAgreementAndTrpg, theme.launcherAppOrder, updateTheme]);
+  }, [availableGridIds, layoutEditing, normalizeOrder, placeLauncherSpecialApps, theme.launcherAppOrder, updateTheme]);
   useEffect(() => { launcherAppOrderRef.current = launcherAppOrder; }, [launcherAppOrder]);
   useEffect(() => { launcherDockOrderRef.current = launcherDockOrder; }, [launcherDockOrder]);
   useEffect(() => { pinwheelOrderRef.current = pinwheelOrder; }, [pinwheelOrder]);

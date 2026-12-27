@@ -4306,6 +4306,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                                 if (agreementId) localStorage.setItem('sully:agreement-focus', JSON.stringify({ id: agreementId, tab: status === 'active' ? 'active' : 'archive' }));
                                 openApp(AppID.Agreement);
                             }}
+                            onOpenMonitor={(monitorCharId) => { if (monitorCharId) setActiveCharacterId(monitorCharId); openApp(AppID.Monitor); }}
                             thinkingChainOptions={thinkingChainOptions}
                         />
                         {showToolTrace && (

@@ -1140,6 +1140,7 @@ interface MessageItemProps {
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 打开角色约定本并定位到对应条目。 */
     onOpenAgreement?: (agreementId?: string, status?: string) => void;
+    onOpenMonitor?: (charId?: string) => void;
     /** 思考链卡片视觉与交互 */
     thinkingChainOptions?: {
         styleId?: ThinkingChainStyleId;
@@ -1192,6 +1193,7 @@ const MessageItem = React.memo(({
     onDailyMusicAction,
     onOpenCollaborationFile,
     onOpenAgreement,
+    onOpenMonitor,
     thinkingChainOptions,
 }: MessageItemProps) => {
     const isUser = m.role === 'user';
@@ -3144,6 +3146,17 @@ const MessageItem = React.memo(({
                 <div className="space-y-3 p-4"><div className="text-[9px] tracking-[.24em] text-[#a48787]">CHARACTER PLANS · 角色计划</div><div className="flex items-start justify-between gap-3"><h3 className="text-base font-bold text-[#584747]">{agreement.title || '未命名计划'}</h3><span className="text-[10px] text-[#a48787]">{agreement.kind === 'plan' ? '长期计划' : '日程'}</span></div>{agreement.description && <p className="text-xs leading-5 text-[#806c6c]">{agreement.description}</p>}<div className="h-2 overflow-hidden rounded-full bg-[#eadfda]"><div className="h-full rounded-full bg-[#9d7b83]" style={{ width: `${progress}%` }} /></div><div className="flex items-center justify-between text-[10px] text-[#a48787]"><span>计划进度 {progress}%</span><span>{agreement.status === 'archived' ? '已归档' : agreement.status === 'completed' ? '已结束' : '进行中'}</span></div></div>
             </article>
         );
+    }
+
+    if (m.type === 'monitor_card') {
+        const monitor = (m.metadata?.monitor || {}) as Record<string, any>;
+        const imageToken = monitor.image || monitor.imageToken;
+        const roomLabel = monitor.roomLabel || monitor.roomName || '家中';
+        const capturedAt = monitor.capturedAt || monitor.createdAt;
+        return commonLayout(<article className="mx-auto w-[min(330px,88vw)] cursor-pointer overflow-hidden rounded-3xl border border-[#ead8d5] bg-[#fffaf8] shadow-sm" {...interactionProps} onClick={(event) => { interactionProps.onClick?.(event); if (!selectionMode) onOpenMonitor?.(m.charId); }}>
+            <div className="relative aspect-[16/10] bg-[#efe5e3]">{imageToken ? <TokenImg value={String(imageToken)} alt="监控抓拍" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-xs text-[#a58d8e]">监控图片已不可用</div>}<span className="absolute left-3 top-3 rounded-full bg-white/85 px-2 py-1 text-[10px] font-semibold text-[#8b6b70]">● 监控 · {String(roomLabel)}</span></div>
+            <div className="space-y-2 p-4"><div className="flex items-center justify-between"><h3 className="font-bold text-[#584747]">{String(roomLabel)} · 抓拍</h3><span className="text-[10px] text-[#a48787]">{capturedAt ? new Date(Number(capturedAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></div><p className="text-xs leading-5 text-[#806c6c]">{String(monitor.description || m.content || '角色正在进行日常活动。')}</p><div className="text-[10px] tracking-wide text-[#a48787]">点击查看监控回放</div></div>
+        </article>);
     }
 
     if (m.type === 'collaboration_file') {

@@ -37,6 +37,7 @@ import {
   Planet,
   Wrench,
   HouseLine,
+  VideoCamera,
 } from '@phosphor-icons/react';
 
 // SVG 图标库 - Phosphor Icons
@@ -74,6 +75,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Handbook: ({ className }) => <Notebook className={className} weight="regular" />,
   Preset: ({ className }) => <Notebook className={className} weight="regular" />,
   Agreement: ({ className }) => <SealCheck className={className} weight="regular" />,
+  Monitor: ({ className }) => <VideoCamera className={className} weight="regular" />,
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
   VRWorld: ({ className }) => <Planet className={className} weight="regular" />,
@@ -104,6 +106,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.VRWorld, name: '彼方', icon: 'VRWorld', color: 'indigo' },
   { id: AppID.Schedule, name: '时光契约', icon: 'Schedule', color: 'cyan' },
   { id: AppID.Agreement, name: '计划', icon: 'Agreement', color: 'cyan' },
+  { id: AppID.Monitor, name: '监控', icon: 'Monitor', color: 'rose' },
   { id: AppID.Worldbook, name: '世界书', icon: 'Worldbook', color: 'indigo' },
   // TRPG 放在第三页，避免占用第二页的常用功能位
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
