@@ -241,7 +241,11 @@ export const installIOSStandaloneWorkaround = () => {
         if (!document.body.classList.contains('ios-keyboard-open')) return;
         const target = event.target as Element | null;
         // textarea 有自己的原生滚动与选区手势，不能按外层背景拦截。
-        if (target?.closest('textarea, input, [contenteditable="true"], .overflow-y-auto')) return;
+        // NAI's workspace uses a dedicated CSS class instead of Tailwind's
+        // `.overflow-y-auto`. Keep its inner scroll gesture alive while the
+        // keyboard is open, otherwise the body touch lock makes the lower Vibe
+        // controls unreachable after focusing a field.
+        if (target?.closest('textarea, input, [contenteditable="true"], .overflow-y-auto, .nai-body')) return;
         event.preventDefault();
     };
 

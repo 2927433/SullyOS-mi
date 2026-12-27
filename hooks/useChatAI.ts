@@ -1,5 +1,4 @@
 import {prepareChatMeta} from '../utils/chatMeta';
-import { currentNaiTurn, draftNaiPrompt, resolveNaiPromptApi } from '../utils/naiPrompt';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { createReplyRun, withReplyCancellation } from '../utils/chatReplyCancellation';
 
@@ -37,7 +36,7 @@ import { prepareInboxBeforeChat } from '../utils/activeMsgRuntime';
 import { hasUnansweredUserTurn, withChatContinuation } from '../utils/chatContinuation';
 import { assertChatHasDialogue } from '../utils/chatRequestGuard';
 import { applyAssistantPostProcessing, type XhsCaches } from '../utils/applyAssistantPostProcessing';
-import { getNaiSceneGuide, buildNaiRequest, extractNaiScene, naiSceneInstruction } from '../utils/nai';
+import { buildNaiRequest, extractNaiScene, naiSceneInstruction, type NaiSceneDetails } from '../utils/nai';
 import { generateNaiImages, loadNaiState, saveNaiImageToAlbum } from '../utils/naiService';
 import {
     computeStreamPreviewBubbles,
@@ -2128,9 +2127,18 @@ export const useChatAI = ({
                 if (naiSceneInstruction(latestNai, char.id)) {
                     try {
                         addToast('角色正在使用 '+(latestNai.provider==='gpt'?'GPT':'NAI')+' 生图，请保持页面打开', 'info');
-                        const compiled = await replyStep(() => draftNaiPrompt(currentNaiTurn(contextMsgs, naiReply.text), resolveNaiPromptApi(latestNai, apiConfig), char, userProfile, latestNai.sceneGuide, replyRun.signal, getNaiSceneGuide(latestNai)));
-                        const request = buildNaiRequest({ ...latestNai, parameters: { ...latestNai.parameters, n_samples: 1 } }, char.id, compiled.scene, '', undefined, compiled.details);
-                        const generated = await replyStep(async () => generateNaiImages(latestNai, request, replyRun.signal, { useSavedReferences: true, charId: char.id, omitPeople: !!compiled.details?.photoType && compiled.details.photoType !== 'selfie' }));
+                        // The first chat response already contains the structured <nai_image> JSON.
+                        // Use it directly so automatic chat images need one LLM call plus one image
+                        // request. A second prompt-model pass remains available for manual/call images.
+                        const details: NaiSceneDetails = {
+                            ...(naiReply.details || {}),
+                            // Keep older or partially compliant model responses usable without
+                            // silently adding another paid text-model request.
+                            photoType: naiReply.details?.photoType || 'selfie' as const,
+                            characters: naiReply.details?.characters || [],
+                        };
+                        const request = buildNaiRequest({ ...latestNai, parameters: { ...latestNai.parameters, n_samples: 1 } }, char.id, naiReply.scene, '', undefined, details);
+                        const generated = await replyStep(async () => generateNaiImages(latestNai, request, replyRun.signal, { useSavedReferences: true, charId: char.id, omitPeople: details.photoType !== 'selfie' }));
                         for (const image of generated) {
                             const id = await replyStep(async () => replyRun.saveMessage({ charId: char.id, role: 'assistant', type: 'image', content: image.token,
                                 metadata: { nai: { generationId: image.generationId, provider: image.provider||'nai', model: image.request.model, seed: image.request.parameters.seed } } }));

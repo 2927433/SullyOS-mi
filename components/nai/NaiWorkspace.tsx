@@ -46,25 +46,76 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
         const viewport = window.visualViewport;
         if (!viewport) return;
         let frame = 0;
+        const timers = new Set<number>();
+        const scrollFocusedIntoView = () => {
+            const workspace = workspaceRef.current;
+            const focused = document.activeElement;
+            const scroller = workspace?.querySelector<HTMLElement>('.nai-body');
+            if (!scroller || !(focused instanceof HTMLElement) || !scroller.contains(focused)) return;
+            const fieldBox = focused.getBoundingClientRect();
+            const scrollBox = scroller.getBoundingClientRect();
+            // The body can remain at layout-viewport height while iOS paints the
+            // keyboard over its lower half. Clamp against visualViewport instead
+            // of scrollBox.bottom so the focused field is moved above the keyboard.
+            const visibleTop = Math.max(scrollBox.top, viewport.offsetTop) + 12;
+            const visibleBottom = Math.min(scrollBox.bottom, viewport.offsetTop + viewport.height) - 16;
+            if (fieldBox.bottom > visibleBottom) scroller.scrollTop += fieldBox.bottom - visibleBottom;
+            else if (fieldBox.top < visibleTop) scroller.scrollTop -= visibleTop - fieldBox.top;
+        };
         const syncViewport = () => {
-            if (viewport.scale !== 1) return;
-            workspaceRef.current?.style.setProperty('--nai-viewport-height', `${viewport.height}px`);
-            workspaceRef.current?.style.setProperty('--nai-viewport-top', `${viewport.offsetTop}px`);
+            const workspace = workspaceRef.current;
+            if (!workspace) return;
+            workspace.style.setProperty('--nai-viewport-height', `${viewport.height}px`);
+            workspace.style.setProperty('--nai-viewport-top', `${viewport.offsetTop}px`);
+            // If the fixed workspace still follows the layout viewport, create
+            // enough trailing space for the inner scroller to move content above
+            // the overlaid keyboard. This is zero when the browser already
+            // resizes the layout viewport.
+            const keyboardSpacer = Math.max(0, Math.round(window.innerHeight - viewport.height));
+            workspace.style.setProperty('--nai-keyboard-spacer', `${keyboardSpacer}px`);
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => {
-                const focused = document.activeElement;
-                const scroller = workspaceRef.current?.querySelector<HTMLElement>('.nai-body');
-                if (!scroller || !(focused instanceof HTMLElement) || !scroller.contains(focused)) return;
-                const fieldBox = focused.getBoundingClientRect();
-                const scrollBox = scroller.getBoundingClientRect();
-                if (fieldBox.bottom > scrollBox.bottom) scroller.scrollTop += fieldBox.bottom - scrollBox.bottom + 12;
-                else if (fieldBox.top < scrollBox.top) scroller.scrollTop += fieldBox.top - scrollBox.top - 12;
+                scrollFocusedIntoView();
+            });
+        };
+        const handleFocusIn = () => {
+            syncViewport();
+            // iOS animates the keyboard and may report the final viewport one or
+            // two frames after focus. Re-check after the animation settles.
+            for (const delay of [80, 220, 420]) {
+                const timer = window.setTimeout(() => { timers.delete(timer); syncViewport(); }, delay);
+                timers.add(timer);
+            }
+        };
+        const handleToggle = (event: Event) => {
+            const details = event.target;
+            if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+            // `toggle` is not a bubbling event in all WebKit versions, so the
+            // listener below uses capture. Wait for the expanded panel to lay
+            // out before moving the inner scroller.
+            window.requestAnimationFrame(() => {
+                window.requestAnimationFrame(() => {
+                    const scroller = workspaceRef.current?.querySelector<HTMLElement>('.nai-body');
+                    if (!scroller) return;
+                    const panelBox = details.getBoundingClientRect();
+                    const viewportBottom = Math.min(scroller.getBoundingClientRect().bottom, viewport.offsetTop + viewport.height) - 16;
+                    if (panelBox.bottom > viewportBottom) scroller.scrollTop += panelBox.bottom - viewportBottom;
+                });
             });
         };
         syncViewport();
         viewport.addEventListener('resize', syncViewport);
         viewport.addEventListener('scroll', syncViewport);
-        return () => { cancelAnimationFrame(frame); viewport.removeEventListener('resize', syncViewport); viewport.removeEventListener('scroll', syncViewport); };
+        workspaceRef.current?.addEventListener('focusin', handleFocusIn);
+        workspaceRef.current?.addEventListener('toggle', handleToggle, true);
+        return () => {
+            cancelAnimationFrame(frame);
+            timers.forEach(timer => window.clearTimeout(timer));
+            viewport.removeEventListener('resize', syncViewport);
+            viewport.removeEventListener('scroll', syncViewport);
+            workspaceRef.current?.removeEventListener('focusin', handleFocusIn);
+            workspaceRef.current?.removeEventListener('toggle', handleToggle, true);
+        };
     }, []);
     useEffect(() => {
         let active = true;
@@ -158,9 +209,9 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
             {tab === 'connection' && provider === 'gpt' && <GptImageSettings disabled={busy} value={state.gptImage} onChange={gptImage=>setState({...state,gptImage})}/>}
             {tab === 'connection' && provider === 'nai' && <section className="nai-card">
                 <label>NAI Persistent API Token<input type="password" autoComplete="new-password" spellCheck={false} disabled={busy} value={state.connection.apiKey} onChange={e => setState({ ...state, connection: { ...state.connection, apiKey: e.target.value } })} placeholder="在自己的设备里填写" /></label>
-                <label className="nai-check"><input type="checkbox" disabled={busy} checked={state.promptApi?.enabled || false} onChange={e => setState({ ...state, promptApi: { baseUrl: '', apiKey: '', model: '', ...state.promptApi, enabled: e.target.checked } })} />使用独立提示词 API（关闭则跟随全局）</label>
+                <label className="nai-check"><input type="checkbox" disabled={busy} checked={state.promptApi?.enabled || false} onChange={e => setState({ ...state, promptApi: { baseUrl: '', apiKey: '', model: '', ...state.promptApi, enabled: e.target.checked } })} />使用独立提示词 API（手动整理、视频和线下见面生图）</label>
                 {state.promptApi?.enabled && (['baseUrl', 'apiKey', 'model'] as const).map(key => <label key={key}>提示词 {key === 'baseUrl' ? 'API 地址（含 /v1）' : key === 'apiKey' ? 'API Key' : '模型 ID'}<input type={key === 'apiKey' ? 'password' : 'text'} disabled={busy} value={state.promptApi?.[key] || ''} onChange={e => setState({ ...state, promptApi: { enabled: true, baseUrl: '', apiKey: '', model: '', ...state.promptApi, [key]: e.target.value } })} /></label>)}
-                <p className="nai-note">无需额外导入预设，内置图片翻译规范已启用。独立接口需兼容 OpenAI chat/completions。角色仍用原聊天 API 决定是否分享照片；确定分享后，提示词 API 只看最新用户回合与当前回复再整理一次，每张自动图会多一次文本模型调用。NAI Key 只负责出图。</p>
+                <p className="nai-note">无需额外导入预设，内置图片翻译规范已启用。独立接口需兼容 OpenAI chat/completions。聊天自动生图会直接使用角色回复里的结构化提示词，不再额外调用文本模型。这个接口只用于手动整理提示词，以及视频通话和线下见面的剧情整理。NAI Key 只负责出图。</p>
                 <label>NAI 服务地址<input disabled={busy} value={state.connection.baseUrl} onChange={e => setState({ ...state, connection: { ...state.connection, baseUrl: e.target.value } })} /></label>
                 <p className="nai-note">默认直连 image.novelai.net。自定义地址需要兼容 NAI 路径，并会收到你的 Key；只填自己信任的服务。保存后 Key 在本机，完整备份也可能含 Key；下方单独导出的生图资料库不含 Key。</p>
                 <div className="nai-row"><button disabled={busy} onClick={() => void action(async () => { await checkNaiConnection(state.connection); setNotice('NAI 连接成功，订阅接口已响应。没有进行收费生图。'); })}>测试连接</button><button disabled={busy} onClick={() => void action(async () => { const schema = await checkNaiSchema(); setNotice(`已读取官方生图接口定义（${schema.fields.length} 项参数）。${schema.modelIds.length ? '模型枚举：' + schema.modelIds.join(', ') : '官方未提供生图模型枚举；可选内置模型或填写官方 ID。'}`); })}>检查官方接口</button></div>
