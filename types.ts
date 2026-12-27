@@ -296,6 +296,10 @@ export interface CharacterMonitorConfig {
   textApiPresetId?: string;
   /** 开启后抓拍按当前日程、聊天和房间册自动选房，关闭后由主页手动选择。 */
   autoInferRooms?: boolean;
+  /** 监控抓拍是否会被角色察觉。auto 交给文字模型结合人设判断。 */
+  awarenessMode?: 'auto' | 'never' | 'always';
+  /** 角色察觉到监控后，是否主动发一条私聊消息。 */
+  awarenessAction?: 'none' | 'proactive';
 }
 
 export interface APIConfig {
