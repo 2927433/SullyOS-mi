@@ -278,6 +278,24 @@ export interface VisionApiConfig {
 /** A complete dialogue endpoint, separate from TTS/vision configuration. */
 export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature'>;
 
+/** 角色家用监控的独立房间条目。只保存轻量描述，不保存图片数据。 */
+export interface MonitorRoom {
+  id: string;
+  name: string;
+  keywords?: string[];
+  cameraPrompt?: string;
+  enabled?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+/** 角色级监控配置。缺省时继续读取角色家园房间和历史默认房间。 */
+export interface CharacterMonitorConfig {
+  rooms?: MonitorRoom[];
+  /** 已保存的系统 API 预设 ID。缺省表示跟随全局 API。 */
+  textApiPresetId?: string;
+}
+
 export interface APIConfig {
   baseUrl: string;
   apiKey: string;
@@ -2725,6 +2743,8 @@ export interface CharacterProfile {
   chatMeta?: {enabled:boolean;probability:number};
   /** Local default for this character's dialogue; absent means follow Settings. Never shared in cards. */
   dialogueApi?: DialogueApiConfig;
+  /** 角色独立的监控房间册和文字描述 API 选择。 */
+  monitorConfig?: CharacterMonitorConfig;
   id: string;
   name: string;
   avatar: string;
@@ -4549,3 +4569,4 @@ export interface LifeSimState {
     worldInventory?: Record<string, number>;
     worldGold?: number;
 }
+
