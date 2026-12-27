@@ -32,7 +32,9 @@ export interface DailyMusicFeedbackProfile {
     updatedAt: number;
 }
 
-const CACHE_KEY = 'sullyos_daily_music_recommendations_v1';
+// v2 drops first-stage cards that could be filled entirely with previously
+// shared songs. Fresh discoveries now get a new cache namespace.
+const CACHE_KEY = 'sullyos_daily_music_recommendations_v2';
 const FEEDBACK_KEY = 'sullyos_daily_music_feedback_v1';
 
 const localDateKey = (at = new Date()): string => {
@@ -167,10 +169,21 @@ export const buildDailyMusicRecommendationItems = (
         seen.add(song.id);
         return true;
     });
-    return rankDailyMusicCandidates(unique, getDailyMusicFeedback(charId)).slice(0, 5).map(song => ({
+    const feedback = getDailyMusicFeedback(charId);
+    const sharedIds = new Set(sharedSongs.map(song => song.id));
+    // Shared songs are style references. Prefer fresh search/profile candidates so a
+    // recommendation card does not simply repeat the user's previous shares. Keep
+    // shared songs as a fallback for offline or sparse candidate pools.
+    const fresh = unique.filter(song => song.source !== 'shared' && !sharedIds.has(song.id));
+    const sharedFallback = unique.filter(song => song.source === 'shared' || sharedIds.has(song.id));
+    const ranked = [
+        ...rankDailyMusicCandidates(fresh, feedback),
+        ...rankDailyMusicCandidates(sharedFallback, feedback),
+    ].slice(0, 5);
+    return ranked.map(song => ({
         song,
         reason: song.source === 'shared'
-            ? `你分享过这首歌，${charName}把它放进了今天的歌单。`
+            ? `从你分享的曲风出发，${charName}觉得这首适合今天。`
             : `${charName}觉得这首和自己的${profile.genreTags?.slice(0, 2).join('、') || '音乐口味'}很合拍。`,
     }));
 };
@@ -252,10 +265,10 @@ export const buildDailyMusicSearchTerms = (
     for (const genre of profile?.genreTags || []) {
         if (genre?.trim()) terms.push(genre.trim());
     }
-    for (const song of sharedSongs.slice(0, 3)) {
-        if (song.name) terms.push(song.name);
-        if (song.artists) terms.push(song.artists);
-    }
+    // Shared songs are taste anchors. Search their artists before individual
+    // titles so the pool explores the catalogue instead of repeating exact shares.
+    for (const song of sharedSongs.slice(0, 6)) if (song.artists) terms.push(song.artists);
+    for (const song of sharedSongs.slice(0, 3)) if (song.name) terms.push(song.name);
     return Array.from(new Set(terms.map(item => item.trim()).filter(Boolean))).slice(0, 12);
 };
 

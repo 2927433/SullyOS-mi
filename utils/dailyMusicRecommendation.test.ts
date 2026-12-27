@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { buildDailyMusicSearchTerms, createDailyMusicRecommendation, getSharedMusicSongs, getDailyMusicFeedback, rankDailyMusicCandidates, recordDailyMusicFeedback } from './dailyMusicRecommendation';
+import { buildDailyMusicSearchTerms, buildDailyMusicRecommendationItems, createDailyMusicRecommendation, getSharedMusicSongs, getDailyMusicFeedback, rankDailyMusicCandidates, recordDailyMusicFeedback } from './dailyMusicRecommendation';
 import { DB } from './db';
 
 vi.mock('./db', () => ({ DB: { getMessagesByCharId: vi.fn() } }));
@@ -45,5 +45,16 @@ describe('daily music recommendation helpers', () => {
             { id: 7, artists: '周杰伦' },
         ], profile);
         expect(ranked.map(song => song.id)).toEqual([7, 9, 8]);
+    });
+
+    it('uses shared songs as taste references and prefers fresh candidates', () => {
+        const shared = [{ id: 7, name: '我分享过', artists: '参考歌手', album: '', albumPic: '', duration: 0, fee: 0, source: 'shared' as const }];
+        const fresh = [
+            { id: 8, name: '新推荐 A', artists: '新歌手', album: '', albumPic: '', duration: 0, fee: 0, source: 'taste' as const },
+            { id: 9, name: '新推荐 B', artists: '新歌手', album: '', albumPic: '', duration: 0, fee: 0, source: 'taste' as const },
+        ];
+        const items = buildDailyMusicRecommendationItems('c1', '角色', { genreTags: ['R&B'], playlists: [] } as any, shared, fresh);
+        expect(items.map(item => item.song.id)).toEqual([8, 9, 7]);
+        expect(items[2].reason).toContain('分享的曲风');
     });
 });

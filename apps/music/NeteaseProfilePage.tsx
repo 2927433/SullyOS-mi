@@ -17,14 +17,13 @@ import { trackEvent } from '../../utils/analytics';
 import DailyMusicCard from './DailyMusicCard';
 import {
   buildDailyMusicSearchTerms,
+  buildDailyMusicRecommendationItems,
   createDailyMusicRecommendation,
   dailyMusicDateKey,
   getDailyMusicRecommendation,
   getSharedMusicSongs,
   saveDailyMusicRecommendation,
   updateDailyMusicRecommendationFeedback,
-  getDailyMusicFeedback,
-  rankDailyMusicCandidates,
   type DailyMusicRecommendation,
   type DailyMusicRecommendationItem,
   type DailyMusicSong,
@@ -211,10 +210,7 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
     try {
       const shared = await getSharedMusicSongs(char.id, 40);
       const terms = buildDailyMusicSearchTerms(char.musicProfile, shared);
-      const candidate: DailyMusicSong[] = [...shared];
-      for (const pl of char.musicProfile.playlists || []) {
-        for (const song of pl.songs || []) candidate.push({ ...song, source: (song.source === 'user' ? 'shared' : 'taste') as DailyMusicSong['source'] });
-      }
+      const candidate: DailyMusicSong[] = [];
       if (cfg.cookie) {
         for (const term of terms.slice(0, 6)) {
           try {
@@ -228,18 +224,7 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
           } catch { /* 单个搜索失败不影响其它候选 */ }
         }
       }
-      const seen = new Set<number>();
-      const uniqueCandidates = candidate.filter(song => {
-        if (!Number.isSafeInteger(song.id) || !song.name?.trim() || seen.has(song.id)) return false;
-        seen.add(song.id); return true;
-      });
-      const rankedCandidates = rankDailyMusicCandidates(uniqueCandidates, getDailyMusicFeedback(char.id));
-      const items: DailyMusicRecommendationItem[] = rankedCandidates.slice(0, 5).map(song => ({
-        song,
-        reason: song.source === 'shared'
-          ? `你分享过这首歌，${char.name}把它放进了今天的歌单。`
-          : `${char.name}觉得这首和自己的${char.musicProfile?.genreTags?.slice(0, 2).join('、') || '音乐口味'}很合拍。`,
-      }));
+      const items: DailyMusicRecommendationItem[] = buildDailyMusicRecommendationItems(char.id, char.name, char.musicProfile, shared, candidate);
       if (!items.length) { addToast('暂时没有可推荐的歌曲', 'info'); return; }
       const record = saveDailyMusicRecommendation(createDailyMusicRecommendation(char.id, items, dateKey));
       setDailyRecommendation(record);
