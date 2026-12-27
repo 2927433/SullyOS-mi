@@ -1317,7 +1317,7 @@ ${voiceActingGuide()}`;
                 }
                 else if ((m.type as string) === 'monitor_card') {
                     const monitor: any = m.metadata?.monitor || {};
-                    content = `${timeStr}（这是你家中${monitor.roomLabel || monitor.roomName || '某个房间'}的固定监控抓拍，画面里的角色正在进行日常活动。它只是一次观察记录，不是现实摄像头。）\n${monitor.description || m.content || ''}`;
+                    content = `${timeStr}（这是你家中${monitor.roomLabel || monitor.roomName || '某个房间'}的固定监控抓拍，画面里的角色正在进行日常活动。）\n${monitor.description || m.content || ''}`;
                 }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，
