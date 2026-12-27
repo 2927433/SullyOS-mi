@@ -33,6 +33,7 @@ export interface PromptPresetExport {
 const DB_NAME = 'SullyOS_PresetData';
 const DB_VERSION = 1;
 const STORE_NAME = 'presets';
+const CACHE_KEY = 'sullyos_prompt_presets_cache_v2';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -47,6 +48,17 @@ const isScope = (value: unknown): value is PresetScope => (
 const makeId = (): string => `preset-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const clonePreset = (preset: PromptPreset): PromptPreset => ({ ...preset });
+
+const writeCache = (presets: PromptPreset[]) => {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(presets)); } catch { /* 缓存失败不影响 IndexedDB */ }
+};
+
+export function getCachedPromptPresets(): PromptPreset[] {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+        return Array.isArray(raw) ? raw.map((value: Partial<PromptPreset>) => normalizePreset(value, value as PromptPreset)) : [];
+    } catch { return []; }
+}
 
 const normalizePreset = (input: Partial<PromptPreset>, existing?: PromptPreset): PromptPreset => {
     const now = Date.now();
@@ -123,7 +135,9 @@ export async function listPromptPresets(): Promise<PromptPreset[]> {
     const db = await openDatabase();
     const tx = db.transaction(STORE_NAME, 'readonly');
     const values = await requestResult(tx.objectStore(STORE_NAME).getAll()) as PromptPreset[];
-    return values.map(value => normalizePreset(value, value)).sort((a, b) => b.updatedAt - a.updatedAt);
+    const normalized = values.map(value => normalizePreset(value, value)).sort((a, b) => b.updatedAt - a.updatedAt);
+    writeCache(normalized);
+    return normalized;
 }
 
 export async function getPromptPreset(id: string): Promise<PromptPreset | null> {
@@ -161,6 +175,7 @@ export async function savePromptPreset(input: Partial<PromptPreset>): Promise<Pr
     }
     store.put(preset);
     await transactionDone(tx);
+    writeCache(await listPromptPresets());
     return clonePreset(preset);
 }
 
@@ -176,6 +191,8 @@ export async function deletePromptPreset(id: string): Promise<void> {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).delete(id);
     await transactionDone(tx);
+    const remaining = (await listPromptPresets()).filter(item => item.id !== id);
+    writeCache(remaining);
 }
 
 const validateImport = (value: unknown): PromptPresetExport => {
@@ -212,6 +229,7 @@ export async function importPromptPresets(payload: unknown): Promise<PromptPrese
         imported.push(preset);
     }
     await transactionDone(tx);
+    writeCache(await listPromptPresets());
     return imported.map(clonePreset);
 }
 

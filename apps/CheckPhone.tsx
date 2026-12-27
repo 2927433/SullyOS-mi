@@ -18,6 +18,7 @@ import PersonaSim, { LifeLog, generatePersonaScript } from './PersonaSim';
 import { usePersonaSim, personaSimStore } from '../utils/personaSimStore';
 import { createPersonaSimLog, getPersonaSimBeatIndex } from '../utils/personaSimLog';
 import { getLastInnerState } from '../utils/emotionApply';
+import { buildEnabledPresetBlock } from '../utils/promptPresetBridge';
 import { trackEvent } from '../utils/analytics';
 import { buildPhoneEvidenceChatCard, normalizePhoneEvidence, phoneFieldToText } from '../utils/phoneEvidence';
 import { normalizePhoneAiSession } from '../utils/phoneTranscript';
@@ -968,9 +969,13 @@ ${realCharRule}
     // 裸 LLM 调用（智能体生成 / 互动续写共用）
     const callLLM = async (prompt: string, temperature = 0.85, withCharacter = true): Promise<string> => {
         const recent = withCharacter && targetChar ? await loadCharacterContextMessages(targetChar) : [];
+        // 预设 App 的“查手机心声”规则只在这里附加到查手机专属请求。
+        // 读取失败或没有启用匹配预设时返回空串，原有请求保持不变。
+        const phonePreset = await buildEnabledPresetBlock('phone_ai', targetChar?.id, '用户预设·查手机心声');
+        const promptWithPreset = phonePreset ? `${prompt}${phonePreset}` : prompt;
         const messages = withCharacter && targetChar ? (await ContextBuilder.buildCharacterRequest({
             char: targetChar, user: userProfile, timeOptions: { lastInteractionTs: recent[recent.length - 1]?.timestamp },
-        }, [{ role: 'user', content: prompt }])) : [{ role: 'user', content: prompt }];
+        }, [{ role: 'user', content: promptWithPreset }])) : [{ role: 'user', content: promptWithPreset }];
         const response = await fetch(`${effectiveApiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApiConfig.apiKey}` },

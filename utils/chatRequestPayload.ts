@@ -45,6 +45,7 @@ import { isChatConversationEntry } from './memoryPalace/trace';
 import { loadCollaborationFileCabinetBlock } from '../features/collaboration/chatLibrary';
 import { buildSARUserSurfaceRequest, selectSARUserSurfaceTargets } from './vrWorld/sarUserSurface';
 import { getSARModuleRuntimePlan } from './vrWorld/sarModuleRuntime';
+import { buildEnabledPresetBlockSync } from './promptPresetBridge';
 
 export { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
 
@@ -388,6 +389,12 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     input.signal?.throwIfAborted();
     let systemPrompt = parts.stable;
     let volatileTail = parts.volatileState;
+    // 普通聊天的预设只在 ChatApp 入口注入。主动消息、协同窗口和其它 App
+    // 继续走各自的提示词路径，避免一条聊天规则意外扩散到其它模块。
+    if (input.recallEntryPoint === 'chat_app') {
+        systemPrompt += buildEnabledPresetBlockSync('chat', char.id, '用户预设·普通聊天');
+        volatileTail += buildEnabledPresetBlockSync('schedule', char.id, '用户预设·日程');
+    }
     const sarModulePlan = input.recallEntryPoint === 'chat_app' && !input.appPrompt
         ? getSARModuleRuntimePlan(char, userProfile)
         : undefined;

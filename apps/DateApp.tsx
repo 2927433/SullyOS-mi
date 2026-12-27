@@ -12,6 +12,7 @@ import type { PipelineResult } from '../utils/memoryPalace/pipeline';
 import { incrementDigestRound, runCognitiveDigestion } from '../utils/memoryPalace';
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
+import { buildEnabledPresetBlock } from '../utils/promptPresetBridge';
 import Modal from '../components/os/Modal';
 import TokenImg from '../components/os/TokenImg';
 import DateSession from '../components/date/DateSession';
@@ -188,12 +189,16 @@ const DateApp: React.FC = () => {
     // peek / send / reroll 共用的 LLM 调用（提示词构建统一在 utils/datePrompts.ts）
     const callLLM = async (messages: ApiMessage[], temperature: number, speaker = char): Promise<string> => {
         const dialogueApi = resolveDialogueApi(apiConfig, speaker);
+        const datePreset = await buildEnabledPresetBlock('date', speaker?.id, '用户预设·线下见面');
+        const messagesWithPreset = datePreset
+            ? [...messages, { role: 'system', content: datePreset }]
+            : messages;
         const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey}` },
             body: JSON.stringify({
                 model: dialogueApi.model,
-                messages,
+                messages: messagesWithPreset,
                 temperature,
                 // max_tokens 是 Claude 原生 API 的必填字段；缺了它，糯米机/Csy 等
                 // OpenAI→Claude 中转会被上游打回，再包成 502 / bad_response_status_code。

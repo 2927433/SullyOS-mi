@@ -74,6 +74,7 @@ import {
 } from '../utils/vrWorld/sarModuleRuntime';
 import { parseSARUserSurfaces, selectSARUserSurfaceTargets } from '../utils/vrWorld/sarUserSurface';
 import { isEmotionEvalSkipped } from '../utils/devDebug';
+import { buildEnabledPresetBlock } from '../utils/promptPresetBridge';
 import {prepareHomeSecretTask,failHomeSecretTask} from '../utils/homeSecrets';
 import type {SecretNoteOriginPromise} from '../utils/secretNote';
 import {
@@ -385,7 +386,8 @@ export async function evaluateEmotionBackground(
             announceChatGen(CHAT_GEN_EVENTS.emotionFailed, {charId: charData.id, charName: charData.name, reason: '秘密任务准备失败，本轮继续正常情绪评估'});
         }
         if (signal?.aborted) return null;
-        const prompt = buildEmotionEvalPrompt(charData, userProfile, mainSystemPrompt, apiMessages, true, secretTask?.prompt);
+        const emotionPreset = await buildEnabledPresetBlock('emotion', charData.id, '用户预设·情绪');
+        const prompt = buildEmotionEvalPrompt(charData, userProfile, mainSystemPrompt, apiMessages, true, secretTask?.prompt) + emotionPreset;
 
         const baseUrl = api.baseUrl.replace(/\/+$/, '');
         const headers = {
@@ -1017,7 +1019,7 @@ export const useChatAI = ({
                     // 把 emotionEval 块压到最小, 不把上下文在请求体里重复一份.
                     prompt: buildEmotionEvalPrompt(
                         charForGen, userProfile, systemPrompt, cleanedApiMessages, false
-                    ),
+                    ) + await buildEnabledPresetBlock('emotion', charForGen.id, '用户预设·情绪'),
                     homeSecretRequestId: undefined,
                     api: { baseUrl: emotionApi.baseUrl, apiKey: emotionApi.apiKey, model: emotionApi.model },
                 }

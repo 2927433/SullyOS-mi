@@ -11,6 +11,7 @@ import { DB } from '../utils/db';
 import { Task, Anniversary, CharacterProfile } from '../types';
 import Modal from '../components/os/Modal';
 import { ContextBuilder } from '../utils/context';
+import { buildEnabledPresetBlock } from '../utils/promptPresetBridge';
 import { safeResponseJson } from '../utils/safeApi';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -178,9 +179,10 @@ const ScheduleApp: React.FC = () => {
 - 不要有引号。`;
 
             // 2. Separate System and User roles
+            const schedulePreset = await buildEnabledPresetBlock('schedule', supervisor.id, '用户预设·日程');
             const messages = [
                 { role: "system", content: '' },
-                { role: "user", content: userPrompt }
+                { role: "user", content: `${userPrompt}${schedulePreset}` }
             ];
 
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -263,9 +265,10 @@ const ScheduleApp: React.FC = () => {
 - 仅输出一句话。
 - **必须使用用户常用语言**。`;
 
+        const schedulePreset = await buildEnabledPresetBlock('schedule', char.id, '用户预设·日程');
         const messages = [
             { role: "system", content: '' },
-            { role: "user", content: userPrompt }
+            { role: "user", content: `${userPrompt}${schedulePreset}` }
         ];
 
         try {
