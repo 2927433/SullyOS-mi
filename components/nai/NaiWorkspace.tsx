@@ -41,6 +41,31 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
     const importRef = useRef<HTMLInputElement>(null);
     const requestImportRef = useRef<HTMLInputElement>(null);
     const pngImportRef = useRef<HTMLInputElement>(null);
+    const workspaceRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        if (!viewport) return;
+        let frame = 0;
+        const syncViewport = () => {
+            if (viewport.scale !== 1) return;
+            workspaceRef.current?.style.setProperty('--nai-viewport-height', `${viewport.height}px`);
+            workspaceRef.current?.style.setProperty('--nai-viewport-top', `${viewport.offsetTop}px`);
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const focused = document.activeElement;
+                const scroller = workspaceRef.current?.querySelector<HTMLElement>('.nai-body');
+                if (!scroller || !(focused instanceof HTMLElement) || !scroller.contains(focused)) return;
+                const fieldBox = focused.getBoundingClientRect();
+                const scrollBox = scroller.getBoundingClientRect();
+                if (fieldBox.bottom > scrollBox.bottom) scroller.scrollTop += fieldBox.bottom - scrollBox.bottom + 12;
+                else if (fieldBox.top < scrollBox.top) scroller.scrollTop += fieldBox.top - scrollBox.top - 12;
+            });
+        };
+        syncViewport();
+        viewport.addEventListener('resize', syncViewport);
+        viewport.addEventListener('scroll', syncViewport);
+        return () => { cancelAnimationFrame(frame); viewport.removeEventListener('resize', syncViewport); viewport.removeEventListener('scroll', syncViewport); };
+    }, []);
     useEffect(() => {
         let active = true;
         void loadNaiState().then(value => { if (active) { const next = initialProvider ? { ...value, provider: initialProvider } : value; setState(next); setParamsText(JSON.stringify(next.parameters, null, 2)); } }).catch(e => { if (active) setError(errorText(e)); });
@@ -120,7 +145,7 @@ export default function NaiWorkspace({ characterId, initialTab = 'generate', ini
     const tabs: [Tab, string][] = provider === 'gpt'
         ? [['generate', '生图'], ['character', '角色外观'], ['connection', '连接设置']]
         : [['generate', '生图'], ['presets', '画师组合'], ['vibes', 'Vibe 组合'], ['character', '角色外观'], ['connection', '连接设置']];
-    return <div className="nai-workspace" role="dialog" aria-modal="true" aria-label={providerName}>
+    return <div ref={workspaceRef} className="nai-workspace" role="dialog" aria-modal="true" aria-label={providerName}>
         <header className="nai-head"><div><h2>{providerName}</h2><small>{provider === 'gpt' ? '独立接口 · 模型 · 角色外观' : '画面 · 画师组合 · 角色档案'}</small></div><div className="nai-row"><button disabled={busy || !state} onClick={() => void save()}>保存设置</button><button disabled={busy} onClick={onClose}>关闭</button></div></header>
         {state&&<div className="nai-card nai-provider-banner"><strong>{provider === 'gpt' ? 'GPT 生图工作区' : 'NAI 生图工作区'}</strong><p className="nai-note">两套服务分别进入、分别配置。当前工作区不会自动切换到另一套生图服务。</p>{provider==='gpt'&&<p className="nai-note">GPT 只读取提示词、固定人物特征与 GPT 尺寸 / 质量设置。NAI 参考图、采样器、种子和 Vibe 不会传给 GPT。</p>}{provider==='nai'&&<p className="nai-note">NAI 原始 PNG 可以在“生图”页一键读取元数据并导入完整请求。</p>}</div>}
         <nav className="nai-tabs">{tabs.map(([key, title]) => <button key={key} disabled={busy} data-active={tab === key} onClick={() => setTab(key)}>{title}</button>)}</nav>
