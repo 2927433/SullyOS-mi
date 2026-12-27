@@ -270,7 +270,7 @@ const AppGridPage = React.memo(({
                     key={app.id}
                     data-launcher-item={app.id}
                     data-launcher-kind="app"
-                    className={`relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}
+                    className={`launcher-layout-target relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}
                  >
                      <AppIcon
                         app={app}
@@ -288,7 +288,7 @@ const AppQuadGrid = React.memo(({ apps, openApp, editing = false }: { apps: type
     return (
         <div className="w-full h-full grid grid-cols-2 grid-rows-2 place-items-center gap-x-2 gap-y-3">
             {apps.map(app => (
-                <div key={app.id} data-launcher-item={app.id} data-launcher-kind="app" className={`relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}>
+                <div key={app.id} data-launcher-item={app.id} data-launcher-kind="app" className={`launcher-layout-target relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}>
                     <AppIcon app={app} onClick={() => { if (!editing) openApp(app.id); }} />
                 </div>
             ))}
@@ -540,8 +540,22 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       return [...(saved || []).filter((id, index, all) => valid.has(id) && all.indexOf(id) === index), ...available.filter(id => !(saved || []).includes(id))];
   }, []);
 
+  // Keep the new 约定 app on page 2 and TRPG on page 3 for existing users as
+  // well as fresh installs. The rest of a user's custom order is preserved.
+  const placeAgreementAndTrpg = useCallback((order: string[], available: string[]) => {
+      const has = new Set(available);
+      const withoutSpecial = order.filter(id => id !== AppID.Agreement && id !== AppID.Game);
+      const next = [...withoutSpecial];
+      if (has.has(AppID.Agreement)) next.splice(Math.min(8, next.length), 0, AppID.Agreement);
+      if (has.has(AppID.Game)) next.splice(Math.min(16, next.length), 0, AppID.Game);
+      return next;
+  }, []);
+
   const availableGridIds = useMemo(() => availableGridApps.map(app => app.id), [availableGridApps]);
-  const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => normalizeOrder(theme.launcherAppOrder, INSTALLED_APPS.filter(app => !DOCK_APPS.includes(app.id)).map(app => app.id)));
+  const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => {
+      const available = INSTALLED_APPS.filter(app => !DOCK_APPS.includes(app.id)).map(app => app.id);
+      return placeAgreementAndTrpg(normalizeOrder(theme.launcherAppOrder, available), available);
+  });
   const [launcherDockOrder, setLauncherDockOrder] = useState<string[]>(() => normalizeOrder(theme.launcherDockOrder, DOCK_APPS));
   const [pinwheelOrder, setPinwheelOrder] = useState<Array<'music' | 'appsA' | 'appsB' | 'image'>>(() => {
       const available = ['music', 'appsA', 'appsB', 'image'] as const;
@@ -549,16 +563,23 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       return [...saved.filter((id, index) => available.includes(id) && saved.indexOf(id) === index), ...available.filter(id => !saved.includes(id))];
   });
   const launcherAppOrderRef = useRef(launcherAppOrder);
+  const placementMigrationDone = useRef(false);
   const launcherDockOrderRef = useRef(launcherDockOrder);
   const pinwheelOrderRef = useRef(pinwheelOrder);
 
   useEffect(() => {
+      const normalized = normalizeOrder(theme.launcherAppOrder || launcherAppOrderRef.current, availableGridIds);
+      const shouldMigrate = !placementMigrationDone.current;
+      const next = shouldMigrate ? placeAgreementAndTrpg(normalized, availableGridIds) : normalized;
+      placementMigrationDone.current = true;
       setLauncherAppOrder(prev => {
-          const next = normalizeOrder(prev.length ? prev : theme.launcherAppOrder, availableGridIds);
           launcherAppOrderRef.current = next;
-          return next;
+          return prev.length === next.length && prev.every((id, index) => id === next[index]) ? prev : next;
       });
-  }, [availableGridIds, normalizeOrder, theme.launcherAppOrder]);
+      if (shouldMigrate && !layoutEditing && (theme.launcherAppOrder?.length !== next.length || theme.launcherAppOrder?.some((id, index) => id !== next[index]))) {
+          void updateTheme({ launcherAppOrder: next });
+      }
+  }, [availableGridIds, layoutEditing, normalizeOrder, placeAgreementAndTrpg, theme.launcherAppOrder, updateTheme]);
   useEffect(() => { launcherAppOrderRef.current = launcherAppOrder; }, [launcherAppOrder]);
   useEffect(() => { launcherDockOrderRef.current = launcherDockOrder; }, [launcherDockOrder]);
   useEffect(() => { pinwheelOrderRef.current = pinwheelOrder; }, [pinwheelOrder]);

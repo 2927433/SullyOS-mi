@@ -73,6 +73,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   MemoryPalace: ({ className }) => <Brain className={className} weight="regular" />,
   Handbook: ({ className }) => <Notebook className={className} weight="regular" />,
   Preset: ({ className }) => <Notebook className={className} weight="regular" />,
+  Agreement: ({ className }) => <SealCheck className={className} weight="regular" />,
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
   VRWorld: ({ className }) => <Planet className={className} weight="regular" />,
@@ -98,12 +99,14 @@ export const INSTALLED_APPS: AppConfig[] = [
   // { id: AppID.Handbook, name: '手账', icon: 'Handbook', color: 'fuchsia' }, // Hidden temporarily, pending update
   { id: AppID.Social, name: 'Spark', icon: 'Social', color: 'red' },
   { id: AppID.Study, name: '自习室', icon: 'Study', color: 'emerald' },
-  { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.Novel, name: '笔友会', icon: 'Novel', color: 'amber' },
   { id: AppID.Songwriting, name: '拾集', icon: 'Songwriting', color: 'fuchsia' },
   { id: AppID.VRWorld, name: '彼方', icon: 'VRWorld', color: 'indigo' },
   { id: AppID.Schedule, name: '时光契约', icon: 'Schedule', color: 'cyan' },
+  { id: AppID.Agreement, name: '约定', icon: 'Agreement', color: 'cyan' },
   { id: AppID.Worldbook, name: '世界书', icon: 'Worldbook', color: 'indigo' },
+  // TRPG 放在第三页，避免占用第二页的常用功能位
+  { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },
   { id: AppID.HotNews, name: '热点', icon: 'HotNews', color: 'red' },
   { id: AppID.FAQ, name: '使用帮助', icon: 'FAQ', color: 'indigo' },
   { id: AppID.Gallery, name: '相册', icon: 'Gallery', color: 'orange' },

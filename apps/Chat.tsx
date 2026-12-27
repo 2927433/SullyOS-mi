@@ -4302,6 +4302,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onResolveTransfer={handleResolveTransfer}
                             onResolveLifeRecord={handleResolveLifeRecord}
                             onOpenCollaborationFile={handleOpenCollaborationFile}
+                            onOpenAgreement={(agreementId, status) => {
+                                if (agreementId) localStorage.setItem('sully:agreement-focus', JSON.stringify({ id: agreementId, tab: status === 'active' ? 'active' : 'archive' }));
+                                openApp(AppID.Agreement);
+                            }}
                             thinkingChainOptions={thinkingChainOptions}
                         />
                         {showToolTrace && (

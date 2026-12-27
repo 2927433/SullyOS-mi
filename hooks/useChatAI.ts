@@ -74,6 +74,7 @@ import {
 import { parseSARUserSurfaces, selectSARUserSurfaceTargets } from '../utils/vrWorld/sarUserSurface';
 import { isEmotionEvalSkipped } from '../utils/devDebug';
 import { buildEnabledPresetBlock } from '../utils/promptPresetBridge';
+import { buildAgreementTools, executeAgreementTool } from '../utils/agreementTools';
 import {prepareHomeSecretTask,failHomeSecretTask} from '../utils/homeSecrets';
 import type {SecretNoteOriginPromise} from '../utils/secretNote';
 import {
@@ -686,6 +687,7 @@ export const useChatAI = ({
         // 本轮里角色自己新排出来的任务。排程现状块每轮现算时靠它把这些点名标出来——不标
         // 的话角色分不清清单上哪条是自己刚排的，回头又排一条一模一样的。
         const amsg2CreatedThisTurn = new Set<string>();
+        const agreementToolNames = new Set(buildAgreementTools().map(tool => tool.function.name));
         // 通用工具循环里，模型在调主动消息工具的同一轮顺手写下的回话。收尾时跟最后一轮的
         // 正文拼成一条（见 utils/amsg2ToolLoop），不然「话写在工具轮、最后一轮空着」就是空回。
         const amsg2LeadIns: string[] = [];
@@ -722,6 +724,21 @@ export const useChatAI = ({
             loopMessages.push(buildToolResultMessage(tc, result) as any);
             setSearchStatus('');
             return outcome;
+        };
+        const runAgreementToolCall = async (tc: any, fname: string, args: any, loopMessages: any[]) => {
+            replyRun.check();
+            const result = await replyStep(() => executeAgreementTool(fname, args, char));
+            if (result.ok && result.agreement && ['create_agreement', 'update_agreement', 'checkin_agreement'].includes(fname)) {
+                await replyStep(async () => replyRun.saveMessage({
+                    charId: char.id,
+                    role: 'assistant',
+                    type: 'agreement_card',
+                    content: `约定：${result.agreement?.title || '未命名'}（${result.agreement?.progress || 0}%）`,
+                    metadata: { agreement: result.agreement },
+                } as any));
+                setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+            }
+            loopMessages.push(buildToolResultMessage(tc, result.message) as any);
         };
 
         try {
@@ -1207,6 +1224,9 @@ export const useChatAI = ({
                     console.warn('[amsg2] 回执读取失败，本轮只带进行中清单', e);
                 }
             }
+            // 约定本是角色自己的计划工具，与时光契约（用户个人日程）完全分开。
+            baseReqBody.tools = [...(baseReqBody.tools || []), ...buildAgreementTools()];
+            if (!baseReqBody.tool_choice) baseReqBody.tool_choice = 'auto';
 
             /**
              * 把排程现状块贴到 messages 末尾，每次发请求都按「此刻」的任务清单现算。
@@ -1512,6 +1532,10 @@ export const useChatAI = ({
                         } catch (e) {
                             console.warn('🍔 [MCD-MiniApp] propose 参数解析失败:', e);
                         }
+                        if (agreementToolNames.has(fname)) {
+                            await runAgreementToolCall(tc, fname, args, loopMessages);
+                            continue;
+                        }
                         // 主动消息 2.0 的排程工具与点单工具会在同一批 tool_calls 里出现:
                         // 先分流执行, 否则会落进下面的「畸形调用」分支被吃掉, 而续写请求
                         // 又不带 tools, 角色「点单时顺手排个提醒」就永远不会生效。
@@ -1624,6 +1648,10 @@ export const useChatAI = ({
                         } catch (e) {
                             console.warn('☕ [Luckin-MiniApp] propose 参数解析失败:', e);
                         }
+                        if (agreementToolNames.has(fname)) {
+                            await runAgreementToolCall(tc, fname, args, loopMessages);
+                            continue;
+                        }
                         // 主动消息 2.0 的排程工具与点单工具会在同一批 tool_calls 里出现:
                         // 先分流执行, 否则会落进下面的「畸形调用」分支被吃掉, 而续写请求
                         // 又不带 tools, 角色「点单时顺手排个提醒」就永远不会生效。
@@ -1712,7 +1740,7 @@ export const useChatAI = ({
             //       createOrder 被拦截 —— 下单付款必须用户在结账卡上点。
             //     · 通用 MCP: 工具名命中 mcpToolResolve 映射就分发给对应服务器 (utils/mcpClient),
             //       结果只回填循环不落卡片。两类工具可同时在场, 按名字各走各的。
-            if ((payload.flags.luckinChatActive || mcpToolResolve || amsg2ToolsInjected) && data.choices?.[0]?.message?.tool_calls?.length) {
+            if ((payload.flags.luckinChatActive || mcpToolResolve || amsg2ToolsInjected || agreementToolNames.size > 0) && data.choices?.[0]?.message?.tool_calls?.length) {
                 // 普通点单/排程维持 6 轮；接了通用 MCP 时允许游戏/论坛类任务自然推进到
                 // 12 轮。模型正常给正文会立刻 break，并不是固定多发 12 次请求。
                 const MAX_LOOPS = mcpToolResolve ? MCP_CHAT_MAX_TOOL_LOOPS : 6;
@@ -1788,6 +1816,10 @@ export const useChatAI = ({
                         // 主动消息 2.0 工具
                         if (AMSG2_TOOL_NAMES.has(fname)) {
                             amsg2Outcomes.push(await replyStep(async () => runAmsg2ToolCall(tc, fname, args, loopMessages, it)));
+                            continue;
+                        }
+                        if (agreementToolNames.has(fname)) {
+                            await runAgreementToolCall(tc, fname, args, loopMessages);
                             continue;
                         }
                         // 只开了 MCP 没开瑞幸时, 幻觉出的未知工具名直接回错误让模型自我纠正

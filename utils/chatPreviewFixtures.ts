@@ -33,6 +33,8 @@ export const CHAT_TYPE_SAMPLES = {
  room_card:msg(26,'room_card','给窗台的植物浇了水。',{emoji:'🌱'}),
  life_card:msg(27,'life_card','今天走了很远',{module:'exercise',summary:'散步 30 分钟',dateStr:'2026-09-26',reviewStatus:'active'}),
  group_topic_card:msg(28,'group_topic_card','群聊回忆',{groupTopicBox:{title:'周末野餐',summary:'大家约好了带上各自拿手的食物。',groupName:'朋友们',messageCount:12}}),
+ agreement_card:msg(29,'agreement_card','约定：准备新展览（30%）',{agreement:{id:'preview-agreement',title:'准备新展览',description:'角色自己的长期计划。',kind:'plan',progress:30,status:'active',color:'#d9c6d9'}}),
+ secret_note:msg(30,'secret_note','示例隐藏备忘'),
 } satisfies Record<MessageType, Message>;
 
 export interface ChatPreviewScene {id:string;label:string;messages:Message[];expanded?:boolean;voiceLoading?:boolean;voicePlaying?:boolean}
@@ -53,7 +55,7 @@ export const CHAT_PREVIEW_SCENES:ChatPreviewScene[] = [
  scene('voice-loading','语音 · 加载',[msg(131,'text','<语音>晚安。</语音>')],{voiceLoading:true}),
  scene('voice-playing','语音 · 播放与字幕',[msg(132,'text','<语音>晚安，明天见。</语音>')],{voicePlaying:true,expanded:true}),
  scene('reply','引用与双语',[{...msg(140,'text','%%BILINGUAL%%\n[LANG_A]明天一起看海。[/LANG_A]\n[LANG_B]Let’s see the sea tomorrow.[/LANG_B]'),replyTo:{id:0,name:'我',content:'周末有什么安排？'}}]),
- ...Object.entries(CHAT_TYPE_SAMPLES).filter(([type])=>!['text','transfer','voice'].includes(type)).map(([type,message])=>scene(type,({image:'图片',emoji:'表情',collaboration_file:'协同文件',interaction:'互动',system:'系统提示',social_card:'动态分享',chat_forward:'聊天转发',xhs_card:'小红书',score_card:'写歌',music_card:'音乐',mcd_card:'麦当劳',luckin_card:'瑞幸',html_card:'HTML 卡片',news_card:'资讯',vr_card:'彼方',trpg_card:'跑团',novel_card:'笔友会',world_card:'世界',sim_card:'人生体验',phone_card:'查手机',webpage_card:'网页',theater_card:'剧场',room_card:'小屋',life_card:'生活记录',group_topic_card:'群聊话题'} as Record<string,string>)[type], [message])),
+ ...Object.entries(CHAT_TYPE_SAMPLES).filter(([type])=>!['text','transfer','voice','secret_note'].includes(type)).map(([type,message])=>scene(type,({image:'图片',emoji:'表情',collaboration_file:'协同文件',interaction:'互动',system:'系统提示',social_card:'动态分享',chat_forward:'聊天转发',xhs_card:'小红书',score_card:'写歌',music_card:'音乐',mcd_card:'麦当劳',luckin_card:'瑞幸',html_card:'HTML 卡片',news_card:'资讯',vr_card:'彼方',trpg_card:'跑团',novel_card:'笔友会',world_card:'世界',sim_card:'人生体验',phone_card:'查手机',webpage_card:'网页',theater_card:'剧场',room_card:'小屋',life_card:'生活记录',group_topic_card:'群聊话题',agreement_card:'约定卡片'} as Record<string,string>)[type], [message])),
  scene('quiz','答题报告',[score(150,'quiz_card',{score:9,total:10,scorePercent:90,courseTitle:'文学小测',chapterTitle:'第一章'})]),
  scene('guidebook','攻略本',[score(151,'guidebook_card',{title:'心动练习',charName:'示例角色',initialAffinity:20,finalAffinity:35,charVerdict:'今天更了解你了。',charNewInsight:'你会记住每一件小事。',rounds:5})]),
  scene('whiteday','白色情人节',[score(152,'whiteday_card',{charName:'示例角色',score:8,total:10,passed:true,finalDialogue:'这份巧克力送给你。'})]),

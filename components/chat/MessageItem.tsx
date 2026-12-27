@@ -1138,6 +1138,8 @@ interface MessageItemProps {
     onDailyMusicAction?: (m: Message, action: 'chat' | 'like' | 'skip', songId?: number) => void;
     /** 打开协同文件柜里的原始 Blob；消息本身只保存 assetId 引用。 */
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
+    /** 打开角色约定本并定位到对应条目。 */
+    onOpenAgreement?: (agreementId?: string, status?: string) => void;
     /** 思考链卡片视觉与交互 */
     thinkingChainOptions?: {
         styleId?: ThinkingChainStyleId;
@@ -1189,6 +1191,7 @@ const MessageItem = React.memo(({
     onResolveLifeRecord,
     onDailyMusicAction,
     onOpenCollaborationFile,
+    onOpenAgreement,
     thinkingChainOptions,
 }: MessageItemProps) => {
     const isUser = m.role === 'user';
@@ -3130,6 +3133,17 @@ const MessageItem = React.memo(({
 
     if (m.type === 'life_card') {
         return <LifeRecordCard m={m} charName={charName} commonLayout={commonLayout} selectionMode={selectionMode} onResolveLifeRecord={onResolveLifeRecord} />;
+    }
+
+    if (m.type === 'agreement_card') {
+        const agreement = m.metadata?.agreement || {};
+        const progress = Math.max(0, Math.min(100, Number(agreement.progress) || 0));
+        return commonLayout(
+            <article className="mx-auto w-[min(320px,86vw)] cursor-pointer overflow-hidden rounded-3xl border border-[#d9c8c5] bg-[#fffaf6] shadow-[0_10px_28px_rgba(120,90,90,.14)]" {...interactionProps} onClick={(event) => { interactionProps.onClick?.(event); if (!selectionMode) onOpenAgreement?.(agreement.id, agreement.status); }}>
+                <div className="h-20 bg-cover bg-center" style={{ backgroundColor: agreement.color || '#d9c6d9', backgroundImage: agreement.cover ? `url(${agreement.cover})` : undefined }} />
+                <div className="space-y-3 p-4"><div className="text-[9px] tracking-[.24em] text-[#a48787]">CHARACTER AGREEMENT · 约定本</div><div className="flex items-start justify-between gap-3"><h3 className="text-base font-bold text-[#584747]">{agreement.title || '未命名约定'}</h3><span className="text-[10px] text-[#a48787]">{agreement.kind === 'plan' ? '长期计划' : '日程'}</span></div>{agreement.description && <p className="text-xs leading-5 text-[#806c6c]">{agreement.description}</p>}<div className="h-2 overflow-hidden rounded-full bg-[#eadfda]"><div className="h-full rounded-full bg-[#9d7b83]" style={{ width: `${progress}%` }} /></div><div className="flex items-center justify-between text-[10px] text-[#a48787]"><span>进度 {progress}%</span><span>{agreement.status === 'archived' ? '已归档' : agreement.status === 'completed' ? '已结束' : '进行中'}</span></div></div>
+            </article>
+        );
     }
 
     if (m.type === 'collaboration_file') {

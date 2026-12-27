@@ -93,6 +93,7 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'sim_card': return `[一段回忆${meta.simCard?.theme ? '：' + meta.simCard.theme : ''}]`;
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
         case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary || m.content || ''}`;
+        case 'agreement_card': return `[你的约定本${meta.agreement?.title ? '：' + meta.agreement.title : ''}] ${meta.agreement?.progress ?? ''}%`;
         default: {
             const c = typeof m.content === 'string' ? m.content : '';
             // 兜底：任何 data:/http(s) 链接、blobref 令牌都不内联，防止异常/未来新增类型漏网
@@ -1307,6 +1308,12 @@ ${voiceActingGuide()}`;
                     const body = typeof m.content === 'string' ? m.content : '';
                     content = `${timeStr}（你刚刚看了眼手机，这是你${pc.app || '手机'}里的内容——这些是你自己的隐私，不一定愿意让其他人看到。当成手机里确实有的东西即可，聊到再自然提及，不必主动说起。）\n${body}`;
                 }
+                else if ((m.type as string) === 'agreement_card') {
+                    const agreement: any = m.metadata?.agreement || {};
+                    const kind = agreement.kind === 'plan' ? '长期计划' : '日程';
+                    const status = agreement.status === 'archived' ? '已归档' : agreement.status === 'completed' ? '已结束' : '进行中';
+                    content = `${timeStr}（这是你自己的约定本记录，不是用户的任务：${kind}「${agreement.title || '未命名'}」，进度 ${Math.max(0, Math.min(100, Number(agreement.progress) || 0))}%，状态：${status}。它已经作为你的个人安排保存，可以在合适时自然提及或继续推进。）${agreement.description ? `\n说明：${agreement.description}` : ''}`;
+                }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，
                     // 你自己当然记得。两态都只是「留痕」——不强制你立刻回应；区别只在 exposed：
@@ -1364,7 +1371,7 @@ ${voiceActingGuide()}`;
                         content = `${timeStr} [麦当劳工具结果: ${meta.mcdToolName}]`;
                     }
                 }
-                else if (m.type === 'emoji') {
+                else if ((m.type as string) === 'emoji') {
                      const stickerName = stickerNameFromUrl(emojis, m.content);
                      content = `${timeStr} [${m.role === 'user' ? '用户' : '你'} 发送了表情包: ${stickerName}]`;
                 }

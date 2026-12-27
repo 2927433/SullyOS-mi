@@ -39,6 +39,7 @@ export enum AppID {
   CharCreatorDev = 'char_creator_dev', // 捏脸系统开发模式 — 仅开发模式可见，向捏人器指定类目追加自定义部件
   WorldHome = 'world_home', // 家园 — 同世界观多角色共同生活的大世界（观测驱动演绎，每角色独立 LLM 调用 + NPC 世界引擎）
   Preset = 'preset', // 预设 — 用户自定义提示词的独立管理 App
+  Agreement = 'agreement', // 约定 — 角色自己的日程与长期计划
 }
 
 export interface SystemLog {
@@ -3732,6 +3733,25 @@ export interface Task {
     createdAt: number;
 }
 
+/** 角色自己的长期计划与日程。与时光契约的用户个人安排完全分开。 */
+export interface Agreement {
+    id: string;
+    charId: string;
+    title: string;
+    description?: string;
+    kind: 'schedule' | 'plan';
+    date?: string;
+    plannedTime?: string;
+    progress: number;
+    status: 'active' | 'completed' | 'archived';
+    cover?: string;
+    color?: string;
+    checkins?: Array<{ id: string; date: string; note?: string; progress?: number }>;
+    createdAt: number;
+    updatedAt: number;
+    completedAt?: number;
+}
+
 export interface Anniversary {
     category?: 'meeting'|'relationship'|'promise'|'reunion'|'milestone'|'birthday'|'other';
     note?: string;
@@ -3908,7 +3928,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card';
+export type MessageType = 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'agreement_card';
 
 export interface Message {
     id: number;
@@ -3977,6 +3997,7 @@ export interface FullBackupData {
     userProfile?: UserProfile;
     diaries?: DiaryEntry[];
     tasks?: Task[];
+    agreements?: Agreement[];
     anniversaries?: Anniversary[];
     roomTodos?: RoomTodo[]; 
     roomNotes?: RoomNote[];
