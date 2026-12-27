@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
-import { buildNaiRequest, defaultNaiState, NAI_ASSET_ID } from './nai';
+import { buildNaiRequest, defaultNaiState, NAI_ASSET_ID, normalizeNaiState } from './nai';
 import { checkNaiConnection, decodeNaiImages, generateNaiImages, loadNaiState, saveNaiState } from './naiService';
 import { DB } from './db';
 import { readNaiPng } from './naiPng';
@@ -84,5 +84,12 @@ describe('NAI 接口与保存', () => {
         expect(request.model).toBe('nai-diffusion-5-full');
         expect(request.input).toBe('1girl, rainy street');
         expect(request.parameters.negative_prompt).toBe('lowres');
+    });
+    it('读取旧配置时自动清理已保存的测试字段', () => {
+        const defaults = defaultNaiState();
+        const state = normalizeNaiState({ ...defaults, parameters: { ...defaults.parameters, extra_passthrough_testing: true }, parameterProfiles: { 'nai-diffusion-5-full': { ...defaults.parameters, extra_passthrough_testing: true } } });
+        expect(state.parameters).not.toHaveProperty('extra_passthrough_testing');
+        expect(state.parameterProfiles['nai-diffusion-5-full']).not.toHaveProperty('extra_passthrough_testing');
+        expect(buildNaiRequest(state, '', 'portrait').parameters).not.toHaveProperty('extra_passthrough_testing');
     });
 });

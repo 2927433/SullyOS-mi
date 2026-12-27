@@ -68,6 +68,12 @@ export interface NaiState {
     defaultPresetId?: string;
 }
 export const emptyNaiCharacter = (): NaiCharacter => ({ positive: '', negative: '', presetId: '', auto: false });
+/** Remove metadata-only fields that can be present in downloaded PNGs but are rejected by NAI. */
+export function sanitizeNaiParameters(value: Record<string, any>): Record<string, any> {
+    const parameters = structuredClone(value);
+    delete parameters.extra_passthrough_testing;
+    return parameters;
+}
 export function defaultNaiState(): NaiState {
     return {
         version: 1, connection: { apiKey: '', baseUrl: NAI_ORIGIN }, model: NAI_MODELS[0].id,
@@ -93,10 +99,14 @@ export function normalizeNaiState(value: any): NaiState {
                 referenceMode: normalizeReferenceMode(profile.referenceMode), references: normalizeReferences(profile.references) };
         }
     }
+    const parameters = value.parameters && typeof value.parameters === 'object' && !Array.isArray(value.parameters) ? sanitizeNaiParameters(value.parameters) : structuredClone(defaults.parameters);
+    const parameterProfiles = value.parameterProfiles && typeof value.parameterProfiles === 'object' && !Array.isArray(value.parameterProfiles)
+        ? Object.fromEntries(Object.entries(value.parameterProfiles).map(([id, profile]) => [id, profile && typeof profile === 'object' && !Array.isArray(profile) ? sanitizeNaiParameters(profile as Record<string, any>) : structuredClone(defaults.parameters)]))
+        : {};
     return { ...defaults, provider:value.provider==='gpt'?'gpt':'nai',gptImage:normalizeGptImage(value.gptImage), promptApi: { enabled: value.promptApi?.enabled === true, baseUrl: typeof value.promptApi?.baseUrl === 'string' ? value.promptApi.baseUrl : '', apiKey: typeof value.promptApi?.apiKey === 'string' ? value.promptApi.apiKey : '', model: typeof value.promptApi?.model === 'string' ? value.promptApi.model : '' }, model: typeof value.model === 'string' ? normalizeNaiModel(value.model) : defaults.model,
-        parameters: value.parameters && typeof value.parameters === 'object' && !Array.isArray(value.parameters) ? structuredClone(value.parameters) : defaults.parameters,
+        parameters,
         connection: { apiKey: typeof value.connection?.apiKey === 'string' ? value.connection.apiKey : '', baseUrl: typeof value.connection?.baseUrl === 'string' ? value.connection.baseUrl : NAI_ORIGIN },
-        parameterProfiles: value.parameterProfiles && typeof value.parameterProfiles === 'object' && !Array.isArray(value.parameterProfiles) ? structuredClone(value.parameterProfiles) : {},
+        parameterProfiles,
         promptGuide: typeof value.promptGuide === 'string' ? value.promptGuide.slice(0, 32000) : undefined, presets: structuredClone(presets), vibeGroups: normalizeNaiVibeGroups(value.vibeGroups), characters, sceneGuide: typeof value.sceneGuide === 'string' ? value.sceneGuide : '',
         referenceMode: normalizeReferenceMode(value.referenceMode), references: normalizeReferences(value.references), defaultPresetId: typeof value.defaultPresetId === 'string' ? value.defaultPresetId : '' };
 }
@@ -137,7 +147,7 @@ export function validateNaiRequest(request: NaiRequest): NaiRequest {
 export function buildNaiRequest(state: NaiState, charId: string, scene: string, extraNegative = '', seed = () => crypto.getRandomValues(new Uint32Array(1))[0], details?: NaiSceneDetails): NaiRequest {
     const character = state.characters[charId] || emptyNaiCharacter();
     const preset = state.presets.find(p => p.id === (charId ? character.presetId : state.defaultPresetId));
-    const p = structuredClone(state.parameters);
+    const p = sanitizeNaiParameters(state.parameters);
     const positive = joinTags(preset?.positive || '', scene);
     const negative = joinTags(preset?.negative || '', extraNegative, details?.negative || '');
     if (p.seed === -1 || p.seed === undefined) p.seed = seed();
