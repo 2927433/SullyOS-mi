@@ -102,6 +102,8 @@ export async function executeAgreementTool(name: string, args: Record<string, un
         if (typeof args.planned_time === 'string') next.plannedTime = args.planned_time.trim() || undefined;
         if (args.progress !== undefined) next.progress = clampProgress(args.progress);
         if (args.status === 'active' || args.status === 'completed' || args.status === 'archived') next.status = args.status;
+        // Resuming a plan that was auto-archived at 100% makes room for new progress.
+        if (next.status === 'active' && next.progress >= 100) next.progress = 99;
         if (next.progress >= 100) { next.progress = 100; next.status = 'archived'; next.completedAt = now; }
         if (next.status === 'completed' && !next.completedAt) next.completedAt = now;
         if (next.status === 'active') next.completedAt = undefined;
