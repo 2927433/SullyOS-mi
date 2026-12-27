@@ -14,6 +14,21 @@ import NeteaseLoginPanel from './NeteaseLoginPanel';
 import TokenImg from '../../components/os/TokenImg';
 import { isBlobRef } from '../../utils/blobRef';
 import { trackEvent } from '../../utils/analytics';
+import DailyMusicCard from './DailyMusicCard';
+import {
+  buildDailyMusicSearchTerms,
+  createDailyMusicRecommendation,
+  dailyMusicDateKey,
+  getDailyMusicRecommendation,
+  getSharedMusicSongs,
+  saveDailyMusicRecommendation,
+  updateDailyMusicRecommendationFeedback,
+  type DailyMusicRecommendation,
+  type DailyMusicRecommendationItem,
+  type DailyMusicSong,
+} from '../../utils/dailyMusicRecommendation';
+import { loadMusicHooks } from '../../context/MusicContext';
+import { DB } from '../../utils/db';
 
 interface Playlist {
   id: number;
@@ -156,7 +171,7 @@ const LocalAlbumCard: React.FC<LocalAlbumCardProps> = ({ songs, expanded, setExp
 );
 
 const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearch, onOpenSettings, onVisitChar }) => {
-  const { addToast, characters, userProfile } = useOS();
+  const { addToast, characters, userProfile, activeCharacterId } = useOS();
   const {
     cfg, setCfg, profile, refreshProfile, playSong,
     current, playing, togglePlay, nextSong, prevSong,
@@ -166,6 +181,102 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
   } = useMusic();
   const [localAlbumExpanded, setLocalAlbumExpanded] = useState(false);
   const [showNeteaseLogin, setShowNeteaseLogin] = useState(false);
+  const [dailyCharId, setDailyCharId] = useState(activeCharacterId || '');
+  const [dailyRecommendation, setDailyRecommendation] = useState<DailyMusicRecommendation | null>(null);
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [dailyLikedIds, setDailyLikedIds] = useState<Set<number>>(new Set());
+  const [dailySkippedIds, setDailySkippedIds] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    if (!dailyCharId && activeCharacterId) setDailyCharId(activeCharacterId);
+  }, [activeCharacterId, dailyCharId]);
+
+  const generateDailyRecommendation = useCallback(async (force = false) => {
+    const char = characters.find(item => item.id === dailyCharId) || characters.find(item => item.musicProfile?.initializedAt);
+    if (!char?.musicProfile) { addToast('先为一个角色开启音乐角落', 'info'); return; }
+    if (!dailyCharId) setDailyCharId(char.id);
+    const dateKey = dailyMusicDateKey();
+    if (!force) {
+      const cached = getDailyMusicRecommendation(char.id, dateKey);
+      if (cached) {
+        setDailyRecommendation(cached);
+        setDailyLikedIds(new Set(cached.items.filter(item => item.feedback === 'liked').map(item => item.song.id)));
+        setDailySkippedIds(new Set(cached.items.filter(item => item.feedback === 'skipped').map(item => item.song.id)));
+        return;
+      }
+    }
+    setDailyLoading(true);
+    try {
+      const shared = await getSharedMusicSongs(char.id, 40);
+      const terms = buildDailyMusicSearchTerms(char.musicProfile, shared);
+      const candidate: DailyMusicSong[] = [...shared];
+      for (const pl of char.musicProfile.playlists || []) {
+        for (const song of pl.songs || []) candidate.push({ ...song, source: song.source === 'user' ? 'shared' : 'taste' });
+      }
+      if (cfg.cookie) {
+        for (const term of terms.slice(0, 6)) {
+          try {
+            const result = await musicApi.search(cfg, term);
+            const found = (result?.result?.songs || []).slice(0, 6).map((song: any): DailyMusicSong => ({
+              id: song.id, name: song.name || '', artists: (song.ar || song.artists || []).map((a: any) => a.name).join(' / '),
+              album: song.al?.name || song.album?.name || '', albumPic: toHttps(song.al?.picUrl || song.album?.picUrl || ''),
+              duration: (song.dt || song.duration || 0) / 1000, fee: song.fee ?? 0, source: 'taste',
+            }));
+            candidate.push(...found);
+          } catch { /* 单个搜索失败不影响其它候选 */ }
+        }
+      }
+      const seen = new Set<number>();
+      const items: DailyMusicRecommendationItem[] = candidate.filter(song => {
+        if (!Number.isSafeInteger(song.id) || !song.name?.trim() || seen.has(song.id)) return false;
+        seen.add(song.id); return true;
+      }).slice(0, 5).map(song => ({
+        song,
+        reason: song.source === 'shared'
+          ? `你分享过这首歌，${char.name}把它放进了今天的歌单。`
+          : `${char.name}觉得这首和自己的${char.musicProfile?.genreTags?.slice(0, 2).join('、') || '音乐口味'}很合拍。`,
+      }));
+      if (!items.length) { addToast('暂时没有可推荐的歌曲', 'info'); return; }
+      const record = saveDailyMusicRecommendation(createDailyMusicRecommendation(char.id, items, dateKey));
+      setDailyRecommendation(record);
+      setDailyLikedIds(new Set());
+      setDailySkippedIds(new Set());
+      trackEvent('生成角色音乐日推', { charId: char.id, count: items.length });
+    } catch (error: any) {
+      addToast(`日推生成失败：${error?.message || '未知错误'}`, 'error');
+    } finally { setDailyLoading(false); }
+  }, [characters, dailyCharId, cfg, addToast]);
+
+  const playDailyRecommendation = useCallback((item: DailyMusicRecommendationItem, index: number) => {
+    if (!dailyRecommendation) return;
+    const queue = dailyRecommendation.items.map(entry => ({ ...entry.song }));
+    void playSong(queue[index], { replaceQueue: queue, startIdx: index });
+    onOpenPlayer();
+  }, [dailyRecommendation, playSong, onOpenPlayer]);
+
+  const sendDailyRecommendationToChat = useCallback(async () => {
+    if (!dailyRecommendation) return;
+    const char = characters.find(item => item.id === dailyRecommendation.charId);
+    if (!char) return;
+    const content = `[角色日推] ${char.name}为你挑了${dailyRecommendation.items.length}首歌\n${dailyRecommendation.items.map((item, i) => `${i + 1}.《${item.song.name}》— ${item.song.artists}${item.reason ? `\n${item.reason}` : ''}`).join('\n')}`;
+    try {
+      await DB.saveMessageOnce(`daily-music-${dailyRecommendation.id}-${Date.now()}`, { charId: char.id, role: 'user', type: 'music_card', content, metadata: { intent: 'daily_recommendation', recommendation: { ...dailyRecommendation, charName: char.name } } });
+      addToast('已发送到聊天', 'success');
+    } catch { addToast('发送失败，请重试', 'error'); }
+  }, [dailyRecommendation, characters, addToast]);
+
+  const addDailySongToPlaylist = useCallback(async (item: DailyMusicRecommendationItem) => {
+    const char = characters.find(entry => entry.id === dailyRecommendation?.charId);
+    const hooks = loadMusicHooks();
+    if (!char || !hooks) { addToast('音乐歌单暂时不可用', 'error'); return; }
+    const playlistSong = {
+      ...item.song,
+      source: item.song.source === 'shared' ? 'user' as const : 'discovered' as const,
+      addedAt: Date.now(),
+    };
+    const result = await hooks.addSongToCharPlaylist(char.id, playlistSong);
+    addToast(result ? `已加入${char.name}的歌单` : '加入歌单失败', result ? 'success' : 'error');
+  }, [characters, dailyRecommendation, addToast]);
 
   // 伴听 char 名单（MiniPlayer 徽章用）—— 带头像
   const companions = useMemo(() => {
@@ -425,6 +536,33 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
       />
 
       <div className="flex-1 overflow-y-auto relative z-10 shizuku-scrollbar pb-20">
+        {/* 角色日推：读取角色音乐人格和用户分享过的歌曲，结果只保存在音乐模块本地。 */}
+        <div className="mx-3 mt-3 rounded-2xl p-3 shizuku-glass" style={{ border: `1px solid ${C.sakura}35` }}>
+          <div className="flex items-center justify-between gap-2">
+            <div><div className="text-[10px] tracking-[0.2em] uppercase" style={{ color: C.muted }}>CHAR DAILY PICK</div><div className="text-sm font-semibold mt-1" style={{ color: C.text }}>让角色挑今天的歌</div></div>
+            <select value={dailyCharId} onChange={event => { setDailyCharId(event.target.value); setDailyRecommendation(null); }} className="max-w-[46%] rounded-xl px-2 py-1.5 text-[10px] outline-none" style={{ color: C.primary, background: 'rgba(255,255,255,.6)', border: `1px solid ${C.primary}30` }}>
+              <option value="">选择角色</option>{characters.map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+            </select>
+          </div>
+          <button type="button" onClick={() => void generateDailyRecommendation(false)} disabled={dailyLoading || !dailyCharId} className="w-full mt-2 py-2 rounded-xl text-[11px] text-white disabled:opacity-50" style={{ background: `linear-gradient(135deg, ${C.primary}, ${C.accent})` }}>{dailyLoading ? '角色正在挑歌…' : dailyRecommendation ? '查看今日推荐' : '生成今日推荐'}</button>
+        </div>
+        {dailyRecommendation && (() => {
+          const dailyChar = characters.find(ch => ch.id === dailyRecommendation.charId);
+          if (!dailyChar) return null;
+          const liked = (item: DailyMusicRecommendationItem) => {
+            const nextLiked = new Set(dailyLikedIds);
+            if (nextLiked.has(item.song.id)) nextLiked.delete(item.song.id); else nextLiked.add(item.song.id);
+            setDailyLikedIds(nextLiked);
+            const next = updateDailyMusicRecommendationFeedback(dailyRecommendation.charId, item.song.id, nextLiked.has(item.song.id) ? 'liked' : undefined);
+            if (next) setDailyRecommendation(next);
+          };
+          const skipped = (item: DailyMusicRecommendationItem) => {
+            const nextSkipped = new Set(dailySkippedIds); nextSkipped.add(item.song.id); setDailySkippedIds(nextSkipped);
+            const next = updateDailyMusicRecommendationFeedback(dailyRecommendation.charId, item.song.id, 'skipped');
+            if (next) setDailyRecommendation(next);
+          };
+          return <DailyMusicCard recommendation={dailyRecommendation} charName={dailyChar.name} currentId={current?.id} playing={playing} likedIds={dailyLikedIds} skippedIds={dailySkippedIds} onPlay={playDailyRecommendation} onLike={liked} onSkip={skipped} onAddToPlaylist={item => void addDailySongToPlaylist(item)} onSendToChat={() => void sendDailyRecommendationToChat()} onRefresh={() => void generateDailyRecommendation(true)} refreshing={dailyLoading} />;
+        })()}
         {/* Banner 头图 */}
         <div className="relative h-32 overflow-hidden">
           {profile.backgroundUrl ? (

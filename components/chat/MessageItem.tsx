@@ -1667,7 +1667,10 @@ const MessageItem = React.memo(({
     const isHtmlCard = m.type === 'html_card';
     // 音乐卡片（一起听 / 收歌单）与 HTML 卡片同为定宽模块，跟随同一套 chatModuleAlign 约定。
     // 条件与下方渲染分支一致：没有 song 元数据会落回普通气泡，不按模块排版。
-    const isMusicCard = m.type === 'music_card' && !!m.metadata?.song;
+    const isDailyMusicCard = m.type === 'music_card'
+        && m.metadata?.intent === 'daily_recommendation'
+        && Array.isArray(m.metadata?.recommendation?.items);
+    const isMusicCard = (m.type === 'music_card' && !!m.metadata?.song) || isDailyMusicCard;
     const isModuleCard = isHtmlCard || isMusicCard;
     // 聊天细节微调 chatModuleAlign：HTML 卡片 / 心象卡片 / 音乐卡片默认水平居中，'anchor' 才贴气泡列。
     // 心象居中时抽出到气泡行上方的独立行（不带 .group 类，注入的钉位 CSS 自然不命中）。
@@ -1799,6 +1802,42 @@ const MessageItem = React.memo(({
         if (forwardData) {
             return <ForwardCard forwardData={forwardData} commonLayout={commonLayout} interactionProps={interactionProps} selectionMode={selectionMode} />;
         }
+    }
+
+    // --- Daily Music Recommendation Card ---
+    if (isDailyMusicCard) {
+        const recommendation = m.metadata.recommendation as {
+            charName?: string;
+            dateKey?: string;
+            items: Array<{ song?: { name?: string; artists?: string; albumPic?: string }; reason?: string }>;
+        };
+        return commonLayout(
+            <div className="w-72 rounded-2xl overflow-hidden shadow-sm border"
+                style={{ borderColor: '#f3d9e6', background: 'linear-gradient(145deg, #fff2f7 0%, #f5edff 55%, #eaf1ff 100%)' }}>
+                <div className="px-3.5 pt-3 pb-2">
+                    <div className="text-[9px] tracking-[0.24em] uppercase" style={{ color: '#9c6fc2' }}>CHAR DAILY PICK</div>
+                    <div className="font-bold text-sm mt-1" style={{ color: '#2a1f4d' }}>{recommendation.charName || charName} 为你挑的今日歌单</div>
+                    <div className="text-[9px] mt-1" style={{ color: '#8b7aa8' }}>{recommendation.dateKey || '今日'} · {recommendation.items.length} 首</div>
+                </div>
+                <div className="px-3 pb-2 space-y-1.5">
+                    {recommendation.items.map((item, index) => (
+                        <div key={`${item.song?.name || 'song'}-${index}`} className="flex items-center gap-2 rounded-xl bg-white/55 px-2 py-1.5">
+                            {item.song?.albumPic
+                                ? <TokenImg value={item.song.albumPic} alt="" className="w-8 h-8 rounded-lg object-cover" />
+                                : <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-[#8b7ab8] text-white">♪</div>}
+                            <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-semibold truncate" style={{ color: '#2a1f4d' }}>{item.song?.name || '未命名'}</div>
+                                <div className="text-[9px] truncate" style={{ color: '#6b5b8f' }}>{item.song?.artists || '未知歌手'}</div>
+                                {item.reason && <div className="text-[9px] truncate italic" style={{ color: '#a89bc5' }}>{item.reason}</div>}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                <div className="px-3 py-2 text-[9px] border-t" style={{ color: '#8b7aa8', borderColor: '#e0d9f0' }}>
+                    角色日推 · 推荐结果保存在音乐 App 本机
+                </div>
+            </div>,
+        );
     }
 
     // --- Music Card Rendering (一起听 / 加入歌单) ---
