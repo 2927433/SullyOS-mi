@@ -13,7 +13,7 @@ export interface MonitorTextResult {
   awarenessReply?: string;
 }
 
-const compact = (value: unknown, max = 1800): string => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+const compact = (value: unknown, max = 1800): string => String(value || '').replace(/\\r?\\n/g, ' ').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 const fallback = (character: CharacterProfile, room: MonitorRoom | undefined, reason: string): MonitorTextResult => {
   const name = room?.name || '家中';

@@ -15,6 +15,7 @@ const readMonitorReplay = (charId: string): MonitorSnapshot[] => {
   try { const value = JSON.parse(localStorage.getItem(monitorReplayKey(charId)) || '[]'); return Array.isArray(value) ? value.filter(item => item?.metadata?.monitor) as MonitorSnapshot[] : []; } catch { return []; }
 };
 const writeMonitorReplay = (charId: string, snapshots: MonitorSnapshot[]) => { try { localStorage.setItem(monitorReplayKey(charId), JSON.stringify(snapshots.slice(0, 60))); } catch { /* optional local cache */ } };
+const cleanMonitorText = (value: unknown): string => String(value || '').replace(/\\r?\\n/g, ' ').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
 
 const MonitorApp: React.FC = () => {
   const { closeApp, characters, activeCharacterId, setActiveCharacterId, updateCharacter, apiConfig, apiPresets, addToast, openApp, userProfile } = useOS();
@@ -96,7 +97,7 @@ const MonitorApp: React.FC = () => {
       const generated: NaiGeneratedImage[] = await generateNaiImages(generationState, request, undefined, { useSavedReferences: true, charId: character.id, omitPeople: true });
       const image = generated[0]; if (!image) throw new Error('生图没有返回图片');
       const timestamp = Date.now();
-      const replayMessage: MonitorSnapshot = { id: -timestamp, charId: character.id, role: 'assistant', type: 'monitor_card', content: `[监控抓拍] ${finalRoom.name}`, timestamp, metadata: { monitor: { room: finalRoom.id, roomLabel: finalRoom.name, reason: text.roomReason || reason, capturedAt: timestamp, description: text.monitorDescription, imagePrompt: text.imagePrompt, image: image.token, status: 'pending', shared: false, textApiModel: textApi.model, awarenessDetected: Boolean(text.awarenessDetected), awarenessReply: text.awarenessReply || '' } } };
+      const replayMessage: MonitorSnapshot = { id: -timestamp, charId: character.id, role: 'assistant', type: 'monitor_card', content: `[监控抓拍] ${finalRoom.name}`, timestamp, metadata: { monitor: { room: finalRoom.id, roomLabel: finalRoom.name, reason: cleanMonitorText(text.roomReason || reason), capturedAt: timestamp, description: cleanMonitorText(text.monitorDescription), imagePrompt: cleanMonitorText(text.imagePrompt), image: image.token, status: 'pending', shared: false, textApiModel: textApi.model, awarenessDetected: Boolean(text.awarenessDetected), awarenessReply: cleanMonitorText(text.awarenessReply || '') } } };
       setPendingSnapshot(replayMessage);
     } catch (error) { addToast(error instanceof Error ? error.message : '监控抓拍失败', 'error'); } finally { setBusy(false); }
   };
@@ -151,7 +152,7 @@ const SnapshotCard: React.FC<{ message: MonitorSnapshot; onShare: () => void; on
     </div>
     <div className="p-4">
       <div className="flex items-center justify-between"><h3 className="font-bold">{monitor.roomLabel || '家中'} · 抓拍</h3><span className="text-[10px] text-[#aa9292]">{monitor.capturedAt ? new Date(monitor.capturedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></div>
-      <p className="mt-2 text-sm leading-6 text-[#806e70]">{monitor.description || message.content}</p>
+      <p className="mt-2 text-sm leading-6 text-[#806e70]">{cleanMonitorText(monitor.description || message.content)}</p>
       {!hideActions && <div className="mt-3 flex items-center justify-end gap-2 text-xs text-[#a48a8c]">{!monitor.shared && onDelete && <button type="button" onClick={event => { event.stopPropagation(); onDelete(); }} className="rounded-full border border-[#ead8d5] px-3 py-1.5 text-[#a16f77]">删除</button>}<button type="button" onClick={onShare} className="rounded-full bg-[#f2dfe0] px-3 py-1.5 font-semibold text-[#986b73]">{monitor.shared ? '打开私聊' : '发送到聊天'}</button></div>}\n    </div>\n  </article>;
 };
 
