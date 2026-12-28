@@ -165,7 +165,9 @@ const SnapshotCard: React.FC<{ message: MonitorSnapshot; onShare: () => void; on
     <div className="p-4">
       <div className="flex items-center justify-between"><h3 className="font-bold">{monitor.roomLabel || '家中'} · 抓拍</h3><span className="text-[10px] text-[#aa9292]">{monitor.capturedAt ? new Date(monitor.capturedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</span></div>
       <p className="mt-2 text-sm leading-6 text-[#806e70]">{cleanMonitorText(monitor.description || message.content)}</p>
-      {!hideActions && <div className="mt-3 flex items-center justify-end gap-2 text-xs text-[#a48a8c]">{!monitor.shared && onDelete && <button type="button" onClick={event => { event.stopPropagation(); onDelete(); }} className="rounded-full border border-[#ead8d5] px-3 py-1.5 text-[#a16f77]">删除</button>}<button type="button" onClick={onShare} className="rounded-full bg-[#f2dfe0] px-3 py-1.5 font-semibold text-[#986b73]">{monitor.shared ? '打开私聊' : '发送到聊天'}</button></div>}\n    </div>\n  </article>;
+        {!hideActions && <div className="mt-3 flex items-center justify-end gap-2 text-xs text-[#a48a8c]">{!monitor.shared && onDelete && <button type="button" onClick={event => { event.stopPropagation(); onDelete(); }} className="rounded-full border border-[#ead8d5] px-3 py-1.5 text-[#a16f77]">删除</button>}<button type="button" onClick={onShare} className="rounded-full bg-[#f2dfe0] px-3 py-1.5 font-semibold text-[#986b73]">{monitor.shared ? '打开私聊' : '发送到聊天'}</button></div>}
+    </div>
+  </article>;
 };
 
 export default MonitorApp;
