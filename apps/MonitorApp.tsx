@@ -8,20 +8,26 @@ import { buildNaiRequest } from '../utils/nai';
 import TokenImg from '../components/os/TokenImg';
 import { generateMonitorText, type MonitorTextResult } from '../utils/monitorApi';
 import { getMonitorRoomsForCharacter, inferMonitorRoom, removeMonitorRoom, saveMonitorRoom, type MonitorRoom } from '../utils/monitorRooms';
+import { cleanMonitorText } from '../utils/monitorText';
 
 const monitorReplayKey = (charId: string) => `sully:monitor-replay:${charId}`;
 type MonitorSnapshot = Message & { metadata: { monitor: Record<string, any> } };
 const readMonitorReplay = (charId: string): MonitorSnapshot[] => {
-  try { const value = JSON.parse(localStorage.getItem(monitorReplayKey(charId)) || '[]'); return Array.isArray(value) ? value.filter(item => item?.metadata?.monitor) as MonitorSnapshot[] : []; } catch { return []; }
+  try {
+    const value = JSON.parse(localStorage.getItem(monitorReplayKey(charId)) || '[]');
+    if (!Array.isArray(value)) return [];
+    let changed = false;
+    const snapshots = value.filter(item => item?.metadata?.monitor).map(item => {
+      const monitor = item.metadata.monitor as Record<string, any>;
+      const nextMonitor = { ...monitor, roomLabel: cleanMonitorText(monitor.roomLabel), reason: cleanMonitorText(monitor.reason), description: cleanMonitorText(monitor.description), imagePrompt: cleanMonitorText(monitor.imagePrompt), awarenessReply: cleanMonitorText(monitor.awarenessReply) };
+      if (JSON.stringify(nextMonitor) !== JSON.stringify(monitor)) changed = true;
+      return { ...item, metadata: { ...item.metadata, monitor: nextMonitor } } as MonitorSnapshot;
+    });
+    if (changed) writeMonitorReplay(charId, snapshots);
+    return snapshots;
+  } catch { return []; }
 };
 const writeMonitorReplay = (charId: string, snapshots: MonitorSnapshot[]) => { try { localStorage.setItem(monitorReplayKey(charId), JSON.stringify(snapshots.slice(0, 60))); } catch { /* optional local cache */ } };
-const cleanMonitorText = (value: unknown): string => {
-  const slash = String.fromCharCode(92);
-  let text = String(value || '');
-  text = text.replace(new RegExp(`${slash}${slash}+n`, 'g'), ' ').replace(new RegExp(`${slash}${slash}+r`, 'g'), ' ');
-  return text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
-};
-
 const MonitorApp: React.FC = () => {
   const { closeApp, characters, activeCharacterId, setActiveCharacterId, updateCharacter, apiConfig, apiPresets, addToast, openApp, userProfile } = useOS();
   const [charId, setCharId] = useState(activeCharacterId || characters[0]?.id || '');
@@ -46,7 +52,8 @@ const MonitorApp: React.FC = () => {
 
   const load = useCallback(async () => {
     if (!charId || !character) return;
-    const [scheduleValue, recent] = await Promise.all([getDailyScheduleForChar(character as CharacterProfile), DB.getRecentMessagesByCharId(charId, 120, true)]);
+    const [scheduleValue, recentRaw] = await Promise.all([getDailyScheduleForChar(character as CharacterProfile), DB.getRecentMessagesByCharId(charId, 120, true)]);
+    const recent = recentRaw.map(message => message.type === 'monitor_card' ? { ...message, content: cleanMonitorText(message.content), metadata: { ...message.metadata, monitor: { ...message.metadata?.monitor, description: cleanMonitorText(message.metadata?.monitor?.description), imagePrompt: cleanMonitorText(message.metadata?.monitor?.imagePrompt) } } } : message);
     const availableRooms = getMonitorRoomsForCharacter(character);
     setRoomBook(availableRooms);
     setSchedule(scheduleValue); setMessages(recent);

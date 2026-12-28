@@ -22,6 +22,7 @@ import { isScheduleFeatureOn } from './scheduleFeature';
 import { VOICE_ACTING_GUIDE } from './minimaxTts';
 import { FISH_VOICE_ACTING_GUIDE } from './fishAudioTts';
 import { getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from './ttsProvider';
+import { cleanMonitorText } from './monitorText';
 import { getElevenLabsVoiceActingGuide } from './elevenLabsTts';
 import { resolveCharTimeZone, nowInTimeZone } from './timezone';
 import { buildLifeRecordInjection } from './lifeRecords';
@@ -94,7 +95,7 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
         case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary || m.content || ''}`;
         case 'agreement_card': return `[你的约定本${meta.agreement?.title ? '：' + meta.agreement.title : ''}] ${meta.agreement?.progress ?? ''}%`;
-        case 'monitor_card': return `[监控抓拍：${meta.monitor?.roomLabel || meta.monitor?.roomName || '家中'}] ${meta.monitor?.description || ''}`;
+        case 'monitor_card': return `[监控抓拍：${cleanMonitorText(meta.monitor?.roomLabel || meta.monitor?.roomName || '家中')}] ${cleanMonitorText(meta.monitor?.description || '')}`;
         default: {
             const c = typeof m.content === 'string' ? m.content : '';
             // 兜底：任何 data:/http(s) 链接、blobref 令牌都不内联，防止异常/未来新增类型漏网
@@ -1317,7 +1318,7 @@ ${voiceActingGuide()}`;
                 }
                 else if ((m.type as string) === 'monitor_card') {
                     const monitor: any = m.metadata?.monitor || {};
-                    content = `${timeStr}（这是你家中${monitor.roomLabel || monitor.roomName || '某个房间'}的固定监控抓拍，画面里的角色正在进行日常活动。）\n${monitor.description || m.content || ''}`;
+                    content = `${timeStr}（这是你家中${cleanMonitorText(monitor.roomLabel || monitor.roomName || '某个房间')}的固定监控抓拍，画面里的角色正在进行日常活动。）\n${cleanMonitorText(monitor.description || m.content || '')}`;
                 }
                 else if ((m.type as string) === 'theater_card') {
                     // theater_card：用户「窥视」了你某个时段的行为小剧场。那段演出就是你当时真实在做的事，

@@ -19,6 +19,7 @@ import { formatStatCount } from './videoParser';
 import {secretNoteContext} from './secretNote';
 import {formatShijiOrderForContext} from './shijiOrderContext';
 import { formatSARModuleEventsForContext } from './vrWorld/sarModuleRuntime';
+import { cleanMonitorText } from './monitorText';
 
 /**
  * 总结器只在输入确实含 SAR 双轨记录时收到这段硬边界；普通聊天/总结提示词保持原样。
@@ -148,7 +149,7 @@ export function normalizeMessageContent(
 
     if (type === 'monitor_card') {
         const monitor: any = msg.metadata?.monitor || {};
-        return `[监控抓拍] ${charName}在${monitor.roomLabel || monitor.roomName || '家中'}留下了一张固定镜头画面：${msg.content || monitor.description || ''}`;
+        return `[监控抓拍] ${charName}在${cleanMonitorText(monitor.roomLabel || monitor.roomName || '家中')}留下了一张固定镜头画面：${cleanMonitorText(monitor.description || msg.content || '')}`;
     }
 
     // 结算卡：几种 app 产生，用字段逐一翻成自然文本
