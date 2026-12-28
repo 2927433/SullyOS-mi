@@ -1430,6 +1430,19 @@ ${voiceActingGuide()}`;
                                 `第${i + 1}题：${q.question}\n${uName}选择了"${q.userAnswer}"（${q.isCorrect ? '✓ 正确' : `✗ 错误，正确答案：${q.correctAnswer}`}）${q.review ? `\n你的评语：${q.review}` : ''}`
                             ).join('\n') || '';
                             content = `${timeStr} [白色情人节默契测验结果] ${uName}完成了你出的白色情人节小测验，答对了 ${card.score}/${card.total} 题，${passedStr}。\n${questionsText}\n你的最终评价：${card.finalDialogue || '无'}`;
+                        } else if (card?.type === 'purchase_approval_card') {
+                            const uName = userProfile?.name || '用户';
+                            const decisionLabel = card.decision === 'approve'
+                                ? '同意'
+                                : card.decision === 'reject'
+                                    ? '不建议'
+                                    : '有条件同意';
+                            const price = Number(card.price);
+                            const priceText = Number.isFinite(price) ? `¥${price.toFixed(2)}` : '价格未填写';
+                            const reason = String(card.reason || '').trim();
+                            const comment = String(card.comment || '').trim();
+                            const alternative = String(card.resultAlternative || card.alternative || '').trim();
+                            content = `${timeStr} [消费审批卡片] ${uName}把「${String(card.item || '未命名物品')}」（${priceText}）交给你看。\n购买理由：${reason || '未填写'}\n你当时的意见：${decisionLabel}，${Number.isFinite(Number(card.score)) ? `${Number(card.score)}分` : '未评分'}。${comment}${alternative ? `\n替代建议：${alternative}` : ''}`;
                         } else {
                             // 兜底：上面没被任何一种卡片认领的（比如各种活动卡）。这里不能直接塞
                             // 消息原文 —— 卡片 JSON 通常一开头就是 charAvatar 之类的图片字段，
