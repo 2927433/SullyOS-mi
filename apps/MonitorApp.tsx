@@ -15,7 +15,7 @@ const readMonitorReplay = (charId: string): MonitorSnapshot[] => {
   try { const value = JSON.parse(localStorage.getItem(monitorReplayKey(charId)) || '[]'); return Array.isArray(value) ? value.filter(item => item?.metadata?.monitor) as MonitorSnapshot[] : []; } catch { return []; }
 };
 const writeMonitorReplay = (charId: string, snapshots: MonitorSnapshot[]) => { try { localStorage.setItem(monitorReplayKey(charId), JSON.stringify(snapshots.slice(0, 60))); } catch { /* optional local cache */ } };
-const cleanMonitorText = (value: unknown): string => String(value || '').replace(/\\r?\\n/g, ' ').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+const cleanMonitorText = (value: unknown): string => String(value || '').replace(/\\+n/g, ' ').replace(/\\+r/g, ' ').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
 
 const MonitorApp: React.FC = () => {
   const { closeApp, characters, activeCharacterId, setActiveCharacterId, updateCharacter, apiConfig, apiPresets, addToast, openApp, userProfile } = useOS();
