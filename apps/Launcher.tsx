@@ -540,14 +540,15 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       return [...(saved || []).filter((id, index, all) => valid.has(id) && all.indexOf(id) === index), ...available.filter(id => !(saved || []).includes(id))];
   }, []);
 
-  // Keep the monitoring app on page 2, 彼方 on page 3, and 使用帮助 on page 4
+  // Keep monitoring and 买吗 on page 2, 彼方 on page 3, and 使用帮助 on page 4
   // for existing users as well as fresh installs. The rest of a user's custom
   // order is preserved. APPS_PER_PAGE is eight, so these are offsets 8, 16, 24.
   const placeLauncherSpecialApps = useCallback((order: string[], available: string[]) => {
       const has = new Set(available);
-      const withoutSpecial = order.filter(id => id !== AppID.Monitor && id !== AppID.VRWorld && id !== AppID.FAQ);
+      const withoutSpecial = order.filter(id => id !== AppID.Monitor && id !== AppID.PurchaseApproval && id !== AppID.VRWorld && id !== AppID.FAQ);
       const next = [...withoutSpecial];
       if (has.has(AppID.Monitor)) next.splice(Math.min(8, next.length), 0, AppID.Monitor);
+      if (has.has(AppID.PurchaseApproval)) next.splice(Math.min(9, next.length), 0, AppID.PurchaseApproval);
       if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
       if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
       return next;

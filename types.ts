@@ -41,6 +41,7 @@ export enum AppID {
   Preset = 'preset', // 预设 — 用户自定义提示词的独立管理 App
   Agreement = 'agreement', // 约定 — 角色自己的日程与长期计划
   Monitor = 'monitor', // 监控 — 角色房间抓拍与回放
+  PurchaseApproval = 'purchase_approval', // 买吗 — 用户消费申请与角色评审
 }
 
 export interface SystemLog {
