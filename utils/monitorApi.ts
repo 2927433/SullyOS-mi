@@ -13,7 +13,12 @@ export interface MonitorTextResult {
   awarenessReply?: string;
 }
 
-const compact = (value: unknown, max = 1800): string => String(value || '').replace(/\\+n/g, ' ').replace(/\\+r/g, ' ').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const compact = (value: unknown, max = 1800): string => {
+  const slash = String.fromCharCode(92);
+  let text = String(value || '');
+  text = text.replace(new RegExp(`${slash}${slash}+n`, 'g'), ' ').replace(new RegExp(`${slash}${slash}+r`, 'g'), ' ');
+  return text.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+};
 
 const fallback = (character: CharacterProfile, room: MonitorRoom | undefined, reason: string): MonitorTextResult => {
   const name = room?.name || '家中';
