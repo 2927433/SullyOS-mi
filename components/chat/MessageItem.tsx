@@ -2935,6 +2935,34 @@ const MessageItem = React.memo(({
             return commonLayout(<QixiEventCardView card={scoreData} timestamp={m.timestamp} interactionProps={interactionProps} />);
         }
 
+        // Purchase approval card shared by the user from the "买吗" app.
+        if (scoreData?.type === 'purchase_approval_card') {
+            const decision = scoreData.decision === 'approve'
+                ? { label: '同意', color: '#668b73', background: '#edf5ef' }
+                : scoreData.decision === 'reject'
+                    ? { label: '不建议', color: '#b5797c', background: '#fbefef' }
+                    : { label: '有条件同意', color: '#aa875d', background: '#faf4e9' };
+            const price = Number(scoreData.price);
+            return commonLayout(
+                <div className="w-72 overflow-hidden rounded-2xl border border-[#eadfe7] bg-[#fffafc] shadow-sm" {...interactionProps}>
+                    <div className="flex items-center justify-between border-b border-[#f0e6ed] bg-[#f8f0f7] px-4 py-3">
+                        <div>
+                            <div className="text-[9px] font-bold tracking-[.22em] text-[#ad99b2]">PURCHASE REVIEW</div>
+                            <div className="mt-1 text-sm font-bold text-[#574b58]">消费审批 · {scoreData.characterName || '角色'}</div>
+                        </div>
+                        <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ color: decision.color, background: decision.background }}>{decision.label}</span>
+                    </div>
+                    <div className="space-y-2.5 px-4 py-3 text-xs leading-5 text-[#786c7a]">
+                        <div className="flex items-baseline justify-between gap-2"><b className="truncate text-sm text-[#514652]">{scoreData.item || '未命名物品'}</b><span className="shrink-0">{Number.isFinite(price) ? `¥${price.toFixed(2)}` : '价格未填写'}</span></div>
+                        {scoreData.reason && <p><span className="text-[#a594a9]">申请理由：</span>{scoreData.reason}</p>}
+                        {scoreData.comment && <p className="rounded-xl bg-white px-3 py-2 text-[#5f5361]">{scoreData.comment}</p>}
+                        <div className="flex items-center justify-between border-t border-[#f0e6ed] pt-2 text-[11px] text-[#a594a9]"><span>角色评分</span><b className="text-base" style={{ color: decision.color }}>{Number.isFinite(Number(scoreData.score)) ? `${Number(scoreData.score)}分` : '—'}</b></div>
+                        {(scoreData.resultAlternative || scoreData.alternative) && <p className="text-[11px] text-[#918395]">替代建议：{scoreData.resultAlternative || scoreData.alternative}</p>}
+                    </div>
+                </div>
+            );
+        }
+
         // Guidebook End Card
         if (scoreData?.type === 'guidebook_card') {
             const diff = scoreData.finalAffinity - scoreData.initialAffinity;
