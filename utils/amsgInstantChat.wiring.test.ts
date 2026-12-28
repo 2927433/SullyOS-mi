@@ -57,6 +57,14 @@ const branchSrc = () => sliceSrc(chatAiSrc, '即时对话分支', INSTANT_CHAT_B
 const autoTtsSrc = () => sliceSrc(chatSrc, '语音自动合成', '// --- Auto-TTS: when chatVoiceEnabled', 'const canReroll =');
 
 describe('useChatAI 的分流接缝', () => {
+  it('涉及角色计划的回合留在本地，让 IndexedDB 计划工具真正执行', () => {
+    const routing = routingSrc();
+    expect(chatAiSrc).toContain('const planIntentForTurn =');
+    expect(chatAiSrc).toContain('DB.getAgreementsByCharId(char.id)');
+    expect(chatAiSrc).toContain('const agreementToolsNeedLocal =');
+    expect(routing).toContain("'agreement-tools-local'");
+    expect(chatAiSrc).toContain('计划工具照常可用');
+  });
   it('MCP 本身不在排除名单里（worker 会跑后台 MCP；整片排掉 = 配了 MCP 的人永远静默走本地）', () => {
     // e2e 实测踩过：只要全局有一台 enabled 的 MCP 服务器，mcpChatActive 对所有角色为真，
     // 拿它当排除条件的话，即时对话开关亮着却永远走本地生成，用户查无可查。

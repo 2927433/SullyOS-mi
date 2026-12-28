@@ -791,6 +791,18 @@ export const useChatAI = ({
             }
             const fullHistory = contextRange?.messages || null;
             const contextMsgs = fullHistory || currentMsgs;
+            // 角色计划工具在浏览器端执行，因为它写入当前设备的 IndexedDB 角色计划本。
+            // 即时对话的 Cloudflare Worker 只拥有主动消息工具和 MCP，不能直接写这份本地库。
+            // 只要本轮谈到了计划，或角色已有进行中的计划，就留在本地工具链，避免云端回复
+            // 看得见上下文却无法创建、推进或修改计划。
+            const latestUserTextForPlan = [...contextMsgs]
+                .reverse()
+                .find(message => message.role === 'user' && typeof message.content === 'string')?.content || '';
+            const planIntentForTurn = /计划|安排|日程|待办|目标|准备|打算|坚持|学习|创作|工作|生日|纪念日|惊喜|打卡|进度|完成|暂停|恢复/.test(latestUserTextForPlan);
+            const hasActiveCharacterPlan = await replyStep(async () => DB.getAgreementsByCharId(char.id).then(items =>
+                items.some(item => item.status === 'active' && item.progress < 100),
+            ));
+            const agreementToolsNeedLocal = planIntentForTurn || hasActiveCharacterPlan;
             // 空范围先报可操作的本地错误，避免继续识图/召回和发送 system-only 请求。
             // 原始消息可能是无文字图片或卡片，此处只判角色；正文有效性在格式化后校验。
             assertChatHasDialogue(contextMsgs.map(message => ({
@@ -848,7 +860,8 @@ export const useChatAI = ({
                 ?? (luckinChatOn ? 'luckin-chat'
                 : mcdMiniOpen ? 'mcd'
                     : luckinMiniOpen ? 'luckin'
-                        : mcpWorkerUnreachable ? 'mcp-worker-unreachable' : null);
+                        : mcpWorkerUnreachable ? 'mcp-worker-unreachable'
+                            : agreementToolsNeedLocal ? 'agreement-tools-local' : null);
             const instantChatRoute = instantChatOn && !instantChatVeto;
             // 「即时对话开着、这一轮却没上云」的所有情形都在这一处留痕，都是留在本地跑：
             //   · SAR 模块生效期、但没能确认那台 Worker 是当前 bundle（探到旧版 / 没探到）：
@@ -870,6 +883,8 @@ export const useChatAI = ({
                         ? '[AmsgInstantChat] 这一轮没上云（SAR 模块生效中，没问到那台 Worker 的版本、确认不了它认得模块的回复信封），本地生成。连上云端探到版本后会自己回到云端'
                         : skipReason === 'mcp-worker-unreachable'
                         ? '[AmsgInstantChat] 这一轮没上云（有 MCP 服务器填的是本机/内网地址，worker 够不着），本地生成，工具照常可用'
+                        : skipReason === 'agreement-tools-local'
+                        ? '[AmsgInstantChat] 这一轮没上云（角色计划需要写入本机计划本），本地生成，计划工具照常可用'
                         : `[AmsgInstantChat] 这一轮没上云（${skipReason} 点单流程需要客户端交互），本地生成`,
                 );
                 appendInstantTraceEntry({

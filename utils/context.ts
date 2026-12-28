@@ -27,7 +27,7 @@ import {
     type WorldbookScanMessage,
 } from './worldbook';
 import { buildSARModulePrompt } from './vrWorld/sarModuleRuntime';
-import { renderCharacterAgreements } from './agreementContext';
+import { renderCharacterAgreements, renderCharacterScheduleAgreements } from './agreementContext';
 
 /**
  * Memory Central
@@ -39,12 +39,23 @@ export const ContextBuilder = {
     /** 所有入口共用：只读取现有日程，不触发生成；按角色当地日期读取。 */
     buildCurrentScheduleContext: async (char: CharacterProfile, allowScheduleChange = false, snapshot?: Promise<DailySchedule | null>): Promise<string> => {
         if (!isScheduleFeatureOn(char)) return '';
+        const now = nowInTimeZone(resolveCharTimeZone(char));
         const schedule = await (snapshot ?? getDailyScheduleForChar(char));
-        if (!schedule) return '';
-        return buildScheduleInjectionText(schedule, undefined, nowInTimeZone(resolveCharTimeZone(char)), {
-            includeFullDay: true, includeClock: char.timeAwarenessEnabled !== false,
-            includeChangeInstruction: allowScheduleChange,
-        });
+        let context = schedule
+            ? buildScheduleInjectionText(schedule, undefined, now, {
+                includeFullDay: true, includeClock: char.timeAwarenessEnabled !== false,
+                includeChangeInstruction: allowScheduleChange,
+            })
+            : '';
+        // 角色计划本和日程上下文使用同一份 agreements 数据。这里只补充今天的角色日程，
+        // 长期计划仍由核心上下文注入，避免同一轮重复展开。
+        try {
+            const { DB } = await import('./db');
+            context += renderCharacterScheduleAgreements(await DB.getAgreementsByCharId(char.id), char.id, now);
+        } catch {
+            // 日程本身已经可以独立工作，计划本读取失败时不阻断聊天。
+        }
+        return context;
     },
     buildEmotionContext: (char: CharacterProfile, options?: EmotionContextOptions): string => {
         if ((options?.surface !== 'chat' && options?.surface !== 'home') || !isScheduleFeatureOn(char) || !char.emotionConfig?.enabled) return '';
@@ -581,7 +592,7 @@ const renderCoreContext = async (
         }
 
         // Read only this character's shared milestones; unavailable storage must not block a reply.
-        try {const {DB}=await import('./db');context+=renderAnniversaryContext(await DB.getAllAnniversaries(),char.id);const tasks=await DB.getAllTasks();context+=renderSupervisedTasks(tasks,char.id)+renderSharedAgenda(tasks);context+=renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id);}catch{}
+        try {const {DB}=await import('./db');context+=renderAnniversaryContext(await DB.getAllAnniversaries(),char.id);const tasks=await DB.getAllTasks();context+=renderSupervisedTasks(tasks,char.id)+renderSharedAgenda(tasks);context+=renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id, new Date(), { includeSchedules: false });}catch{}
 
         // 1b. 自我领悟词条 (Self Insights) — 消化过程中反刍产生的常驻自我认知
         // 像情绪底色一样影响角色的行为和感受，注入在角色设定紧下方
