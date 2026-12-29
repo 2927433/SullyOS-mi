@@ -78,6 +78,64 @@ afterEach(async () => {
 });
 
 describe('吃咩餐桌', () => {
+  it.each(['iPhone', 'Android'])('%s 记餐表单随可视区移动，键盘上方能输入、滚动和保存', async device => {
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    try {
+      await render();
+      await click('记一笔');
+      const dialog = host.querySelector('dialog')!;
+      const body = dialog.querySelector<HTMLElement>('.meal-dialog-body')!;
+      const food = dialog.querySelector<HTMLInputElement>('input[placeholder]')!;
+      const note = dialog.querySelector('textarea')!;
+      // The global keyboard touch lock allows gestures inside overflow-y-auto.
+      expect(body.classList.contains('overflow-y-auto')).toBe(true);
+      expect(body.contains(dialog.querySelector('button[type=submit]'))).toBe(false);
+      vi.spyOn(body, 'getBoundingClientRect').mockReturnValue({ top: 70, bottom: 400, height: 330 } as DOMRect);
+      vi.spyOn(food, 'getBoundingClientRect').mockReturnValue({ top: 330, bottom: 378, height: 48 } as DOMRect);
+      vi.spyOn(note, 'getBoundingClientRect').mockReturnValue({ top: 440, bottom: 512, height: 72 } as DOMRect);
+      food.focus();
+      await frame();
+      expect(dialog.style.getPropertyValue('--meal-toolbar')).toBe('0px');
+      document.body.classList.add('ios-keyboard-open');
+      viewport.height = 490;
+      viewport.dispatchEvent(new Event('resize'));
+      await frame();
+      expect(dialog.style.getPropertyValue('--meal-height')).toBe('490px');
+      expect(dialog.style.getPropertyValue('--meal-toolbar')).toBe(device === 'iPhone' ? '56px' : '0px');
+      expect(body.scrollTop).toBe(0);
+      viewport.offsetTop = 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      await frame();
+      expect(dialog.style.getPropertyValue('--meal-bottom')).toBe('530px');
+      await change(food, '糖醋鸡柳');
+      note.focus();
+      await frame();
+      expect(body.scrollTop).toBe(120);
+      viewport.height = 270;
+      viewport.dispatchEvent(new Event('resize'));
+      await frame();
+      expect(dialog.hasAttribute('data-compact')).toBe(true);
+      viewport.height = 490;
+      viewport.dispatchEvent(new Event('resize'));
+      await frame();
+      expect(dialog.hasAttribute('data-compact')).toBe(false);
+      await click('保存记录');
+      expect(fixtures.entries[0].food).toBe('糖醋鸡柳');
+      document.body.classList.remove('ios-keyboard-open');
+      viewport.height = 844;
+      viewport.offsetTop = 0;
+      viewport.dispatchEvent(new Event('resize'));
+      await frame();
+      expect(dialog.style.getPropertyValue('--meal-height')).toBe('490px');
+    } finally {
+      document.body.classList.remove('ios-keyboard-open');
+      agent.mockRestore();
+    }
+  });
+
   it('只在主动点击时调用手动模式，独立预设、角色习惯和可见权限分别保存', async () => {
     await render();
     await click('TA 的餐桌');

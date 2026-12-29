@@ -52,6 +52,32 @@ afterEach(() => {
 });
 
 describe('private chat input controls', () => {
+    it('keeps album and reroll on page one, with collaboration and music on page two', () => {
+        renderInput({ showPanel: 'actions', onOpenNai: vi.fn(), onOpenGptImage: vi.fn(), onSendFakeVoice: vi.fn() });
+        const page = (n: number) => Array.from(container.querySelectorAll<HTMLButtonElement>(`[aria-label="聊天功能第 ${n} 页"] button`));
+        const labels = (n: number) => page(n).map(button => button.querySelector('span.font-bold')?.textContent);
+        expect(labels(1)).toEqual(['NAI 生图', 'GPT 生图', '语音', '重新生成', '相册', '见面', '转账', '戳一戳']);
+        expect(labels(2)).toEqual(['协同工作', '设置', '角色日推', '日程/情绪', 'meta', '主动消息', '主动消息 2.0', '麦当劳']);
+        expect(page(1)[3].disabled).toBe(true);
+        renderInput({ canReroll: true });
+        act(() => page(1)[3].click());
+        expect(props.onReroll).toHaveBeenCalledTimes(1);
+        vi.stubGlobal('matchMedia', () => ({ matches: true }));
+        try {
+            act(() => page(1)[4].click());
+            expect(document.querySelector('[role="dialog"][aria-label="选择图片来源"]')).not.toBeNull();
+            act(() => document.querySelector<HTMLButtonElement>('[aria-label="关闭相机"]')!.click());
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        act(() => container.querySelector<HTMLButtonElement>('[aria-label="第 2 页"]')!.click());
+        act(() => page(2)[0].click());
+        act(() => page(2)[2].click());
+        expect(vi.mocked(props.onPanelAction).mock.calls).toEqual([['collaboration'], ['music-daily']]);
+        renderInput({ compactHome: true });
+        expect(labels(1)).toEqual(['角色日推', '转账', '戳一戳', '相册', '重新生成', '记忆链接', '收藏']);
+    });
+
     it('keeps the existing send button and Enter behavior by default', () => {
         renderInput();
         expect(primary().getAttribute('aria-label')).toBe('发送文字');

@@ -15,6 +15,7 @@ import { useEmojiThumbnailCache } from '../../utils/useEmojiThumbnailCache';
 
 const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
+const HOME_ACTION_ORDER = ['music-daily', 'transfer', 'poke', 'image', 'reroll', 'memory-link', 'favorites'];
 
 interface ChatInputAreaProps {
     compactHome?: boolean;
@@ -482,7 +483,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const selectedEmojiNames = emojiSelectionMode ? new Set(selectedEmojis.map(se => se.name)) : new Set();
 
     // Keep one ordered list so removed or added entries cannot leave holes between pages.
-    const actionTiles = [
+    const tiles = [
         ...(onOpenNai ? [<button key="nai" onClick={() => { setShowPanel('none'); onOpenNai(); }} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             <div className="w-14 h-14 rounded-2xl flex items-center justify-center bg-violet-50 text-violet-500 border border-violet-100"><Image className="w-6 h-6" weight="bold" /></div>
             <span className="text-xs font-bold">NAI 生图</span>
@@ -497,17 +498,19 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             </div>
             <span className="text-xs font-bold">语音</span>
         </button>] : []),
-        <button key="music-daily" onClick={() => onPanelAction('music-daily')} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
-            <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-500 border-pink-100">
-                <MusicNotes className="w-6 h-6" weight="bold" />
-            </div>
-            <span className="text-xs font-bold">角色日推</span>
+        <button key="reroll" onClick={onReroll} disabled={!canReroll} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${canReroll ? (isDiscordStyle ? 'text-slate-200' : 'text-slate-600') : 'text-slate-300 opacity-50'}`}>
+            {acnh ? <AcnhActionTile kind="regenerate" /> : (
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${canReroll ? (isDiscordStyle ? 'bg-slate-800 text-emerald-300 border-emerald-400/20' : 'bg-emerald-50 text-emerald-400 border-emerald-100') : (isDiscordStyle ? 'bg-slate-800 text-slate-600 border-white/10' : 'bg-slate-50 text-slate-300 border-slate-100')}`}>
+                <ArrowsClockwise className="w-6 h-6" weight="bold" />
+            </div>)}
+            <span className="text-xs font-bold">重新生成</span>
         </button>,
-        <button key="collaboration" onClick={() => onPanelAction('collaboration')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#7c6ee6]' : isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-500 border-indigo-100'}`}>
-                <Briefcase className="w-6 h-6" weight="fill" />
-            </div>
-            <span className="text-xs font-bold">协同工作</span>
+        <button key="image" onClick={() => setCameraOpen(true)} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+            {acnh ? <AcnhActionTile kind="image" /> : (
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-pink-300 border-pink-400/20' : 'bg-pink-50 text-pink-400 border-pink-100'}`}>
+                <Image className="w-6 h-6" weight="bold" />
+            </div>)}
+            <span className="text-xs font-bold">相册</span>
         </button>,
         <button key="meetup" onClick={() => onPanelAction('meetup')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-violet-300 border-violet-400/20' : 'bg-violet-50 text-violet-500 border-violet-100'}`}>
@@ -527,12 +530,11 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 border-sky-400/20' : 'bg-sky-50 border-sky-100'}`}><img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f449.png" alt="poke" className="w-6 h-6" /></div>)}
             <span className="text-xs font-bold">戳一戳</span>
         </button>,
-        <button key="image" onClick={() => setCameraOpen(true)} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
-            {acnh ? <AcnhActionTile kind="image" /> : (
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-pink-300 border-pink-400/20' : 'bg-pink-50 text-pink-400 border-pink-100'}`}>
-                <Image className="w-6 h-6" weight="bold" />
-            </div>)}
-            <span className="text-xs font-bold">相册</span>
+        <button key="collaboration" onClick={() => onPanelAction('collaboration')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4] text-[#7c6ee6]' : isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-500 border-indigo-100'}`}>
+                <Briefcase className="w-6 h-6" weight="fill" />
+            </div>
+            <span className="text-xs font-bold">协同工作</span>
         </button>,
         <button key="settings" onClick={() => onPanelAction('settings')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             {acnh ? <AcnhActionTile kind="settings" /> : (
@@ -540,12 +542,11 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                 <GearSix className="w-6 h-6" weight="bold" /></div>)}
             <span className="text-xs font-bold">设置</span>
         </button>,
-        <button key="reroll" onClick={onReroll} disabled={!canReroll} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${canReroll ? (isDiscordStyle ? 'text-slate-200' : 'text-slate-600') : 'text-slate-300 opacity-50'}`}>
-            {acnh ? <AcnhActionTile kind="regenerate" /> : (
-            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${canReroll ? (isDiscordStyle ? 'bg-slate-800 text-emerald-300 border-emerald-400/20' : 'bg-emerald-50 text-emerald-400 border-emerald-100') : (isDiscordStyle ? 'bg-slate-800 text-slate-600 border-white/10' : 'bg-slate-50 text-slate-300 border-slate-100')}`}>
-                <ArrowsClockwise className="w-6 h-6" weight="bold" />
-            </div>)}
-            <span className="text-xs font-bold">重新生成</span>
+        <button key="music-daily" onClick={() => onPanelAction('music-daily')} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-500 border-pink-100">
+                <MusicNotes className="w-6 h-6" weight="bold" />
+            </div>
+            <span className="text-xs font-bold">角色日推</span>
         </button>,
         <button key="schedule" onClick={() => onPanelAction('schedule')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
             {acnh ? <AcnhActionTile kind="schedule" /> : (
@@ -673,7 +674,10 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           </span>
           <span className="text-xs font-bold">收藏</span>
         </button>
-    ].filter(tile=>!compactHome||['transfer','poke','image','reroll','memory-link','favorites','music-daily'].includes(String(tile.key)));
+    ];
+    const actionTiles = compactHome
+        ? HOME_ACTION_ORDER.map(key => tiles.find(tile => tile.key === key)).filter(Boolean)
+        : tiles;
     const actionPageCount = Math.max(1, Math.ceil(actionTiles.length / ACTION_PAGE_SIZE));
     useEffect(() => setActionsPage(page => Math.min(page, actionPageCount - 1)), [actionPageCount]);
 

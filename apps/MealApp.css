@@ -240,8 +240,8 @@
 
 .meal-app .meal-dialog {
   position:fixed;
-  inset:auto 0 0;
-  max-height:calc(100% - var(--chrome-top,var(--safe-top,0px)) - 14px);
+  inset:auto 0 max(0px,calc(100% - var(--meal-bottom,100%)));
+  max-height:calc(var(--meal-height,100%) - var(--chrome-top,var(--safe-top,0px)) - 14px);
   margin:0 auto;
   max-width:560px;
   width:100%;
@@ -258,6 +258,24 @@
 .meal-dialog-head { padding:12px 12px 10px 21px; flex:none }
 .meal-dialog-head .meal-icon { background:#f8f1e7; border-radius:50%; min-height:36px; width:36px; height:36px }
 .meal-dialog-body { padding:5px 20px calc(22px + var(--safe-bottom,0px)) }
+.meal-editor { display:flex; flex-direction:column; min-height:0; padding-bottom:var(--meal-toolbar,0px) }
+.meal-editor .meal-dialog-body { padding-bottom:12px; scroll-padding-block:8px }
+.meal-editor .meal-dialog-body > * { flex-shrink:0 }
+.meal-save { flex:none; padding:4px 20px calc(22px + var(--safe-bottom,0px)) }
+.meal-save .meal-primary { width:100% }
+.meal-save p { padding-bottom:6px }
+body.ios-keyboard-open .meal-save { padding-bottom:10px }
+/* On short screens share the header with Save so the keyboard still leaves room to type. */
+.meal-app .meal-dialog[data-compact] { max-height:calc(var(--meal-height) - var(--chrome-top,var(--safe-top,0px))) }
+.meal-dialog[data-compact] .meal-save { padding-block:0 }
+.meal-dialog[data-compact] .meal-save .meal-primary {
+  position:absolute;
+  top:9px;
+  right:58px;
+  width:auto;
+  min-height:40px;
+  padding:7px 12px;
+}
 .meal-app :is(.meal-photo,.meal-preview) { width:100% }
 .meal-photo img { object-fit:cover; max-height:34vh; border-radius:19px; width:100% }
 .meal-preview img { object-fit:contain; max-width:100%; max-height:73vh; border-radius:11px }
@@ -335,7 +353,7 @@
   .meal-hero h2 { font-size:19px }
   .meal-tea { padding-inline:12px }
   .meal-stats span + span { padding-left:11px }
-  .meal-dialog-body { padding-inline:14px }
+  .meal-dialog-body, .meal-save { padding-inline:14px }
   .meal-two { gap:7px }
   .meal-app .meal-two input[type=date], .meal-app .meal-two input[type=time] { padding-inline:6px }
 }

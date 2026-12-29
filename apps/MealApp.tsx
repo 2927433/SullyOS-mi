@@ -8,6 +8,7 @@ import { useOS } from '../context/OSContext';
 import TokenImg from '../components/os/TokenImg';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+import { isIOSDevice } from '../utils/iosStandalone';
 import { type CharacterProfile, AppID } from '../types';
 import { processImage } from '../utils/file';
 import { addLocalDays, getLocalDateKey, parseLocalDateKey } from '../utils/localDate';
@@ -262,57 +263,61 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
       setSaving(false);
     }
   }
-  return <form className="meal-stack" onSubmit={save}>
-    <div className="meal-kinds">{(Object.keys(kinds) as Meal['kind'][]).map(kind => {
-      const Icon = kinds[kind];
-      return <button key={kind} type="button" aria-pressed={value.kind === kind} onClick={() => change({ kind })}>
-        <Icon size={19} weight="duotone"/>{kind}
-      </button>;
-    })}</div>
-    <label>{drink ? '喝了什么' : '吃了什么'}
-      <input required maxLength={120} value={value.food} onChange={e => change({ food: e.target.value })}
-        placeholder={'比如，' + (examples[value.kind] || '番茄鸡蛋面')} />
-    </label>
-    <div className="meal-two">
-      <label>日期<input required type="date" value={value.date} max={today} onChange={e => change({ date: e.target.value })}/></label>
-      <label>时间<input required type="time" value={value.time} onChange={e => change({ time: e.target.value })}/></label>
-    </div>
-    {drink && <>
-      <label className="meal-row">计入奶茶杯数
-        <input type="checkbox" checked={value.milkTea ?? value.food.includes('奶茶')} onChange={e => change({ milkTea: e.target.checked })}/>
+  return <form className="meal-editor" onSubmit={save}>
+    <div className="meal-dialog-body meal-stack overflow-y-auto">
+      <div className="meal-kinds">{(Object.keys(kinds) as Meal['kind'][]).map(kind => {
+        const Icon = kinds[kind];
+        return <button key={kind} type="button" aria-pressed={value.kind === kind} onClick={() => change({ kind })}>
+          <Icon size={19} weight="duotone"/>{kind}
+        </button>;
+      })}</div>
+      <label>{drink ? '喝了什么' : '吃了什么'}
+        <input required maxLength={120} value={value.food} onChange={e => change({ food: e.target.value })}
+          placeholder={'比如，' + (examples[value.kind] || '番茄鸡蛋面')} />
       </label>
       <div className="meal-two">
-        <label>甜度<select value={value.sugar || ''} onChange={e => change({ sugar: e.target.value })}>
-          <option value="">不填</option>
-          {['无糖', '微糖', '三分糖', '半糖', '七分糖', '全糖'].map(it => <option key={it}>{it}</option>)}
-        </select></label>
-        <label>温度<select value={value.ice || ''} onChange={e => change({ ice: e.target.value })}>
-          <option value="">不填</option>
-          {['正常冰', '少冰', '去冰', '常温', '温', '热'].map(it => <option key={it}>{it}</option>)}
-        </select></label>
-        <label>杯型<select value={value.size || ''} onChange={e => change({ size: e.target.value })}>
-          <option value="">不填</option>
-          {['小杯', '中杯', '大杯', '超大杯'].map(it => <option key={it}>{it}</option>)}
-        </select></label>
-        <label>杯数<select value={value.cups || 1} onChange={e => change({ cups: Number(e.target.value) })}>
-          {Array.from({ length: 10 }, (_, n) => <option key={n} value={n + 1}>{n + 1} 杯</option>)}
-        </select></label>
+        <label>日期<input required type="date" value={value.date} max={today} onChange={e => change({ date: e.target.value })}/></label>
+        <label>时间<input required type="time" value={value.time} onChange={e => change({ time: e.target.value })}/></label>
       </div>
-    </>}
-    <label>随手记 <small>选填</small>
-      <textarea rows={2} maxLength={300} value={value.note || ''} onChange={e => change({ note: e.target.value })} placeholder="味道怎么样，和谁一起吃的……"/>
-    </label>
-    <div className="meal-row">
-      {value.photo && <button type="button" className="meal-thumb" onClick={() => onZoom(value.photo!)} aria-label="放大照片"><TokenImg value={value.photo} alt="食物照片"/></button>}
-      <label className="meal-file">
-        <Camera size={19} />{reading ? '读取中…' : value.photo ? '换张照片' : '加张照片'}
-        <input type="file" accept="image/*" disabled={reading || saving}
-          onChange={e => { void readPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+      {drink && <>
+        <label className="meal-row">计入奶茶杯数
+          <input type="checkbox" checked={value.milkTea ?? value.food.includes('奶茶')} onChange={e => change({ milkTea: e.target.checked })}/>
+        </label>
+        <div className="meal-two">
+          <label>甜度<select value={value.sugar || ''} onChange={e => change({ sugar: e.target.value })}>
+            <option value="">不填</option>
+            {['无糖', '微糖', '三分糖', '半糖', '七分糖', '全糖'].map(it => <option key={it}>{it}</option>)}
+          </select></label>
+          <label>温度<select value={value.ice || ''} onChange={e => change({ ice: e.target.value })}>
+            <option value="">不填</option>
+            {['正常冰', '少冰', '去冰', '常温', '温', '热'].map(it => <option key={it}>{it}</option>)}
+          </select></label>
+          <label>杯型<select value={value.size || ''} onChange={e => change({ size: e.target.value })}>
+            <option value="">不填</option>
+            {['小杯', '中杯', '大杯', '超大杯'].map(it => <option key={it}>{it}</option>)}
+          </select></label>
+          <label>杯数<select value={value.cups || 1} onChange={e => change({ cups: Number(e.target.value) })}>
+            {Array.from({ length: 10 }, (_, n) => <option key={n} value={n + 1}>{n + 1} 杯</option>)}
+          </select></label>
+        </div>
+      </>}
+      <label>随手记 <small>选填</small>
+        <textarea rows={2} maxLength={300} value={value.note || ''} onChange={e => change({ note: e.target.value })} placeholder="味道怎么样，和谁一起吃的……"/>
       </label>
-      {value.photo && <button type="button" aria-label="移除照片" disabled={reading || saving} className="meal-link" onClick={() => change({ photo: undefined })}><Trash size={20}/></button>}
+      <div className="meal-row">
+        {value.photo && <button type="button" className="meal-thumb" onClick={() => onZoom(value.photo!)} aria-label="放大照片"><TokenImg value={value.photo} alt="食物照片"/></button>}
+        <label className="meal-file">
+          <Camera size={19} />{reading ? '读取中…' : value.photo ? '换张照片' : '加张照片'}
+          <input type="file" accept="image/*" disabled={reading || saving}
+            onChange={e => { void readPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {value.photo && <button type="button" aria-label="移除照片" disabled={reading || saving} className="meal-link" onClick={() => change({ photo: undefined })}><Trash size={20}/></button>}
+      </div>
     </div>
-    {error && <p role="alert">{error}</p>}
-    <button className="meal-primary" disabled={reading || saving} type="submit"><Check weight="bold"/>{saving ? '保存中…' : '保存记录'}</button>
+    <div className="meal-save">
+      {error && <p role="alert">{error}</p>}
+      <button className="meal-primary" disabled={reading || saving} type="submit"><Check weight="bold"/>{saving ? '保存中…' : '保存记录'}</button>
+    </div>
   </form>;
 }
 
@@ -398,18 +403,59 @@ function Preferences({ charId }: {charId: string}) {
   </>;
 }
 
-function Modal({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
+// Modal dialogs live in the browser top layer, outside the phone shell's keyboard resize.
+function fitMealEditor(dialog: HTMLDialogElement) {
+  const viewport = window.visualViewport;
+  const body = dialog.querySelector<HTMLElement>('.meal-dialog-body')!;
+  const ios = isIOSDevice();
+  let frame = 0;
+  const sync = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      if (viewport && (viewport.scale > 1 || viewport.height <= 150)) return;
+      const height = viewport?.height || window.innerHeight;
+      const bottom = height + (viewport?.offsetTop || 0);
+      dialog.style.setProperty('--meal-height', height + 'px');
+      dialog.style.setProperty('--meal-bottom', bottom + 'px');
+      dialog.toggleAttribute('data-compact', height < 340);
+      // The floating previous/next/done bar can overlay the bottom of the iOS visual viewport.
+      dialog.style.setProperty('--meal-toolbar', ios && document.body.classList.contains('ios-keyboard-open') ? '56px' : '0px');
+      const field = document.activeElement;
+      if (!(field instanceof HTMLElement) || !body.contains(field)) return;
+      const area = body.getBoundingClientRect();
+      const box = field.getBoundingClientRect();
+      const gap = Math.min(8, Math.max(0, (area.height - box.height) / 2));
+      if (box.top < area.top + gap || box.height > area.height) body.scrollTop += box.top - area.top - gap;
+      else if (box.bottom > area.bottom - gap) body.scrollTop += box.bottom - area.bottom + gap;
+    });
+  };
+  sync();
+  dialog.addEventListener('focusin', sync);
+  viewport?.addEventListener('resize', sync);
+  viewport?.addEventListener('scroll', sync);
+  window.addEventListener('resize', sync);
+  return () => {
+    cancelAnimationFrame(frame);
+    dialog.removeEventListener('focusin', sync);
+    viewport?.removeEventListener('resize', sync);
+    viewport?.removeEventListener('scroll', sync);
+    window.removeEventListener('resize', sync);
+  };
+}
+
+function Modal({ title, close, children, editor }: { title: string; close: () => void; children: React.ReactNode; editor?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    return () => element.close();
-  }, []);
+    const cleanup = editor ? fitMealEditor(element) : undefined;
+    return () => { cleanup?.(); element.close(); };
+  }, [editor]);
   return <dialog ref={dialog} className="meal-dialog" aria-label={title} onCancel={e => { e.preventDefault(); close(); }}>
     <div className="meal-dialog-head meal-row"><h2>{title}</h2>
       <button className="meal-icon" aria-label="关闭" onClick={close}><X size={18}/></button>
     </div>
-    <div className="meal-dialog-body">{children}</div>
+    {editor ? children : <div className="meal-dialog-body overflow-y-auto">{children}</div>}
   </dialog>;
 }
 
@@ -608,7 +654,7 @@ export default function MealApp() {
       {library ? <span/> : settings ? <button className="meal-link" onClick={() => setSettings(false)}>完成</button>
         : <button className="meal-icon" aria-label="餐桌设置" onClick={otherSettings}><GearSix size={23}/></button>}
     </header>
-    <main ref={content} className="meal-scroll">
+    <main ref={content} className="meal-scroll overflow-y-auto">
       <div className="meal-page">
         {library === 'pantry' ? <MealPantry characters={characters}/> : library === 'reclassify' ? <MealReclassify/> : library === 'monthly' ?
           <MealMonthly entries={entries || []} month={month} owner={storyOwner} characters={characters}
@@ -692,7 +738,7 @@ export default function MealApp() {
         <Icon size={25} weight={id === tab ? 'duotone' : 'regular'}/>{title}
       </button>)}
     </nav>}
-    {panel && <Modal key={panel.page} title={title} close={closePanel}>
+    {panel && <Modal key={panel.page} title={title} close={closePanel} editor={panel.page === 'edit'}>
       {panel.page === 'edit' ? <MealEditor initial={panel.draft} originalPhoto={entries?.find(m => m.id === panel.draft.id)?.photo} onZoom={setPreview} onSaved={date => {
         if (!library && (calendar || date !== today)) { setOwner(''); setHistoryDay(date); setTab('calendar'); }
         setPanel(null);
