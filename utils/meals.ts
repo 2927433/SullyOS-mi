@@ -1,12 +1,13 @@
 import type { CharacterProfile, UserProfile } from '../types';
 import { DB, openDB, transactionDone } from './db';
-import { parseLocalDateKey } from './localDate';
+import { addLocalDays, parseLocalDateKey } from './localDate';
 import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 export type Meal = {
     id: string; charId?: string; date: string; time: string;
     kind: '早餐' | '午餐' | '晚餐' | '夜宵' | '零食' | '饮品';
     food: string; note?: string; photo?: string;
+    favorite?: boolean; photoRevision?: string; photoCompressed?: boolean;
     milkTea?: boolean; sugar?: string; ice?: string; size?: string; cups?: number;
 };
 export type MealPreferences = {
@@ -24,6 +25,7 @@ export type MealInput = {
 };
 
 export const MEAL_EVENT = 'sully:meals-changed';
+export const MEAL_LIBRARY_EVENT = 'sully:meal-library';
 export const MEAL_SETTINGS = 'sully:meal-settings';
 export const MEAL_HOURS = [6, 11, 15, 18, 22];
 const PREF = 'sully:meals:prefs:';
@@ -82,6 +84,8 @@ export function teaStats(meals: Meal[], day: string) {
 
 export type MealBook = {
     entries: Meal[];
+    archives?: Record<string, string[]>;
+    favoriteMonths?: string[];
     slots: Record<string, { at: number; state: 'pending' | 'done' | 'failed' }>;
     contacts: { charId: string; at: number; kind: 'care' | 'share'; image: boolean }[];
 };
@@ -90,67 +94,228 @@ export async function readMealBook(): Promise<MealBook> {
     return (await DB.getAssetRaw(STORE)) || emptyBook();
 }
 
-// The slot check and its write share one IndexedDB transaction, including across tabs.
-export async function updateMealBook<T>(change: (book: MealBook, store: IDBObjectStore) => T): Promise<T> {
+type Archives = Map<string, Meal[]>;
+const ARCHIVE = 'meal_archive:';
+const allMonths = (book: MealBook) => Object.keys(book.archives || {});
+function monthsOf(book: MealBook, ids: Set<string>) {
+    return allMonths(book).filter(month => book.archives![month].some(id => ids.has(id)));
+}
+
+// Resolve the directory and its month rows in one transaction. Never recreate a missing
+// archive from an empty array. That would silently overwrite the old month's directory.
+async function accessMeals<T>(mode: IDBTransactionMode, months: (book: MealBook) => string[],
+    change: (book: MealBook, store: IDBObjectStore, bins: Archives) => T): Promise<T> {
     const db = await openDB();
-    const tx = db.transaction('assets', 'readwrite');
-    const done = transactionDone(tx, '保存吃咩');
+    const tx = db.transaction('assets', mode);
+    const done = transactionDone(tx, '读取或保存吃咩');
     const store = tx.objectStore('assets');
     const read = store.get(STORE);
     let result!: T;
     let error: unknown;
+    const abort = (e: unknown) => { error = e; tx.abort(); };
     read.onsuccess = () => {
-        try {
-            const book: MealBook = read.result?.data || emptyBook();
-            result = change(book, store);
+        const book: MealBook = read.result?.data || emptyBook();
+        const bins: Archives = new Map();
+        const finish = () => {
+            result = change(book, store, bins);
+            if (mode !== 'readwrite') return;
+            for (const [month, rows] of bins) {
+                const directory = book.archives ||= {};
+                const starred = new Set(book.favoriteMonths);
+                if (rows.some(m => m.favorite)) starred.add(month);
+                else starred.delete(month);
+                book.favoriteMonths = [...starred];
+                if (rows.length) {
+                    directory[month] = rows.map(m => m.id);
+                    store.put({ id: ARCHIVE + month, data: rows });
+                } else {
+                    delete directory[month];
+                    store.delete(ARCHIVE + month);
+                }
+            }
             store.put({ id: STORE, data: book });
-        } catch (e) { error = e; tx.abort(); }
+        };
+        try {
+            const needed = [...new Set(months(book))];
+            let remaining = needed.length;
+            if (!remaining) return finish();
+            for (const month of needed) {
+                const request = store.get(ARCHIVE + month);
+                request.onsuccess = () => {
+                    try {
+                        const rows = request.result?.data;
+                        if (rows === undefined && !book.archives?.[month]) bins.set(month, []);
+                        else if (Array.isArray(rows)) bins.set(month, rows);
+                        else throw new Error(month + ' 的食记暂时无法读取');
+                        if (!--remaining) finish();
+                    } catch (e) { abort(e); }
+                };
+            }
+        } catch (e) { abort(e); }
     };
     await done.catch(e => { throw error || e; });
     return result;
 }
 
+// Chat and background generation only need the recent book.
+export function updateMealBook<T>(change: (book: MealBook, store: IDBObjectStore) => T): Promise<T> {
+    return accessMeals('readwrite', () => [], change);
+}
+
 export const newMealId = () => 'meal-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-export function storeMeal(book: MealBook, store: IDBObjectStore, meal: Meal) {
-    const { photo, ...rest } = meal;
+
+function prepareMeal(store: IDBObjectStore, meal: Meal, previous?: Meal): Meal {
     const key = PHOTO + meal.id;
-    if (photo && photo !== key) store.put({ id: key, data: photo });
-    if (!photo && book.entries.some(m => m.id === meal.id && m.photo)) store.delete(key);
-    book.entries = [{ ...rest, photo: photo ? key : undefined }, ...book.entries.filter(m => m.id !== meal.id)];
+    const next = { ...meal };
+    if (meal.photo && meal.photo !== key) {
+        store.put({ id: key, data: meal.photo });
+        next.photo = key;
+        next.photoRevision = newMealId();
+    } else if (!meal.photo) {
+        if (previous?.photo) store.delete(key);
+        delete next.photoCompressed;
+        delete next.photoRevision;
+    }
+    return next;
+}
+export function storeMeal(book: MealBook, store: IDBObjectStore, meal: Meal) {
+    const old = book.entries.find(m => m.id === meal.id);
+    const next = prepareMeal(store, old ? { ...meal, favorite: old.favorite } : meal, old);
+    book.entries = [next, ...book.entries.filter(m => m.id !== meal.id)];
 }
 export async function loadMealPhoto(key: string): Promise<string | undefined> {
     return key.startsWith(PHOTO) ? await DB.getAssetRaw(key) || undefined : key;
 }
-export async function loadMeals(resolvePhotos = true): Promise<Meal[]> {
-    const { entries } = await readMealBook();
+
+export async function loadMeals(resolvePhotos = true, month?: string, includeWeekFrom?: string): Promise<Meal[]> {
+    const entries = await accessMeals('readonly', book => allMonths(book).filter(k => !month || k === month),
+        (book, _, bins) => [...book.entries.filter(m => !month || m.date.startsWith(month + '-')
+            || (includeWeekFrom && m.date >= includeWeekFrom && m.date < month + '-01')), ...[...bins.values()].flat()]);
     if (!resolvePhotos) return entries;
     return Promise.all(entries.map(async m => m.photo?.startsWith(PHOTO)
-        ? { ...m, photo: await DB.getAssetRaw(m.photo) || undefined } : m));
+        ? { ...m, photo: await loadMealPhoto(m.photo) } : m));
 }
+
+export function loadFavoriteMeals(): Promise<Meal[]> {
+    return accessMeals('readonly', book => book.favoriteMonths || [], (book, _, bins) =>
+        [book.entries, ...bins.values()].flat().filter(m => m.favorite));
+}
+
+export function findMeal(id: string) {
+    return accessMeals('readonly', book => monthsOf(book, new Set([id])), (book, _, bins) =>
+        [book.entries, ...bins.values()].flat().find(m => m.id === id));
+}
+
+function changeMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined, allowStar = false) {
+    const wanted = new Set(ids);
+    if (!wanted.size) return Promise.resolve(0);
+    return accessMeals('readwrite', book => monthsOf(book, wanted), (book, store, bins) => {
+        let count = 0;
+        for (const list of [book.entries, ...bins.values()]) {
+            for (let i = list.length - 1; i >= 0; i--) {
+                const row = list[i];
+                if (!wanted.has(row.id) || (row.favorite && !allowStar)) continue;
+                const next = change({ ...row }, store);
+                if (next === undefined) continue;
+                if (next === null) {
+                    if (row.photo) store.delete(PHOTO + row.id);
+                    list.splice(i, 1);
+                } else {
+                    if (next.id !== row.id || next.date !== row.date || next.charId !== row.charId) throw new Error('记录已变动');
+                    list[i] = prepareMeal(store, next, row);
+                }
+                count++;
+            }
+        }
+        return count;
+    });
+}
+export function mutateMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined) {
+    return changeMeals(ids, change);
+}
+export async function mutateMeal(id: string, change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined) {
+    return (await mutateMeals([id], change)) > 0;
+}
+export async function setMealFavorite(id: string, favorite: boolean) {
+    if (!await changeMeals([id], row => ({ ...row, favorite }), true)) throw new Error('记录已不存在');
+    window.dispatchEvent(new Event(MEAL_LIBRARY_EVENT));
+}
+
+export async function archiveMealHistory(characters: CharacterProfile[], now = new Date()) {
+    const today = mealClock(undefined, now).date;
+    const cutoff = new Map(characters.map(c => [c.id, addLocalDays(mealClock(c, now).date, -30)]));
+    const fallback = addLocalDays(today, -30);
+    const old = (m: Meal) => m.date <= (cutoff.get(m.charId || '') || fallback);
+    if (!(await readMealBook()).entries.some(old)) return 0;
+    return accessMeals('readwrite', book => book.entries.filter(old).map(m => m.date.slice(0, 7)), (book, _, bins) => {
+        const before = book.entries.length;
+        book.entries = book.entries.filter(m => {
+            if (!old(m)) return true;
+            bins.get(m.date.slice(0, 7))!.push(m);
+            return false;
+        });
+        return before - book.entries.length;
+    });
+}
+
+// Called by the existing wake/foreground scheduler. This path needs no model or preset.
+let lastArchiveDay = '';
+let maintenance: Promise<void> | undefined;
+export function maintainMealHistory(characters: CharacterProfile[], now = new Date()) {
+    const day = [mealClock(undefined, now).date, ...characters.map(c => c.id + ':' + mealClock(c, now).date)].join('|');
+    if (maintenance || day === lastArchiveDay) return maintenance || Promise.resolve();
+    maintenance = (async () => {
+        await archiveMealHistory(characters, now);
+        const { runMealArchive } = await import('./mealStorage');
+        await runMealArchive(characters, now);
+        lastArchiveDay = day;
+    })().finally(() => { maintenance = undefined; });
+    return maintenance;
+}
+
 export async function saveMyMeal(input: Omit<Meal, 'id'> & { id?: string }) {
     const { date, time } = mealClock();
     if (!parseLocalDateKey(input.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('请填好日期和时间');
     if (!input.food.trim()) throw new Error('填一下吃了什么吧');
     if (input.date > date || (input.date === date && input.time > time)) throw new Error('还没到这个时间哦');
-    await updateMealBook((book, store) => {
-        if (input.charId || (input.id && !book.entries.some(m => m.id === input.id && !m.charId))) throw new Error('只能修改自己的记录');
-        storeMeal(book, store, { ...input, food: input.food.trim(), id: input.id || newMealId() });
+    const month = input.date <= addLocalDays(date, -30) ? input.date.slice(0, 7) : '';
+    const id = input.id || newMealId();
+    await accessMeals('readwrite', book => [
+        ...(input.id ? monthsOf(book, new Set([id])) : []), ...(month ? [month] : []),
+    ], (book, store, bins) => {
+        const source = [book.entries, ...bins.values()].find(list => list.some(m => m.id === id));
+        const old = source?.find(m => m.id === id);
+        if (input.charId || (input.id && (!old || old.charId))) throw new Error('只能修改自己的记录');
+        if (source && old) source.splice(source.indexOf(old), 1);
+        const next = { ...input, id, food: input.food.trim(), favorite: old?.favorite };
+        if (input.photo && input.photo === old?.photo) {
+            next.photoRevision = old.photoRevision;
+            next.photoCompressed = old.photoCompressed;
+        } else {
+            delete next.photoCompressed;
+        }
+        const destination = month ? bins.get(month)! : book.entries;
+        destination.unshift(prepareMeal(store, next, old));
     });
     window.dispatchEvent(new Event(MEAL_EVENT));
 }
 export async function deleteMeal(id: string) {
-    await updateMealBook((book, store) => {
-        book.entries = book.entries.filter(m => m.id !== id);
-        store.delete(PHOTO + id);
-    });
+    if (!await mutateMeal(id, () => null)) throw new Error('请先取消收藏，或检查记录是否还在。');
     window.dispatchEvent(new Event(MEAL_EVENT));
 }
 
 export async function removeCharacterMeals(charId: string) {
     localStorage.removeItem(PREF + charId);
-    await updateMealBook((book, store) => {
-        for (const m of book.entries) if (m.charId === charId) store.delete(PHOTO + m.id);
-        book.entries = book.entries.filter(m => m.charId !== charId);
+    const { clearMealArchivePolicy } = await import('./mealStorage');
+    clearMealArchivePolicy(charId);
+    await accessMeals('readwrite', allMonths, (book, store, bins) => {
+        const retain = (m: Meal) => {
+            if (m.charId !== charId || m.favorite) return true;
+            if (m.photo) store.delete(PHOTO + m.id);
+            return false;
+        };
+        book.entries = book.entries.filter(retain);
+        for (const [month, rows] of bins) bins.set(month, rows.filter(retain));
         book.contacts = book.contacts.filter(c => c.charId !== charId);
         for (const key of Object.keys(book.slots)) {
             if (key.slice(0, key.lastIndexOf('/')) === charId) delete book.slots[key];

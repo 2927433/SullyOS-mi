@@ -1,11 +1,11 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.58';
+export const MI_RELEASE_ID='km1.59';
 // A new deployment can share the product version, so receipt follows the actual build.
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_meals_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.58 · 吃咩';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_meal_archive_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.59 · 吃咩的小羊食记';
 export const MI_RELEASE_ITEMS=[
- ['今天吃点咩？','桌面第二页新增「吃咩」。随手记下餐点、时间和照片，在饮食日历翻看往日记录。奶茶小记会统计本周、本月杯数和本月最爱。'],
- ['各自的餐桌','每位角色都有自己的餐桌，按当地时间记录已经吃过的东西。可分别选择手动、聊天时记录或自主记录。关页后继续记录需更新主动消息 2.0 后端并启用推送订阅。'],
- ['惦记我','角色默认能在私聊里看见你今天的餐点。可逐人调整可见性，单独开启惦记、分享和配图，设置每日上限与免打扰时段。'],
- ['独立模型','在吃咩右上角选择系统已保存的 API 方案。没选方案也能记自己的餐点，角色记录只使用选定的独立方案。'],
+ ['月度食记','翻看这个月常吃的一餐、最晚的一餐和最爱的奶茶。看看你和 TA 哪天吃了同款，点时间就能回到那一餐。'],
+ ['美味收藏','点餐点旁的小爱心，收藏你或 TA 的记录。按餐桌、日期和食物查找，收藏的记录和照片都不会被清理。'],
+ ['按月归档','最近 30 天之前的记录按月收好，照常在饮食日历查看。默认完整保留所有记录和照片，不自动删除。'],
+ ['小羊的储藏室','从吃咩右上角的设置进入。按餐桌查看占用、导出或预览清理范围。也可以单独设置满 90 天的非收藏照片如何保存。'],
 ] as const;

@@ -30,6 +30,11 @@ vi.mock('./meals', async original => {
     ...meals,
     loadMeals: async () => fixtures.entries.slice(),
     loadMealPhoto: fixtures.photo,
+    loadFavoriteMeals: async () => fixtures.entries.filter(m => m.favorite),
+    setMealFavorite: async (id: string, favorite: boolean) => {
+      fixtures.entries = fixtures.entries.map(m => m.id === id ? { ...m, favorite } : m);
+      window.dispatchEvent(new Event(meals.MEAL_LIBRARY_EVENT));
+    },
     saveMyMeal: async (value: Meal) => {
       fixtures.entries = [{ ...value, id: value.id || 'new' }, ...fixtures.entries.filter(m => m.id !== value.id)];
       window.dispatchEvent(new Event(meals.MEAL_EVENT));
@@ -96,6 +101,36 @@ describe('吃咩餐桌', () => {
     await click('看看 TA 吃了什么');
     expect(fixtures.request).toHaveBeenCalledTimes(1);
     expect(fixtures.request).toHaveBeenCalledWith(fixtures.os.characters[1], fixtures.os.userProfile, fixtures.os.apiPresets, 'manual');
+  });
+
+  it('收藏本人和角色的餐点，按食物、日期及餐桌筛选，月度食记回看原记录', async () => {
+    const date = addLocalDays(today, -45);
+    const mine: Meal = { id: 'me', date: today, time: '00:00', kind: '饮品', milkTea: true, food: '椰椰奶茶' };
+    fixtures.entries = [mine, { ...mine, id: 'aa', date, charId: 'aa', favorite: true, food: '古早奶茶' }];
+    await render();
+    await click('收藏 · 椰椰奶茶');
+    await click('美味收藏');
+    expect(host.querySelectorAll('.meal-record')).toHaveLength(2);
+    await change(control('搜索收藏的食物'), '古早');
+    expect(host.querySelector('.meal-record')?.textContent).toContain('原野');
+    await change(control('按日期筛选收藏'), today);
+    expect(host.querySelectorAll('.meal-record')).toHaveLength(0);
+    await click('清除筛选');
+    await change(control('按餐桌筛选收藏'), 'aa');
+    await act(async () => host.querySelector<HTMLButtonElement>('.meal-record')!.click());
+    expect(host.querySelector('.meal-actions')?.textContent).not.toContain('编辑');
+    expect(host.querySelector('.meal-actions button')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('dialog .meal-heart')!.click());
+    expect(host.querySelector('dialog')).toBeNull();
+    await back();
+    await click('月度食记');
+    expect(host.querySelector('.food-story-paper')?.textContent).toContain('椰椰奶茶');
+    await act(async () => host.querySelector<HTMLButtonElement>('.food-story-paper button')!.click());
+    expect(host.querySelector('dialog')?.textContent).toContain('椰椰奶茶');
+    await back();
+    await back();
+    expect(host.querySelector('.meal-hero')).toBeTruthy();
+    expect(fixtures.request).not.toHaveBeenCalled();
   });
 
   it('手填奶茶、阻止未来时间，分享至所选角色，编辑和删除不调用生成', async () => {

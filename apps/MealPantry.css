@@ -1,0 +1,85 @@
+.meal-pantry .pantry-summary { min-height:144px; padding-block:18px }
+.meal-pantry .pantry-summary h2 { margin:0 0 8px; font-size:clamp(24px,7vw,32px); line-height:1.3 }
+.meal-cookie-jar { width:min(39%,125px); position:relative; align-self:center }
+.pantry-protected {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:#9c4023;
+  font-weight:550;
+  font-size:13px;
+}
+.pantry-summary .pantry-protected {
+  background:#fff9ea;
+  border-radius:99px;
+  padding:4px 10px;
+  width:fit-content;
+}
+.pantry-shelf .meal-picker {
+  border-radius:16px;
+  padding:4px 14px;
+  min-height:48px;
+  background:var(--cream);
+  box-shadow:none;
+}
+.pantry-shelf .meal-picker select { font-size:16px }
+.pantry-caption, .pantry-range-head {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 10px;
+}
+.pantry-caption b { font-size:19px; color:var(--apricot) }
+.pantry-rule {
+  border-top:1px dashed #e6ccaf;
+  padding-top:15px;
+  display:grid;
+  gap:10px;
+}
+.pantry-rule h3 { display:flex; align-items:center; gap:7px }
+.pantry-rule svg { color:var(--apricot) }
+.pantry-options, .pantry-actions {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;
+}
+.pantry-options button, .pantry-actions button {
+  border-radius:14px;
+  background:#f8f2e9;
+  font-size:14px;
+  padding:6px 2px;
+}
+.meal-pantry button[aria-pressed=true] {
+  background:var(--peach);
+  color:#913f1b;
+  box-shadow:inset 0 0 0 1px #e49c66;
+}
+.pantry-range-head label { min-height:36px; cursor:pointer }
+.pantry-scope { color:var(--muted); font-size:13px; margin-top:-6px }
+.meal-app .pantry-export {
+  border-radius:16px;
+  border:1px solid #e7bf9b;
+  color:#9e4826;
+  background:var(--cream);
+  min-height:44px;
+  font-size:14px;
+}
+.pantry-actions {
+  border-top:1px dashed #e6ccaf;
+  padding-top:16px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.pantry-actions button { flex-direction:column; position:relative; padding-block:11px }
+.pantry-actions button[aria-pressed=true] svg:last-child { position:absolute; top:9px; right:10px }
+.pantry-dates { grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:10px }
+.meal-app .pantry-batch .pantry-dates input[type=date] { padding-inline:6px }
+.meal-pantry-confirm .meal-dialog-head { padding-top:22px }
+.meal-pantry-confirm .meal-hint { display:grid; gap:4px }
+.meal-pantry-confirm .meal-hint strong { font-size:15px }
+.meal-pantry-confirm .meal-two button:first-child { background:#f8f2e9; border-radius:17px }
+@media (max-width:355px) {
+  .pantry-options button, .pantry-actions button { font-size:13px }
+  .pantry-shelf.meal-paper, .pantry-batch.meal-paper { padding:14px }
+  .pantry-summary .pantry-protected { font-size:12px; padding-inline:7px }
+}

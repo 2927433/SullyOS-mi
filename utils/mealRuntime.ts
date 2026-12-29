@@ -1,7 +1,7 @@
 import type { ApiPreset, CharacterProfile, UserProfile } from '../types';
 import { DB } from './db';
 import {
-    getMealPreferences, getMealPresetId, loadMealPhoto, loadMeals, MEAL_EVENT, mealChatContext, mealClock,
+    getMealPreferences, getMealPresetId, findMeal, loadMealPhoto, MEAL_EVENT, mealChatContext, mealClock,
     mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, storeMeal, updateMealBook,
     type Meal, type MealBook, type MealInput, type MealPreferences, type MealProposal,
 } from './meals';
@@ -61,8 +61,8 @@ function makeCard(meal: Meal, shareText?: string) {
 }
 
 export async function shareMyMeal(meal: Meal, char: CharacterProfile) {
-    const current = (await loadMeals(false)).find(m => m.id === meal.id && !m.charId);
-    if (!current) throw new Error('没有找到这条记录');
+    const current = await findMeal(meal.id);
+    if (!current || current.charId) throw new Error('没有找到这条记录');
     const photo = current.photo && await loadMealPhoto(current.photo);
     await DB.saveMessage({ charId: char.id, role: 'user', ...makeCard({ ...current, photo }) });
 }
@@ -118,7 +118,7 @@ async function applyProposal(char: CharacterProfile, slot: string, cutoff: strin
     const latest = getMealPreferences(char.id);
     if (!modeMatches(latest, trigger) || isQuiet(latest, mealClock().time)) return count;
     if (contact.kind === 'care' ? !latest.visible || !latest.care : !latest.share) return count;
-    if (contact.kind === 'share' && card && !(await loadMeals(false)).some(m => m.id === card.meal.id)) return count;
+    if (contact.kind === 'share' && card && !(await findMeal(card.meal.id))) return count;
     const msg = contact.kind === 'share' && card ? makeCard(card.meal, card.text) : { type: 'text' as const, content: care! };
     await DB.saveMessageOnce('meal/' + key + '/' + contact.at, { charId: char.id, role: 'assistant', ...msg });
     window.dispatchEvent(new CustomEvent('proactive-message-sent', {

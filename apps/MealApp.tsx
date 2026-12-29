@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BowlFood, Bread, CalendarDots, Camera, CaretDown, CaretLeft, CaretRight, Check,
   Coffee, Cookie, ForkKnife, GearSix, MoonStars, PaperPlaneTilt, PencilSimple,
-  Plus, Trash, Users, X,
+  Basket, Heart, Notebook, Plus, Trash, Users, X,
 } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
 import TokenImg from '../components/os/TokenImg';
@@ -13,12 +13,14 @@ import { processImage } from '../utils/file';
 import { addLocalDays, getLocalDateKey, parseLocalDateKey } from '../utils/localDate';
 import { resolveCharTimeZone, tzShortLabel } from '../utils/timezone';
 import {
-  MEAL_EVENT, deleteMeal, getMealPreferences, getMealPresetId, loadMealPhoto, loadMeals,
+  MEAL_EVENT, MEAL_LIBRARY_EVENT, deleteMeal, loadFavoriteMeals, setMealFavorite, getMealPreferences, getMealPresetId, loadMealPhoto, loadMeals,
   mealClock, saveMyMeal, setMealPreferences, setMealPresetId, teaStats,
   type Meal, type MealPreferences,
 } from '../utils/meals';
 import { requestMeals, shareMyMeal } from '../utils/mealRuntime';
 import './MealApp.css';
+import MealMonthly from './MealMonthly';
+import MealPantry from './MealPantry';
 
 const tabs = [
   { id: 'mine', title: '我的餐桌', Icon: BowlFood },
@@ -130,7 +132,71 @@ function MonthGrid({ day, today, rows, select }: {
   </section>;
 }
 
-function MealList({ rows, onOpen, onZoom, empty }: {
+const libraryTitles = { favorites: '美味收藏', monthly: '月度食记', pantry: '小羊的储藏室' };
+
+function MealHeart({ meal }: { meal: Meal }) {
+  const { addToast } = useOS();
+  const [busy, setBusy] = useState(false);
+  async function toggle() {
+    if (busy) return;
+    setBusy(true);
+    try { await setMealFavorite(meal.id, !meal.favorite); }
+    catch (e) { addToast(e instanceof Error ? e.message : '这次没能保存收藏。', 'error'); }
+    finally { setBusy(false); }
+  }
+  return <button type="button" className="meal-heart" aria-pressed={!!meal.favorite}
+    aria-label={(meal.favorite ? '取消收藏 · ' : '收藏 · ') + meal.food} disabled={busy} onClick={toggle}>
+    <Heart size={22} weight={meal.favorite ? 'fill' : 'regular'}/>
+  </button>;
+}
+
+function MealFavorites({ entries, initialOwner, onOpen, onZoom }: {
+  entries?: Meal[]; initialOwner?: string; onOpen: (id: string) => void; onZoom: (src: string) => void;
+}) {
+  const { characters } = useOS();
+  const [who, setWho] = useState(initialOwner || '*');
+  const [date, setDate] = useState('');
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(12);
+  const [images, setImages] = useState(new Map<string, string | undefined>());
+  const found = useMemo(() => entries?.filter(m => m.favorite && (who === '*' || (m.charId || '') === who)
+    && (!date || date === m.date) && m.food.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)) || [], [entries, who, date, search]);
+  const visible = useMemo(() => found.slice(0, limit), [found, limit]);
+  useEffect(() => { setLimit(12); }, [who, date, search]);
+  useEffect(() => {
+    let alive = true;
+    const keys = visible.map(m => m.photo).filter((s): s is string => !!s);
+    Promise.all(keys.map(async key => [key, await loadMealPhoto(key).catch(() => undefined)] as const))
+      .then(pairs => { if (alive) setImages(new Map(pairs)); });
+    return () => { alive = false; };
+  }, [visible]);
+  const filtered = !!(date || search || who !== '*');
+  return <>
+    <section className="meal-paper meal-stack meal-filters">
+      <input type="search" aria-label="搜索收藏的食物" placeholder="找找那天吃过的好味道" value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="meal-two">
+        <select aria-label="按餐桌筛选收藏" value={who} onChange={e => setWho(e.target.value)}>
+          <option value="*">全部餐桌</option><option value="">我的餐桌</option>
+          {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <input aria-label="按日期筛选收藏" type="date" value={date} onChange={e => setDate(e.target.value)}/>
+      </div>
+    </section>
+    <div className="meal-row">
+      <h2>喜欢的味道 · {found.length}</h2>
+      {filtered && <button className="meal-link" onClick={() => { setWho('*'); setDate(''); setSearch(''); }}>清除筛选</button>}
+    </div>
+    <MealList rows={visible.map(m => m.photo ? { ...m, photo: images.get(m.photo) } : m)}
+      caption={row => row.date + ' · ' + (row.charId ? characters.find(c => c.id === row.charId)?.name || '往日餐桌' : '我')}
+      onOpen={onOpen} onZoom={onZoom}
+      empty={!entries ? '正在翻开收藏…' : filtered ? '没有找到这份味道，换个条件试试吧。' : '点一下餐点旁的小爱心，就能把它留在这里。'} />
+    {limit < found.length && <button className="meal-link" onClick={() => setLimit(n => n + 12)}>再翻一页</button>}
+  </>;
+}
+
+function MealList({ rows, onOpen, onZoom, empty, caption }: {
+  caption?: (meal: Meal) => string;
   rows: Meal[]; onOpen: (id: string) => void; onZoom: (src: string) => void; empty: string;
 }) {
   if (!rows.length) return <div className="meal-empty"><ForkKnife weight="duotone" size={28}/>{empty}</div>;
@@ -141,16 +207,18 @@ function MealList({ rows, onOpen, onZoom, empty }: {
         <TokenImg value={row.photo} alt="" loading="lazy" />
       </button> : <span className="meal-marker"><Icon weight="duotone" size={24}/></span>}
       <button className="meal-record" onClick={() => onOpen(row.id)}>
+        {caption && <small>{caption(row)}</small>}
         <span>{row.kind} · {row.time}</span>
         <b>{row.food}</b>
         {row.note && <small>{row.note}</small>}
       </button>
-      <CaretRight size={15} />
+      <MealHeart meal={row} />
     </article>;
   })}</div>;
 }
 
-function MealEditor({ initial, onSaved, onZoom }: {
+function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
+  originalPhoto?: string;
   initial: Draft; onSaved: (date: string) => void; onZoom: (src: string) => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -183,7 +251,7 @@ function MealEditor({ initial, onSaved, onZoom }: {
     try {
       const { kind, date, time, food, note, photo, id, milkTea, sugar, ice, size, cups } = value;
       await saveMyMeal({
-        id, kind, date, time, food: food.trim(), note: note?.trim(), photo,
+        id, kind, date, time, food: food.trim(), note: note?.trim(), photo: id && photo === initial.photo ? originalPhoto : photo,
         ...(drink ? { milkTea: milkTea ?? food.includes('奶茶'), sugar, ice, size, cups: cups || 1 } : {}),
       });
       onSaved(date);
@@ -352,12 +420,13 @@ function MealDetails({ meal, change, onZoom }: {
     </button>}
     <div>
       <small>{meal.date}　{meal.time}</small>
-      <h2>{meal.food}</h2>
+      <div className="meal-row"><h2>{meal.food}</h2><MealHeart meal={meal}/></div>
       {meal.kind === '饮品' && <p>{[meal.size, meal.sugar, meal.ice, meal.cups && meal.cups + ' 杯'].filter(Boolean).join(' · ')}</p>}
     </div>
     {meal.note && <p className="meal-note">{meal.note}</p>}
     <div className="meal-row meal-actions">
-      <button className="meal-link" onClick={() => change({ page: 'delete', id: meal.id })}><Trash size={18}/>删除</button>
+      {meal.favorite ? <small>已收藏，取消后可删除</small>
+        : <button className="meal-link" onClick={() => change({ page: 'delete', id: meal.id })}><Trash size={18}/>删除</button>}
       {!meal.charId && <>
         <button className="meal-link" onClick={() => change({ page: 'edit', draft: meal })}><PencilSimple size={18}/>编辑</button>
         <button className="meal-primary" onClick={() => change({ page: 'send', id: meal.id })}><PaperPlaneTilt size={18}/>发给 TA</button>
@@ -374,6 +443,9 @@ export default function MealApp() {
   const [owner, setOwner] = useState(focus?.charId || '');
   const [historyDay, setHistoryDay] = useState(focus?.date);
   const [settings, setSettings] = useState(false);
+  const [library, setLibrary] = useState<keyof typeof libraryTitles | null>(null);
+  const [month, setMonth] = useState('');
+  const [storyOwner, setStoryOwner] = useState('');
   const [preset, setPreset] = useState(getMealPresetId);
   const [entries, setEntries] = useState<Meal[]>();
   const [panel, setPanel] = useState<Panel | null>(focus ? { page: 'detail', id: focus.id } : null);
@@ -392,6 +464,8 @@ export default function MealApp() {
   const timezone = resolveCharTimeZone(characters.find(c => c.id === currentOwner));
   const today = useLocalDateKey(timezone);
   const day = calendar && historyDay && historyDay <= today ? historyDay : today;
+  const shownMonth = library === 'monthly' ? month : day.slice(0, 7);
+  const weekFrom = !library && tab === 'mine' && today.slice(-2) < '07' ? addLocalDays(today, -6) : undefined;
   const rows = useMemo(() => entries?.filter(m => m.charId === currentOwner) || [], [entries, currentOwner]);
   const stats = useMemo(() => teaStats(rows, today), [rows, today]);
   const current = useMemo(() => rows.filter(m => m.date === day).sort((a, b) => a.time.localeCompare(b.time)), [rows, day]);
@@ -399,13 +473,13 @@ export default function MealApp() {
   const [photos, setPhotos] = useState<Map<string, string | undefined>>(new Map());
   useEffect(() => {
     let alive = true;
-    const keys = new Set(current.map(m => m.photo));
+    const keys = new Set(library || settings ? [] : current.map(m => m.photo));
     keys.add(target?.photo);
     const requested = [...keys].filter((key): key is string => !!key);
     Promise.all(requested.map(async key => [key, await loadMealPhoto(key).catch(() => undefined)] as const))
       .then(pairs => { if (alive) setPhotos(new Map(pairs)); });
     return () => { alive = false; };
-  }, [current, target?.photo]);
+  }, [current, target?.photo, library, settings]);
   const resolvePhoto = (m: Meal) => m.photo ? { ...m, photo: photos.get(m.photo) } : m;
   const daily = current.map(resolvePhoto);
   const loadingPhoto = target?.photo && !photos.has(target.photo);
@@ -413,11 +487,13 @@ export default function MealApp() {
 
   useEffect(() => {
     localStorage.removeItem(focusKey);
+    setEntries(undefined);
+    if (settings) return;
     let seq = 0;
     const refresh = async () => {
       const request = ++seq;
       try {
-        const all = await loadMeals(false);
+        const all = library === 'favorites' ? await loadFavoriteMeals() : await loadMeals(false, shownMonth, weekFrom);
         if (request === seq) setEntries(all);
       } catch {
         if (request === seq) { setEntries([]); addToast('餐桌暂时打不开，请稍后再试。', 'error'); }
@@ -425,13 +501,19 @@ export default function MealApp() {
     };
     void refresh();
     window.addEventListener(MEAL_EVENT, refresh);
+    window.addEventListener(MEAL_LIBRARY_EVENT, refresh);
     window.addEventListener('focus', refresh);
     return () => {
       seq++;
       window.removeEventListener(MEAL_EVENT, refresh);
+      window.removeEventListener(MEAL_LIBRARY_EVENT, refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [library, shownMonth, weekFrom, settings]);
+
+  useEffect(() => {
+    if (library === 'favorites' && entries && panel?.page === 'detail' && !target) setPanel(null);
+  }, [library, entries, panel, target]);
 
   function closePanel() {
     if (pending) return;
@@ -440,9 +522,10 @@ export default function MealApp() {
   }
 
   useLocalBackHandler(() => { setSettings(false); return true; }, 20, settings);
+  useLocalBackHandler(() => { setLibrary(null); return true; }, 23, !!library);
   useLocalBackHandler(() => { closePanel(); return true; }, 30, !!panel);
   useLocalBackHandler(() => { setPreview(''); return true; }, 40, !!preview);
-  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [tab, settings]);
+  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [tab, settings, library]);
 
   function navigate(next: Tab) {
     if (next === 'calendar' && tab !== next) {
@@ -500,19 +583,28 @@ export default function MealApp() {
 
   return <div className="meal-app">
     <header className="meal-header">
-      <button className="meal-icon" aria-label="返回" onClick={settings ? () => setSettings(false) : closeApp}>
+      <button className="meal-icon" aria-label="返回" onClick={library ? () => setLibrary(null) : settings ? () => setSettings(false) : closeApp}>
         <CaretLeft size={21} weight="bold"/>
       </button>
-      <h1>{settings ? '餐桌设置' : '吃咩'}</h1>
-      {settings ? <button className="meal-link" onClick={() => setSettings(false)}>完成</button>
+      <h1>{library ? libraryTitles[library] : settings ? '餐桌设置' : '吃咩'}</h1>
+      {library ? <span/> : settings ? <button className="meal-link" onClick={() => setSettings(false)}>完成</button>
         : <button className="meal-icon" aria-label="餐桌设置" onClick={otherSettings}><GearSix size={23}/></button>}
     </header>
     <main ref={content} className="meal-scroll">
       <div className="meal-page">
-        {settings ? <Settings character={character} select={setCharId} preset={preset} onPresetChange={id => {
+        {library === 'pantry' ? <MealPantry characters={characters}/> : library === 'monthly' ?
+          <MealMonthly entries={entries || []} month={month} owner={storyOwner} characters={characters}
+            onMonth={setMonth} onOwner={setStoryOwner} onOpen={id => setPanel({ page: 'detail', id })}/>
+          : library === 'favorites' ? <MealFavorites entries={entries} initialOwner={currentOwner}
+            onOpen={id => setPanel({ page: 'detail', id })} onZoom={setPreview}/>
+          : settings ? <>
+          <button className="meal-pantry-link" onClick={() => setLibrary('pantry')}>
+            <Basket weight="duotone" size={26}/><b>小羊的储藏室</b><small>归档 · 清理 · 导出</small><CaretRight size={15}/>
+          </button>
+          <Settings character={character} select={setCharId} preset={preset} onPresetChange={id => {
           try { setMealPresetId(id); setPreset(id); }
           catch { addToast('没有保存好 API 方案。', 'error'); }
-        }} /> : <>
+        }} /></> : <>
           {tab === 'mine' && <>
             <section className="meal-hero">
               <div>
@@ -551,6 +643,12 @@ export default function MealApp() {
             <CharacterPicker includeMe selected={characters.find(c => c.id === owner)} onSelect={id => { setOwner(id); setHistoryDay(undefined); }}/>
             <MonthGrid day={day} today={today} rows={rows} select={setHistoryDay}/>
           </>}
+          {(!theirs || character) && <div className="meal-two meal-shortcuts">
+            <button onClick={() => setLibrary('favorites')}><Heart weight="duotone" size={21}/>美味收藏</button>
+            <button onClick={() => {
+              setMonth(day.slice(0, 7)); setStoryOwner(currentOwner || ''); setLibrary('monthly');
+            }}><Notebook weight="duotone" size={21}/>月度食记</button>
+          </div>}
           {(!theirs || character) && <section>
             <div className="meal-row meal-heading">
               <h2>{calendar ? dateLabel(day) : '今天的餐桌'}</h2>
@@ -563,14 +661,14 @@ export default function MealApp() {
         </>}
       </div>
     </main>
-    {!settings && <nav className="meal-nav" aria-label="吃咩">
+    {!library && !settings && <nav className="meal-nav" aria-label="吃咩">
       {tabs.map(({ id, title, Icon }) => <button key={id} aria-current={id === tab ? 'page' : undefined} onClick={() => navigate(id)}>
         <Icon size={25} weight={id === tab ? 'duotone' : 'regular'}/>{title}
       </button>)}
     </nav>}
     {panel && <Modal key={panel.page} title={title} close={closePanel}>
-      {panel.page === 'edit' ? <MealEditor initial={panel.draft} onZoom={setPreview} onSaved={date => {
-        if (calendar || date !== today) { setOwner(''); setHistoryDay(date); setTab('calendar'); }
+      {panel.page === 'edit' ? <MealEditor initial={panel.draft} originalPhoto={entries?.find(m => m.id === panel.draft.id)?.photo} onZoom={setPreview} onSaved={date => {
+        if (!library && (calendar || date !== today)) { setOwner(''); setHistoryDay(date); setTab('calendar'); }
         setPanel(null);
         addToast('记好啦', 'success');
       }} /> : !selected || loadingPhoto ? <p>{entries && !loadingPhoto ? '这条记录已经不在餐桌上了。' : '正在翻开记录…'}</p>

@@ -324,3 +324,35 @@
   .meal-two { gap:7px }
   .meal-app .meal-two input[type=date], .meal-app .meal-two input[type=time] { padding-inline:6px }
 }
+
+.meal-app .meal-heart {
+  position:relative;
+  z-index:1;
+  flex:none;
+  width:42px;
+  height:42px;
+  border-radius:50%;
+  color:#ac816d;
+}
+.meal-app .meal-heart[aria-pressed=true] { color:#ce6059; background:#ffebe4 }
+.meal-app .meal-shortcuts button, .meal-app .meal-pantry-link {
+  padding:10px;
+  min-height:48px;
+  border-radius:18px;
+  background:#fce7df;
+  border:1px solid #f4d5c7;
+  color:#a44b3d;
+  font-size:15px;
+  gap:8px;
+}
+.meal-app .meal-shortcuts button + button { color:#5c713e; background:#eff2d9; border-color:#dee6c8 }
+.meal-app .meal-pantry-link { color:#855131; background:#ffeed3; border-color:#f3dcb9; padding:14px }
+.meal-pantry-link b { margin-right:auto }
+.meal-app .meal-filters { gap:10px }
+.meal-filters .meal-two { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) }
+.meal-filters .meal-two :is(select,input) { max-width:100%; text-overflow:ellipsis }
+@media(max-width:370px) {
+  .meal-app .meal-pantry-link small { display:none }
+  .meal-app .meal-shortcuts button { font-size:14px; padding-inline:5px; gap:4px }
+  .meal-list article { gap:8px }
+}

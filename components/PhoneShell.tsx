@@ -483,7 +483,12 @@ const PhoneShell: React.FC = () => {
       try {
         const { syncMeals } = await import('../utils/mealRuntime');
         const current = mealInputs.current;
-        if (!disposed) await syncMeals(current.characters, current.userProfile, current.apiPresets);
+        if (!disposed) {
+          void import('../utils/meals').then(({ maintainMealHistory }) => {
+            if (!disposed) return maintainMealHistory(current.characters);
+          }).catch(e => console.warn('[吃咩] 暂未完成归档', e));
+          await syncMeals(current.characters, current.userProfile, current.apiPresets);
+        }
       } catch { /* Retry on the next wake or foreground transition. */ }
       finally {
         running = false;
