@@ -512,6 +512,7 @@ export interface InstantChatSendResult {
  * 一次回复。上一条已经在跑了（取消不掉）也不影响这一条，最多两句相近的回复。
  */
 export const sendInstantChatTurn = async (params: {
+  shijiTurnId?: number;
   signal?: AbortSignal;
   char: CharacterProfile;
   chatMessages: Array<{ role: string; content: unknown }>;
@@ -581,6 +582,7 @@ export const sendInstantChatTurn = async (params: {
       realtimeConfig: params.realtimeConfig,
       ...(params.emotionEval ? { emotionEval: params.emotionEval } : {}),
       ...(params.sarModule ? { sarModule: params.sarModule } : {}),
+      ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
       ...(supersedes ? { supersedesUuid: supersedes.uuid } : {}),
     });
     // A stop during POST still needs the accepted UUID so the remote task can be cancelled.
@@ -1063,7 +1065,9 @@ export const stopInstantChat = async (charId: string): Promise<void> => {
     const messages = (await DB.getMessagesByCharId(charId)).filter(message =>
       (message.metadata as any)?.activeMsg2?.taskUuid === pending.uuid);
     const kept = messages.filter(message => !visibleIds || visibleIds.has(message.id));
-    const unseen = messages.filter(message => visibleIds && !visibleIds.has(message.id));
+    // A committed gift has its own order. Do not orphan it if the user stops
+    // the reply just before the receipt renders.
+    const unseen = messages.filter(message => visibleIds && !visibleIds.has(message.id) && !message.metadata?.shijiOrder);
     if (unseen.length) await DB.deleteMessages(unseen.map(message => message.id));
     window.dispatchEvent(new CustomEvent('active-msg-progress', { detail: { charId } }));
     return kept.map(message => message.content).join('\n');

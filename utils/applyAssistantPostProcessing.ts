@@ -56,6 +56,9 @@ import { announceScheduleChanges, applyAssistantScheduleChanges } from './schedu
 import { isBlobRef } from './blobRef';
 import { consumeSARChatSurfaceChunk, type SARModuleSurfaceMeta } from './vrWorld/sarModuleRuntime';
 import { stripLeakedSourceTags } from './sanitize';
+import { extractShijiAction, parseShijiAction, stripShijiTags } from './shijiDirective';
+import { applyShijiChatAction } from './shijiActions';
+import type { ShijiChatAction } from './shijiTypes';
 
 // ─── 模块内辅助 ──────────────────────────────────────────────────────────────
 
@@ -79,7 +82,7 @@ export function buildReplySnapshotContent(msg: { type?: string; content: string 
 }
 
 /** 第一遍粗洗 — 剥 <think> / 时间戳 / 历史里漏出的 [聊天]/[通话]/[约会] / 表情包反向 tag */
-const normalizeAiContent = (raw: string): string => {
+const normalizeChatText = (raw: string): string => {
     let cleaned = normalizeAssistantActionFormatting(raw || '');
     // Strip hidden chain-of-thought blocks: <think> / <thinking> / <thought>
     cleaned = cleaned.replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, '');
@@ -102,7 +105,7 @@ export const splitSARChatSurfaceBubbles = (raw: string): string[] => {
     // Match canonical preprocessing before splitting. History-style stickers must
     // become emoji tokens, not text chunks that consume the next speech's slot.
     // This only normalizes display text; surface commands are never executed.
-    const withoutShares = extractMimickedXhsShares(normalizeAiContent(raw)).cleanedContent;
+    const withoutShares = extractMimickedXhsShares(normalizeChatText(stripShijiTags(raw))).cleanedContent;
     const withoutCards = extractHtmlBlocks(withoutShares).cleanedContent;
     let content = ChatParser.sanitize(withoutCards, { keepCitations: true });
     // Only speech takes a surface slot. Card/action directives belong to canonical;
@@ -340,6 +343,7 @@ export type PostProcessDirective =
     // 生活记录代记 / 热点卡片 — body 是冒号后的整段原文, 拼回原 tag 交给 chatParser
     // (LIFE → lifeRecords.executeLifeDirectives, NEWS_CARD → 落 news_card 消息)。
     | { type: 'life_record'; body: string }
+    | { type: 'shiji'; action: ShijiChatAction }
     | { type: 'news_card'; body: string }
     // Notion / 飞书 写日记 — worker classifier 提取 title/content/mood, 我们拼回原 tag 给
     // line 465 (Notion) / 649 (飞书) 既有 handler 跑. title 可空, 客户端兜底.
@@ -409,6 +413,9 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
                 break;
             case 'life_record':
                 parts.push(`[[LIFE:${d.body}]]`);
+                break;
+            case 'shiji':
+                // Read this object directly below. A note must never be re-parsed as a tool call.
                 break;
             case 'news_card':
                 parts.push(`[[NEWS_CARD: ${d.body}]]`);
@@ -499,6 +506,8 @@ export interface PostProcessHooks {
 
 export interface PostProcessCtx {
     replyRun?: ReplyRun;
+    /** A visible user message in the current private chat, frozen before dispatch. */
+    shijiTurnId?: number;
     char: CharacterProfile;
     userProfile: UserProfile;
     emojis: Emoji[];
@@ -762,6 +771,15 @@ export async function applyAssistantPostProcessing(
     };
 
     // ─── Step 1: 初次粗洗 ───
+    // Separate the order before any normalizer or tool scanner sees its JSON.
+    // Local passes share one slot. Only replay structured actions on instant chat.
+    let shiji = skipSecondPassLLM
+        ? parseShijiAction(directives?.find(d => d.type === 'shiji')?.action)
+        : undefined;
+    const normalizeAiContent = (raw: string): string => {
+        if (!skipSecondPassLLM && ctx.shijiTurnId != null) shiji ??= extractShijiAction(raw);
+        return normalizeChatText(stripShijiTags(raw));
+    };
     let aiContent = replayedTagPrefix ? `${replayedTagPrefix}${rawAiContent}` : rawAiContent;
     aiContent = normalizeAiContent(aiContent);
     // 先于 lead-in / 二轮渲染消费：否则控制标签会作为普通气泡短暂闪给用户看。
@@ -2293,6 +2311,24 @@ export async function applyAssistantPostProcessing(
     // 这一段是刚刚生成的，所以按「现在」判时段，不跟着首轮那句的 spokenAt 走：两者之间
     // 隔着 RECALL / SEARCH / XHS 几趟往返，隔夜补收的 spokenAt 会把新写的改动整批作废。
     aiContent = await replyStep(async () => consumeScheduleChanges(aiContent, new Date()));
+
+    const orderAction = shiji;
+    if (orderAction && Number.isSafeInteger(ctx.shijiTurnId) && contextMsgs.some(m =>
+        m.charId === char.id && !m.groupId && m.role === 'user' && !m.metadata?.hidden
+        && (orderAction.action === 'gift' ? m.id === ctx.shijiTurnId : m.metadata?.shijiOrder?.id === orderAction.orderId)
+    )) {
+        try {
+            await replyStep(() => applyShijiChatAction(char.id, orderAction, {
+                timestamp: messageTimestamp,
+                inheritMeta: mcdInheritMeta,
+                deliveryId: `turn:${char.id}:${ctx.shijiTurnId}`,
+                signal: ctx.replyRun?.signal,
+            }));
+        } catch {
+            ctx.replyRun?.check();
+            addToast('拾集订单未保存，请检查本机存储空间', 'error');
+        }
+    }
 
     // ─── Step 3: ChatParser.parseAndExecuteActions ───
     // mcdInheritMeta 一起传下去：戳一戳 / 转账卡 / 音乐卡 / 新闻卡 / 日程系统提示 / 生活记录卡

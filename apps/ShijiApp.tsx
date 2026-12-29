@@ -1,67 +1,406 @@
-import React, {useEffect,useRef,useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
+import {ArrowClockwise, Bag, CaretLeft, GearSix, Heart, MagnifyingGlass, Minus, Plus, X} from '@phosphor-icons/react';
 import {useOS} from '../context/OSContext';
 import {AppID} from '../types';
 import {DB} from '../utils/db';
+import {fitEditorViewport} from '../utils/fitEditorViewport';
 import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import {useAppShortcut} from '../utils/appShortcutLaunch';
-import {generateShijiCatalog,resolveShijiApi,shijiMoney,makeShijiOrder,commitShijiOrder,loadShijiOrders} from '../utils/shiji';
-import type {ShijiApi,ShijiItem,ShijiLine,ShijiMode,ShijiOrder} from '../utils/shijiTypes';
-import {configFromPreset,findActivePresetId} from '../utils/apiPresetSwitch';
-import {extractModelIds} from '../utils/modelList';
-import {normalizeApiBaseUrl,normalizeApiCredential} from '../utils/apiConfigNormalize';
-import {safeResponseJson} from '../utils/safeApi';
+import {generateShijiCatalog, resolveShijiApi, shijiMoney, makeShijiOrder, commitShijiOrder, loadShijiOrders} from '../utils/shiji';
+import type {ShijiApi, ShijiItem, ShijiMode, ShijiOrder} from '../utils/shijiTypes';
+import {addToBag, claimLegacyFood, readShijiShelf, SHIJI_API_KEY, SHIJI_SHOP_CHANGED, type ShijiShelf, updateShijiShelf, windowGoods} from '../utils/shijiShop';
+import {ShijiArt, ShijiPuppy} from '../components/shiji/ShijiArt';
+import ShijiSettings from '../components/shiji/ShijiSettings';
+import ShijiReceipts from '../components/shiji/ShijiReceipts';
+import ShijiOrderCard from '../components/chat/ShijiOrderCard';
 import './shiji.css';
-type Page=ShijiMode|'orders';
-const EMPTY_API:ShijiApi={enabled:false,baseUrl:'',apiKey:'',model:''};
-export default function ShijiApp(){
- const {characters,userProfile,apiConfig,apiPresets,closeApp,openApp,setActiveCharacterId}=useOS();
- const [page,setPage]=useState<Page>('goods'),[query,setQuery]=useState(''),[recipientId,setRecipientId]=useState('');
- const [catalogs,setCatalogs]=useState<Record<ShijiMode,ShijiItem[]>>({goods:[],food:[]}),[cart,setCart]=useState<ShijiLine[]>([]),[orders,setOrders]=useState<ShijiOrder[]>([]);
- const [api,setApi]=useState<ShijiApi>(EMPTY_API),[apiDraft,setApiDraft]=useState<ShijiApi>(EMPTY_API),[settings,setSettings]=useState(false),[checkout,setCheckout]=useState(false),[cartOpen,setCartOpen]=useState(false),[payerId,setPayerId]=useState(''),[note,setNote]=useState('');
- const [shijiModels,setShijiModels]=useState<string[]>([]),[modelLoading,setModelLoading]=useState(false);
- const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const mounted=useRef(true),lock=useRef(false),controller=useRef<AbortController|null>(null),pendingOrder=useRef<ShijiOrder|null>(null);
- useEffect(()=>{mounted.current=true;void (async()=>{try{const [saved,cached,history,savedCart]=await Promise.all([DB.getAssetRaw('shiji_api_v1'),DB.getAssetRaw('shiji_catalog_v1'),loadShijiOrders(),DB.getAssetRaw('shiji_cart_v1')]);if(!mounted.current)return;if(saved){setApi(saved);setApiDraft(saved);}if(cached && Array.isArray(cached.goods)&&Array.isArray(cached.food))setCatalogs(cached);setOrders(history);if(Array.isArray(savedCart))setCart(savedCart);setReady(true);}catch(e){if(mounted.current)setError('拾集资料读取失败，请关闭后重新打开；没有覆盖原资料。');}})();return()=>{mounted.current=false;controller.current?.abort();};},[]);
- useEffect(()=>{if(ready)void DB.saveAssetRaw('shiji_cart_v1',cart).catch(()=>{if(mounted.current)setError('购物车保存失败，请保持页面打开后重试');});},[ready,cart]);
- useAppShortcut(AppID.Songwriting,intent=>{controller.current?.abort();if(intent.entryId==='food'||intent.entryId==='orders'||intent.entryId==='goods')setPage(intent.entryId);if(intent.characterId && characters.some(c=>c.id===intent.characterId))setRecipientId(intent.characterId);});
- useLocalBackHandler(()=>{if(lock.current)return true;if(checkout)setCheckout(false);else if(cartOpen)setCartOpen(false);else setSettings(false);return true;},60,checkout || settings || cartOpen);
- const recipient=characters.find(c=>c.id===recipientId);
- const mode:ShijiMode=page==='food'?'food':'goods';
- const lines=cart.filter(line=>line.item.mode===mode),total=lines.reduce((n,line)=>n+line.quantity*line.item.priceCents,0);
- const action=async(task:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await task();}catch(e){if(mounted.current)setError((e as any)?.name==='AbortError'?'请求已取消，没有自动重试':e instanceof Error?e.message:'操作失败');}finally{lock.current=false;if(mounted.current)setBusy(false);}};
- const activePresetId=apiDraft.enabled?findActivePresetId(apiPresets,apiDraft):null;
- const applyShijiPreset=(presetId:string)=>{const preset=apiPresets.find(item=>item.id===presetId);if(!preset)return;const selected=configFromPreset(preset);setApiDraft({...apiDraft,enabled:true,baseUrl:selected.baseUrl,apiKey:selected.apiKey,model:selected.model});setShijiModels(selected.model?[selected.model]:[]);setError('');setNotice('已载入拾集 API 预设');};
- const changeShijiBaseUrl=(baseUrl:string)=>{setApiDraft({...apiDraft,baseUrl,model:''});setShijiModels([]);};
- const changeShijiApiKey=(apiKey:string)=>{setApiDraft({...apiDraft,apiKey,model:''});setShijiModels([]);};
- const fetchShijiModels=async()=>{const baseUrl=normalizeApiBaseUrl(apiDraft.baseUrl),apiKey=normalizeApiCredential(apiDraft.apiKey);if(!baseUrl||!apiKey)throw new Error('请先填写拾集 API 地址和 Key');let parsed:URL;try{parsed=new URL(baseUrl);if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash)throw new Error();}catch{throw new Error('API 地址格式不正确');}setModelLoading(true);try{const response=await fetch(`${baseUrl}/models`,{headers:{Authorization:`Bearer ${apiKey}`}});if(!response.ok)throw new Error(`读取模型失败（HTTP ${response.status}）`);const models=extractModelIds(await safeResponseJson(response));if(!models.length)throw new Error('接口没有返回可用模型');setShijiModels(models);setApiDraft(previous=>({...previous,baseUrl:parsed.toString().replace(/\/$/,''),apiKey,model:models.includes(previous.model)?previous.model:models[0]}));setNotice(`已读取 ${models.length} 个模型`);}finally{setModelLoading(false);}};
- const refresh=()=>void action(async()=>{const activeApi=resolveShijiApi(apiConfig,api);controller.current=new AbortController();const items=await generateShijiCatalog({mode,query,api:activeApi,char:recipient,user:userProfile,previous:catalogs[mode].map(item=>item.name),signal:controller.current.signal});if(!mounted.current)return;const next={...catalogs,[mode]:items};await DB.saveAssetRaw('shiji_catalog_v1',next);if(mounted.current){setCatalogs(next);setNotice('已找到 '+items.length+' 个新选择。');}});
- const add=(item:ShijiItem)=>{setError('');const old=cart.find(line=>line.item.id===item.id);if(old && old.quantity>=99){setError('单个商品最多 99 件');return;}if(!old && cart.filter(line=>line.item.mode===item.mode).length>=20){setError('每单最多 20 种商品');return;}setCart(old?cart.map(line=>line.item.id===item.id?{...line,quantity:line.quantity+1}:line):[...cart,{item,quantity:1}]);setNotice('已加入购物袋');};
- const changeQuantity=(id:string,quantity:number)=>{pendingOrder.current=null;setCart(current=>current.flatMap(line=>line.item.id!==id?[line]:quantity>0?[{...line,quantity:Math.min(99,quantity)}]:[]));};
- const place=(share:boolean,requestPayment=false)=>void action(async()=>{
-  if(recipientId&&!recipient)throw new Error('收件角色已不存在，请重新选择');
-  const payer=characters.find(c=>c.id===payerId);if(requestPayment&&!payer)throw new Error('请选择代付角色');
-  if(!pendingOrder.current || Boolean(pendingOrder.current.paymentRequest)!==requestPayment)pendingOrder.current={...makeShijiOrder(lines,mode,recipient,note),...(requestPayment?{paymentRequest:{payerId:payer!.id,payerName:payer!.name}}:{})};
-  const order=await commitShijiOrder(pendingOrder.current,share);setOrders(await loadShijiOrders());const remaining=cart.filter(line=>line.item.mode!==mode);await DB.saveAssetRaw('shiji_cart_v1',remaining);pendingOrder.current=null;setCart(remaining);setCheckout(false);setNote('');setNotice('订单已创建'+(share?'，已分享到 '+(order.paymentRequest?.payerName||order.recipientName)+' 的聊天。':''));
-  if(share){setActiveCharacterId(order.paymentRequest?.payerId||order.recipientId);openApp(AppID.Chat);}
- });
- const shareOrder=(order:ShijiOrder)=>void action(async()=>{const saved=await commitShijiOrder(order,true);setOrders(await loadShijiOrders());setNotice('已分享到 '+(saved.paymentRequest?.payerName||saved.recipientName)+' 的聊天');setActiveCharacterId(saved.paymentRequest?.payerId||saved.recipientId);openApp(AppID.Chat);});
- const selectRecipient=(id:string)=>{setRecipientId(id);setCatalogs({goods:[],food:[]});};
- return <div className="shiji-app"><header className="shiji-header"><button aria-label="返回桌面" className="shiji-icon" onClick={closeApp}>‹</button><div><h1>拾集<span>把喜欢，送到身边</span></h1></div><button className="shiji-icon" disabled={busy||!ready} onClick={()=>{setApiDraft({...api});setSettings(true);}}>设置</button></header>
- <nav className="shiji-nav">{([['goods','逛逛'],['food','外卖'],['orders','订单']] as [Page,string][]).map(([key,label])=><button disabled={busy} key={key} aria-pressed={page===key} onClick={()=>{setPage(key);setQuery('');setError('');setNotice('');}}>{label}</button>)}</nav>
- <main className="shiji-main">{!ready && <p className="shiji-status">{error||'正在整理拾集小店…'}</p>}{ready&&<>
- {page!=='orders'&&<><section className={'shiji-hero '+(mode==='food'?'is-food':'')}><span className="shiji-kicker">{mode==='food'?'A LITTLE TREAT':'LITTLE FINDS'}</span><h2>{mode==='food'?'这一餐，想和你分享':'把日常的心动拾起来'}</h2><p>{mode==='food'?'选一份热乎的心意，送到 ta 的聊天里。':'好用的小物、喜欢的礼物，都慢慢挑。'}</p><span className="shiji-hero-art" aria-hidden>{mode==='food'?'🍱':'🛍️'}</span></section>
- <label className="shiji-recipient">{mode==='food'?'外卖送给':'为谁挑选'}<select disabled={busy} value={recipientId} onChange={e=>selectRecipient(e.target.value)}><option value="">{mode==='food'?'请选择角色':'我自己'}</option>{characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
- <form className="shiji-search" onSubmit={e=>{e.preventDefault();refresh();}}><input aria-label="搜索商品或餐食" disabled={busy} maxLength={300} value={query} onChange={e=>setQuery(e.target.value)} placeholder={mode==='food'?'想吃什么？例如热汤、甜品…':'搜索喜欢的东西…'}/><button disabled={busy||!ready} type="submit">搜索</button></form>
- <div className="shiji-categories">{(mode==='food'?['家常饭','面食','轻食','奶茶','甜品']:['日常好物','穿搭','数码','书与文具','送礼']).map(tag=><button disabled={busy} key={tag} onClick={()=>setQuery(tag)}>{tag}</button>)}</div>
- <div className="shiji-section-head"><h3>{query?query:(mode==='food'?'今天吃点什么':'为你发现')}</h3><button disabled={busy} onClick={refresh}>{busy?'正在挑选…':'↻ 换一批'}</button></div>
- {!catalogs[mode].length&&!busy&&<div className="shiji-empty"><span>{mode==='food'?'🥡':'🧺'}</span><h3>{mode==='food'?'给 ta 点一份心意':'今天想逛点什么？'}</h3><p>输入关键词搜索，或点“换一批”发现新选择。</p></div>}
- <div className="shiji-grid">{catalogs[mode].map((item,index)=><article className="shiji-product" key={item.id}><div className={'shiji-product-art tone-'+index%4}><span>{item.emoji}</span><small>{item.category}</small></div><div className="shiji-product-body"><h3>{item.name}</h3><p>{item.description}</p><small>{item.shop}</small><div><strong>{shijiMoney(item.priceCents)}</strong><button disabled={busy} aria-label={'加入 '+item.name} onClick={()=>add(item)}>＋</button></div></div></article>)}</div>
- </>}
- {page==='orders'&&<><div className="shiji-section-head"><h2>我的订单</h2><button disabled={busy} onClick={()=>void action(async()=>setOrders(await loadShijiOrders()))}>刷新订单</button></div>{!orders.length&&<div className="shiji-empty"><span>🧾</span><h3>还没有订单</h3><p>去挑选一点喜欢的吧。</p></div>}{orders.slice(0,100).map(order=><article key={order.id} className="shiji-order"><div className="shiji-section-head"><strong>{order.mode==='food'?'🥡 外卖':'🛍️ 好物'} · {order.recipientName}</strong><small>{order.paymentRequest?'请求代付，尚未确认付款':'已下单'}</small></div><time>{new Date(order.createdAt).toLocaleString()}</time>{order.lines.map(line=><p key={line.item.id}>{line.item.emoji} {line.item.name} ×{line.quantity}<span>{shijiMoney(line.item.priceCents*line.quantity)}</span></p>)}{order.note&&<blockquote>{order.note}</blockquote>}<div className="shiji-section-head"><strong>合计 {shijiMoney(order.totalCents)}</strong>{(order.recipientId||order.paymentRequest?.payerId)&&<button disabled={busy} onClick={()=>shareOrder(order)}>{order.sharedMessageId?'查看聊天':'分享到聊天'}</button>}</div></article>)}{orders.length>100&&<p className="shiji-footnote">显示最近 100 单，历史订单仍保存在本机。</p>}</>}
- </>}{error&&ready&&!checkout&&!settings&&<p className="shiji-error" role="alert">{error}</p>}{notice&&<p className="shiji-status" role="status">{notice}</p>}{busy&&<p className="shiji-status" role="status">正在处理，请稍候…</p>}</main>
- {ready&&page!=='orders'&&<footer className="shiji-bag"><button className="shiji-open-cart" disabled={busy} aria-label="查看购物车" onClick={()=>setCartOpen(true)}><small>购物车 · {cart.reduce((n,line)=>n+line.quantity,0)} 件　⌃</small><strong>{shijiMoney(total)}</strong><span>点击查看、增减或移除</span></button><button disabled={busy||!lines.length} onClick={()=>{pendingOrder.current=null;setCheckout(true);}}>去结算</button></footer>}
- {cartOpen&&<div className="shiji-overlay"><section className="shiji-sheet" role="dialog" aria-modal="true" aria-label="购物车"><div className="shiji-section-head"><h2>购物车</h2><button aria-label="关闭购物车" disabled={busy} onClick={()=>setCartOpen(false)}>×</button></div><nav className="shiji-nav">{(['goods','food'] as const).map(key=><button key={key} aria-pressed={mode===key} onClick={()=>setPage(key)}>{key==='goods'?'好物':'外卖'} · {cart.filter(l=>l.item.mode===key).reduce((n,l)=>n+l.quantity,0)} 件</button>)}</nav>{!lines.length?<div className="shiji-empty">这里还没有商品，去挑一点喜欢的吧。</div>:lines.map(line=><div className="shiji-cart-line" key={line.item.id}><div><strong>{line.item.emoji} {line.item.name}</strong><small>{shijiMoney(line.item.priceCents)} · 小计 {shijiMoney(line.item.priceCents*line.quantity)}</small><button className="shiji-remove" aria-label={'移除 '+line.item.name} disabled={busy} onClick={()=>changeQuantity(line.item.id,0)}>移除</button></div><div><button aria-label={'购物车减少 '+line.item.name} disabled={busy} onClick={()=>changeQuantity(line.item.id,line.quantity-1)}>−</button><span>{line.quantity}</span><button aria-label={'购物车增加 '+line.item.name} disabled={busy||line.quantity>=99} onClick={()=>changeQuantity(line.item.id,line.quantity+1)}>＋</button></div></div>)}<p className="shiji-total">合计 {shijiMoney(total)}</p><button disabled={busy||!lines.length} onClick={()=>{if(window.confirm('清空当前分类的购物车？')){pendingOrder.current=null;setCart(c=>c.filter(l=>l.item.mode!==mode));}}}>清空{mode==='goods'?'好物':'外卖'}</button><button className="shiji-primary" disabled={busy||!lines.length} onClick={()=>{pendingOrder.current=null;setCartOpen(false);setCheckout(true);}}>去结算</button></section></div>}
- {checkout&&<div className="shiji-overlay"><section className="shiji-sheet" role="dialog" aria-modal="true" aria-label="确认订单"><div className="shiji-section-head"><h2>确认订单</h2><button disabled={busy} aria-label="关闭结算" onClick={()=>setCheckout(false)}>×</button></div><label>收件人<select aria-label="订单收件人" disabled={busy} value={recipientId} onChange={e=>{pendingOrder.current=null;setRecipientId(e.target.value);}}><option value="">{mode==='food'?'请选择角色':'我自己'}</option>{characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{lines.map(line=><div className="shiji-cart-line" key={line.item.id}><div><strong>{line.item.emoji} {line.item.name}</strong><small>{shijiMoney(line.item.priceCents)}</small></div><div><button disabled={busy} aria-label={'减少 '+line.item.name} onClick={()=>{pendingOrder.current=null;setCart(cart.flatMap(entry=>entry.item.id!==line.item.id?[entry]:entry.quantity>1?[{...entry,quantity:entry.quantity-1}]:[]));}}>−</button><span>{line.quantity}</span><button disabled={busy||line.quantity>=99} aria-label={'增加 '+line.item.name} onClick={()=>{pendingOrder.current=null;add(line.item);}}>＋</button></div></div>)}<label>给 ta 的留言<textarea disabled={busy} value={note} maxLength={500} onChange={e=>{pendingOrder.current=null;setNote(e.target.value);}} placeholder="例如记得趁热吃，少冰哦。"/></label><p className="shiji-total">合计 {shijiMoney(total)}</p>{error&&<p className="shiji-error" role="alert">{error}</p>}<button className="shiji-primary" disabled={busy||!lines.length||(mode==='food'&&!recipient)} onClick={()=>place(false)}>确认下单</button><button className="shiji-primary is-dark" disabled={busy||!lines.length||!recipient} onClick={()=>place(true)}>下单并分享到聊天</button><label>请哪位角色代付<select aria-label="选择代付角色" disabled={busy} value={payerId} onChange={e=>{pendingOrder.current=null;setPayerId(e.target.value);}}><option value="">选择私聊对象</option>{characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button className="shiji-primary is-dark" disabled={busy||!lines.length||!payerId||(mode==='food'&&!recipient)} onClick={()=>place(true,true)}>转发私聊，请 ta 代付</button><small>发送后等待 ta 确认代付。</small></section></div>}
- {settings&&<div className="shiji-overlay"><section className="shiji-sheet" role="dialog" aria-modal="true" aria-label="拾集设置"><div className="shiji-section-head"><h2>拾集设置</h2><button disabled={busy||modelLoading} aria-label="关闭设置" onClick={()=>setSettings(false)}>×</button></div><label className="shiji-toggle"><input type="checkbox" disabled={busy||modelLoading} checked={apiDraft.enabled} onChange={e=>{setApiDraft({...apiDraft,enabled:e.target.checked});if(!e.target.checked)setShijiModels([]);}}/>使用独立文本 API</label><p>关闭时跟随系统全局文本 API。搜索和换一批会调用模型；下单、分享不调用模型。</p>{apiDraft.enabled&&<><label>选择已保存的 API 预设<select disabled={busy||modelLoading} value={activePresetId||'custom'} onChange={e=>{if(e.target.value==='custom'){setApiDraft({...apiDraft,enabled:true,model:''});setShijiModels([]);}else applyShijiPreset(e.target.value);}}><option value="custom">自定义地址和 Key</option>{apiPresets.map(preset=><option key={preset.id} value={preset.id}>{preset.name} · {preset.config.model||'未设置模型'}</option>)}</select></label><label>拾集 API 地址<input disabled={busy||modelLoading} type="text" autoComplete="off" value={apiDraft.baseUrl} onChange={e=>changeShijiBaseUrl(e.target.value)} placeholder="https://你的服务地址/v1"/></label><label>拾集 API Key<input disabled={busy||modelLoading} type="password" autoComplete="off" value={apiDraft.apiKey} onChange={e=>changeShijiApiKey(e.target.value)} placeholder="sk-..."/></label><div><label>拾集模型</label><div className="shiji-model-row"><select disabled={busy||modelLoading||!shijiModels.length} value={apiDraft.model} onChange={e=>setApiDraft({...apiDraft,model:e.target.value})}><option value="">{shijiModels.length?'请选择模型':'请先读取模型'}</option>{shijiModels.map(model=><option key={model} value={model}>{model}</option>)}</select><button type="button" disabled={busy||modelLoading||!apiDraft.baseUrl.trim()||!apiDraft.apiKey.trim()} onClick={()=>void action(fetchShijiModels)}>{modelLoading?'读取中…':'读取模型'}</button></div></div></>}{error&&settings&&<p className="shiji-error" role="alert">{error}</p>}<button className="shiji-primary" disabled={busy||modelLoading} onClick={()=>void action(async()=>{if(apiDraft.enabled)resolveShijiApi(apiConfig,apiDraft);await DB.saveAssetRaw('shiji_api_v1',apiDraft);setApi({...apiDraft});setSettings(false);setNotice('拾集设置已保存');})}>保存设置</button></section></div>}
- </div>;
+
+type Page = ShijiMode | 'wishes' | 'orders';
+type Panel = 'settings' | 'bag' | 'checkout' | 'preview' | 'detail' | 'idea' | 'transfer';
+type Route = {owner:string; page:Page; bag?:boolean};
+const tabs: [Page, string][] = [['goods','逛逛'], ['food','外卖'], ['wishes','想送 TA'], ['orders','小票夹']];
+
+function Sheet({title, close, children, busy, error}: {
+    title:string; close:()=>void; children:React.ReactNode; busy:boolean; error:string;
+}) {
+    const ref = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = ref.current!;
+        dialog.showModal();
+        const cleanup = fitEditorViewport(dialog, dialog.querySelector<HTMLElement>('.sj-body')!, 'sj');
+        return () => {cleanup(); dialog.close();};
+    }, []);
+    return <dialog ref={ref} aria-label={title} className="sj-sheet" onCancel={e => {e.preventDefault(); close();}}>
+        <div className="sj-row sj-sheet-head"><h2>{title}</h2>
+            <button className="sj-icon" aria-label="关闭" disabled={busy} onClick={close}><X size={20}/></button></div>
+        {error && <div className="sj-error" role="alert">{error}</div>}
+        <div className="sj-body">{children}</div>
+    </dialog>;
+}
+
+export default function ShijiApp() {
+    const {characters} = useOS();
+    const [route, setRoute] = useState<Route>({owner:'', page:'goods'});
+    const [launch, setLaunch] = useState(0);
+    useAppShortcut(AppID.Songwriting, intent => {
+        const owner = characters.find(c => c.id === intent.characterId)?.id || '';
+        const page = intent.entryId === 'food' || intent.entryId === 'orders' ? intent.entryId : 'goods';
+        setRoute({owner, page});
+        setLaunch(n => n+1);
+    });
+    // A new recipient gets a fresh view, including drafts and in-flight search state.
+    return <Shop key={launch + ':' + route.owner} route={route} navigate={setRoute}/>;
+}
+
+function Shop({route, navigate}: {route:Route; navigate:(r:Route)=>void}) {
+    const {characters, userProfile, apiPresets, openApp, closeApp, setActiveCharacterId, addToast} = useOS();
+    const {owner} = route;
+    const recipient = characters.find(c => c.id === owner);
+    const [page, setPage] = useState<Page>(route.page);
+    const [panel, setPanel] = useState<Panel | null>(route.bag ? 'bag' : null);
+    const [shelf, setShelf] = useState<ShijiShelf>();
+    const [orders, setOrders] = useState<ShijiOrder[]>([]);
+    const [api, setApi] = useState<ShijiApi | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [query, setQuery] = useState('');
+    const [selected, setSelected] = useState<ShijiItem>();
+    const [reason, setReason] = useState('');
+    const [idea, setIdea] = useState('');
+    const [target, setTarget] = useState('');
+    const [payerId, setPayerId] = useState('');
+    const [note, setNote] = useState('');
+    const [wrapping, setWrapping] = useState('');
+    const [preview, setPreview] = useState<ShijiOrder>();
+    const [windowOnly, setWindowOnly] = useState(false);
+    const main = useRef<HTMLElement>(null);
+    const locked = useRef(false);
+    const mounted = useRef(false);
+    const controller = useRef<AbortController>();
+    const mode: ShijiMode = page === 'food' ? 'food' : 'goods';
+    const food = mode === 'food';
+    const bagName = food ? '餐袋' : '礼袋';
+    const lines = shelf?.bags[mode] || [];
+    const count = lines.reduce((n,l) => n + l.quantity,0);
+    const total = lines.reduce((n,l) => n + l.quantity*l.item.priceCents,0);
+    const wishes = shelf?.favorites || [];
+    const liked = (item: ShijiItem) => wishes.find(w => w.item.id === item.id);
+    const local = windowOnly || !shelf?.catalogs[mode].length;
+    const catalog = local ? windowGoods[mode] : shelf.catalogs[mode];
+    const name = recipient?.name || (owner ? '原角色' : '我自己');
+
+    useEffect(() => {
+        mounted.current = true;
+        let current = true;
+        Promise.all([readShijiShelf(owner), DB.getAssetRaw(SHIJI_API_KEY)]).then(([data, saved]) => {
+            if (current) {setShelf(data); setApi(saved);}
+        }).catch(() => {if (current) setError('小店资料读取失败，原有数据已保留。请重新打开拾集。');});
+        function onShelf(e:Event) {
+            const detail = (e as CustomEvent).detail;
+            if (detail.owner === owner) setShelf(detail.next);
+        }
+        window.addEventListener(SHIJI_SHOP_CHANGED,onShelf);
+        return () => {
+            current = mounted.current = false;
+            controller.current?.abort();
+            window.removeEventListener(SHIJI_SHOP_CHANGED,onShelf);
+        };
+    }, [owner]);
+
+    useEffect(() => {
+        if (page !== 'orders') return;
+        let current = true;
+        const read = () => loadShijiOrders().then(list => { if (current) setOrders(list); })
+            .catch(() => { if (current) setError('小票暂时读不到，请稍后刷新。'); });
+        void read();
+        window.addEventListener('shiji-orders-changed',read);
+        window.addEventListener('focus',read);
+        return () => {
+            current = false;
+            window.removeEventListener('shiji-orders-changed',read);
+            window.removeEventListener('focus',read);
+        };
+    }, [page]);
+
+    function run(task: () => Promise<void>) {
+        if (locked.current) return;
+        locked.current = true;
+        setBusy(true);
+        setError('');
+        void task().catch(e => {
+            if (mounted.current) setError(e instanceof Error ? e.message : '这次没能保存，请再试一次');
+        }).finally(() => {
+            locked.current = false;
+            if (mounted.current) setBusy(false);
+        });
+    }
+    function show(next:Panel | null) { setError(''); setPanel(next); }
+    function close() {
+        if (!locked.current) show(panel === 'preview' ? 'checkout' : panel === 'checkout' ? 'bag' : null);
+    }
+    useLocalBackHandler(() => {close(); return true;}, 60, !!panel);
+    function switchPage(next:Page, keyword = '') {
+        setWindowOnly(false);
+        setQuery(keyword);
+        setNote(''); setWrapping(''); setPayerId('');
+        setPage(next); show(null);
+        if (main.current) main.current.scrollTop = 0;
+    }
+    const edit = (change: (s: ShijiShelf) => void, after?: () => void) => run(async () => {
+        await updateShijiShelf(owner, change);
+        if (mounted.current) after?.();
+    });
+
+    function search() {
+        if (food && !recipient) { setError('请先在上方选好收餐人'); return; }
+        if (owner && !recipient) { setError('这位角色已不存在，请重新选择'); return; }
+        let config;
+        try { config = resolveShijiApi(api, apiPresets); }
+        catch (e) { setPanel('settings'); setError((e as Error).message); return; }
+        const activeApi = config;
+        run(async () => {
+            const request = new AbortController();
+            controller.current = request;
+            const items = await generateShijiCatalog({mode, query, api:activeApi, char:recipient, user:userProfile,
+                previous:catalog.map(item => item.name), signal:request.signal});
+            if (request.signal.aborted) return;
+            await updateShijiShelf(owner, s => {s.catalogs[mode] = items;});
+            setWindowOnly(false);
+        });
+    }
+    function toggle(item:ShijiItem) {
+        edit(s => {
+            const index = s.favorites.findIndex(w => w.item.id === item.id);
+            if (index >= 0) s.favorites.splice(index, 1);
+            else s.favorites.unshift({item, reason:''});
+        });
+    }
+    function add(item:ShijiItem) {
+        edit(s => {
+            addToBag(s, [{item, quantity:1}]);
+            if (panel === 'detail' && selected?.id === item.id && liked(item)) {
+                const entry = s.favorites.find(w => w.item.id === item.id);
+                if (entry) entry.reason = reason;
+            }
+        }, () => {
+            if (page === 'wishes') switchPage(item.mode);
+            if (panel === 'detail') show('bag');
+            else addToast('已放进' + (item.mode === 'food' ? '餐袋' : '礼袋'), 'success');
+        });
+    }
+    function adjust(item:ShijiItem, delta:number) {
+        edit(s => {
+            const bag = s.bags[item.mode];
+            const index = bag.findIndex(l => l.item.id === item.id);
+            if (index < 0) return;
+            if (delta > 0) addToBag(s, [{item, quantity:1}]);
+            else if (--bag[index].quantity <= 0) bag.splice(index,1);
+        });
+    }
+
+    function chat(id: string) {
+        if (!characters.some(c => c.id === id)) throw new Error('这位角色已不存在');
+        setActiveCharacterId(id); openApp(AppID.Chat);
+    }
+    function share(order: ShijiOrder) {
+        run(async () => {
+            if (!order.sharedMessageId && !order.senderId) {
+                const saved = await commitShijiOrder(order,true);
+                setOrders(list => list.map(o => o.id === order.id ? saved : o));
+            }
+            chat(order.senderId || order.paymentRequest?.payerId || order.recipientId);
+        });
+    }
+    function reorder(order: ShijiOrder) {
+        run(async () => {
+            const target = order.senderId || order.recipientId;
+            if (target && !characters.some(c => c.id === target)) throw new Error('原角色已不存在，请重新挑选');
+            await updateShijiShelf(target, s => addToBag(s, order.lines));
+            if (target !== owner) navigate({owner:target,page:order.mode,bag:true});
+            else {switchPage(order.mode); show('bag');}
+        });
+    }
+    function confirm(action:'local'|'share'|'pay'|'preview') {
+        run(async () => {
+            if (owner && !recipient) throw new Error('请重新选择收件人');
+            const payer = characters.find(c => c.id === payerId);
+            if (action === 'pay' && !payer) throw new Error('请选择代付人');
+            const order = makeShijiOrder(lines,mode,recipient,note);
+            if (wrapping) order.wrapping = wrapping;
+            if ((action === 'pay' || action === 'preview') && payer) order.paymentRequest = {payerId:payer.id, payerName:payer.name};
+            if (action === 'preview') {setPreview(order); show('preview'); return;}
+            const saved = await commitShijiOrder(order,action !== 'local',true);
+            setShelf(current => current && {...current,bags:{...current.bags,[mode]:[]}});
+            setNote(''); setWrapping(''); setPayerId(''); show(null);
+            if (action !== 'local') chat(saved.paymentRequest?.payerId || owner);
+            else {switchPage('orders'); addToast('小票已收好，未发到聊天','success');}
+        });
+    }
+
+    const detail = (item:ShijiItem) => {
+        setSelected(item); setReason(liked(item)?.reason || ''); show('detail');
+    };
+    const heart = (item:ShijiItem, withText=false) => <button className={'sj-heart' + (withText ? ' labeled' : '')} disabled={busy}
+        aria-label={(liked(item) ? '取消收藏 ' : '收藏 ') + item.name}
+        aria-pressed={!!liked(item)} onClick={() => toggle(item)}>
+        <Heart size={21} weight={liked(item) ? 'fill' : 'regular'}/>{withText && (liked(item) ? '已收藏' : '想送 TA')}
+    </button>;
+    const grid = (items: ShijiItem[]) => <div className="sj-grid">{items.map((item,i) =>
+        <article className={'sj-item tone-' + i%4} key={item.id}>
+            <button className="sj-details" onClick={() => detail(item)} disabled={busy}>
+                <div className="sj-drawing"><ShijiArt item={item}/></div>
+                <strong>{item.name}</strong><small>{item.shop}</small>
+            </button>
+            {heart(item)}
+            <div className="sj-price sj-row"><strong>{shijiMoney(item.priceCents)}</strong>
+                <button disabled={busy} aria-label={'加入 ' + item.name} onClick={() => add(item)}><Plus size={18} weight="bold"/></button></div>
+        </article>
+    )}</div>;
+    const bagList = <div className="sj-lines">{lines.map(({item,quantity}) =>
+        <div key={item.id} className="sj-row"><ShijiArt item={item}/>
+            <div className="sj-grow"><strong>{item.name}</strong><small>{shijiMoney(item.priceCents)} × {quantity}</small></div>
+            {panel === 'bag' ? <div className="sj-step">
+                <button disabled={busy} aria-label={'减少 ' + item.name} onClick={() => adjust(item,-1)}><Minus size={14}/></button>
+                <b>{quantity}</b>
+                <button disabled={busy || quantity >= 99} aria-label={'增加 ' + item.name} onClick={() => adjust(item,1)}><Plus size={14}/></button>
+            </div> : <strong>{shijiMoney(item.priceCents*quantity)}</strong>}
+        </div>
+    )}</div>;
+    const labels: Record<Panel,string> = {detail: selected?.shop || '拾集', idea:'记下心意', transfer:'选好收餐人', settings:'小店设置',
+        checkout:'确认订单', bag: name + '的' + bagName, preview:'聊天小卡预览'};
+    const isShop = page === 'goods' || page === 'food';
+    return <div className="shiji-app">
+        <header className="sj-header">
+            <div className="sj-awning" aria-hidden/>
+            <div className="sj-row">
+                <button aria-label="返回桌面" className="sj-icon" onClick={closeApp}><CaretLeft size={22} weight="bold"/></button>
+                <h1>拾集</h1>
+                <label className="sj-for">{page === 'orders' ? '查看' : '送给'}
+                    <select disabled={busy} aria-label="为谁挑选" value={owner} onChange={e => navigate({owner:e.target.value,page})}>
+                        <option value="">{food ? '选收餐人' : '我自己'}</option>
+                        {owner && !recipient && <option value={owner}>原角色已移除</option>}
+                        {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                </label>
+                <button aria-label="拾集设置" className="sj-icon" disabled={!shelf || busy} onClick={() => show('settings')}><GearSix size={22}/></button>
+            </div>
+            <nav>{tabs.map(([id,title]) => <button disabled={busy} key={id} aria-pressed={page === id}
+                onClick={() => switchPage(id)}>{title}</button>)}</nav>
+        </header>
+        {!panel && error && <p className="sj-error" role="alert">{error}</p>}
+        <main ref={main} className="sj-main" aria-busy={busy}>
+            {!shelf && !error && <div className="sj-empty">店长正在整理货架…</div>}
+            {shelf && isShop && <>
+                <section className={'sj-window ' + mode}>
+                    <div><small>街角小店 · 营业中</small>
+                        <h2>{recipient ? '给' + name + (food ? '添一餐' : '挑礼物') : food ? '今天吃点什么？' : '给自己挑件小物'}</h2>
+                        <p>{food ? <>热乎的，还是甜的？<br/>趁热送到手边。</> : <>今天逛到的好东西，<br/>先偷偷藏好。</>}</p>
+                    </div>
+                    <ShijiPuppy className="sj-puppy"/>
+                </section>
+                <form className="sj-query" onSubmit={e => {e.preventDefault(); search();}}>
+                    <MagnifyingGlass size={19}/>
+                    <input type="search" aria-label="搜索商品或餐食" disabled={busy} maxLength={300} value={query}
+                        onChange={e => setQuery(e.target.value)} placeholder={food ? '搜餐食、口味或店名' : '想挑点什么？'}/>
+                    <button className="sj-primary" disabled={busy} type="submit">搜索</button>
+                </form>
+                <div className="sj-tabs">{(food ? ['家常饭','面食','轻食','奶茶','甜品'] : ['日用','穿搭','数码','文具','送礼']).map(tag =>
+                    <button key={tag} disabled={busy} aria-pressed={tag===query} onClick={() => setQuery(query===tag ? '' : tag)}>{tag}</button>)}</div>
+                <div className="sj-row sj-subhead">
+                    <h3>{local ? food ? '附近的味道' : '橱窗里的小物' : '店长挑选'}</h3>
+                    {!!shelf.catalogs[mode].length && <button className="sj-link" disabled={busy}
+                        onClick={() => setWindowOnly(!windowOnly)}>{windowOnly ? '上次挑选' : '看现货'}</button>}
+                    <button className="sj-link" disabled={busy} onClick={search}><ArrowClockwise size={15}/>{busy ? '稍等…' : '换一批'}</button>
+                </div>
+                {grid(catalog)}
+            </>}
+            {shelf && page === 'wishes' && <div className="sj-stack">
+                <div className="sj-row"><h2>{owner ? '想送给' + name : '我的心愿单'}</h2>
+                    <button className="sj-soft" disabled={busy} onClick={() => {setIdea(''); show('idea');}}><Plus/>记一句</button></div>
+                {shelf.ideas.map(i => <article className="sj-idea" key={i.id}>
+                    <small>{new Date(i.createdAt).toLocaleDateString()} · 仅自己可见</small>
+                    <p>{i.text}</p>
+                    <div className="sj-row">
+                        <button disabled={busy} onClick={() => edit(s => {s.ideas = s.ideas.filter(row => row.id !== i.id);})}>移除</button>
+                        <button className="sj-link" onClick={() => switchPage('goods')}>去挑礼物 ›</button>
+                    </div>
+                </article>)}
+                {!shelf.ideas.length && <div className="sj-idea"><p>长按私聊里的一句话，就能把送礼的灵感收在这里。只有你看得到。</p></div>}
+                <h3>悄悄收藏 · {wishes.length}</h3>
+                {wishes.length ? grid(wishes.map(w => w.item)) : <button className="sj-empty" onClick={() => switchPage('goods')}>
+                    <Heart size={28}/>点一下商品上的爱心，留到下次慢慢挑。</button>}
+            </div>}
+            {shelf && page === 'orders' && <ShijiReceipts owner={owner} orders={orders} busy={busy} share={share} reorder={reorder}
+                refresh={() => run(async () => setOrders(await loadShijiOrders()))}/>}
+        </main>
+        {shelf && isShop && <footer>
+            <div className="sj-row sj-foot">
+                <button disabled={busy} aria-label="查看购物车" onClick={() => show('bag')}><Bag size={20}/>{bagName} · {count}</button>
+                <strong>{shijiMoney(total)}</strong>
+                <button disabled={busy} className="sj-primary" onClick={() => show('bag')}>看看{bagName}</button>
+            </div>
+        </footer>}
+        {shelf && panel && <Sheet key={panel} title={labels[panel]} close={close} busy={busy} error={error}>
+            {panel === 'settings' && <ShijiSettings owner={owner} initial={api} busy={busy} run={run}
+                saved={value => {setApi(value); show(null); addToast('小店设置已保存','success');}}/>}
+            {panel === 'idea' && <div className="sj-stack">
+                <label>仅自己可见<textarea rows={4} maxLength={600} placeholder="有什么想悄悄记住的？" value={idea} onChange={e => setIdea(e.target.value)}/></label>
+                <button className="sj-primary" disabled={busy || !idea.trim()} onClick={() => edit(s => {
+                    s.ideas.unshift({id:-Date.now(),createdAt:Date.now(),text:idea.trim()});
+                },() => show(null))}>收好</button>
+            </div>}
+            {panel === 'detail' && selected && <div className="sj-stack">
+                <div className="sj-art"><ShijiArt item={selected}/></div>
+                <div className="sj-row"><h2>{selected.name}</h2><strong>{shijiMoney(selected.priceCents)}</strong></div>
+                <p>{selected.description}</p>
+                {liked(selected) && <label>收藏理由 · 仅自己可见
+                    <textarea maxLength={300} rows={3} placeholder="悄悄记下当时的念头…" value={reason} onChange={e => setReason(e.target.value)}/>
+                </label>}
+                {liked(selected) && reason !== liked(selected)?.reason && <button className="sj-soft" disabled={busy} onClick={() =>
+                    edit(s => {const entry = s.favorites.find(w => w.item.id === selected.id); if (entry) entry.reason = reason;})}>保存理由</button>}
+                <div className="sj-row">{heart(selected,true)}
+                    <button className="sj-primary" disabled={busy} onClick={() => add(selected)}>放进{selected.mode === 'food' ? '餐袋' : '礼袋'}</button>
+                </div>
+            </div>}
+            {panel === 'transfer' && <div className="sj-stack">
+                <p>把这份餐袋转到 TA 的小店，和 TA 原来的餐袋合并。</p>
+                <select value={target} aria-label="选择收餐人" onChange={e => setTarget(e.target.value)}>
+                    <option value="">选择收餐人</option>
+                    {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <button className="sj-primary" disabled={!target || busy} onClick={() => run(async () => {
+                    await claimLegacyFood(target); navigate({owner:target,page:'food',bag:true});
+                })}>转入餐袋</button>
+            </div>}
+            {panel === 'bag' && <div className="sj-stack">
+                {count ? <>
+                    {bagList}
+                    <div className="sj-row"><span>共 {count} 件</span><strong>合计 {shijiMoney(total)}</strong></div>
+                    <button disabled={busy} className="sj-primary" onClick={() => show(food && !recipient ? 'transfer' : 'checkout')}>
+                        {food && !recipient ? '选择收餐人' : '去结算'}</button>
+                </> : <button className="sj-empty" onClick={close}><Bag size={34}/>袋子还是空的，去逛逛吧。</button>}
+            </div>}
+            {panel === 'checkout' && <fieldset className="sj-stack" disabled={busy}>
+                <h3>送给 {name}</h3>{bagList}
+                <label>{food ? '打包方式' : '礼物包装'}
+                    <select value={wrapping} onChange={e => setWrapping(e.target.value)}>
+                        <option value="">店家原装</option>
+                        {(food ? ['保温餐袋','牛皮纸餐袋','不放餐具'] : ['牛皮纸袋','雾蓝丝带礼盒','小狗印章礼袋']).map(w => <option key={w}>{w}</option>)}
+                    </select>
+                </label>
+                <label>随单小卡<textarea rows={3} value={note} maxLength={500} placeholder="想留句话吗？" onChange={e => setNote(e.target.value)}/></label>
+                <label>请 TA 代付（可选）<select aria-label="选择代付角色" value={payerId} onChange={e => setPayerId(e.target.value)}>
+                    <option value="">不用代付</option>
+                    {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select></label>
+                <div className="sj-row"><strong>合计 {shijiMoney(total)}</strong>
+                    {(recipient || payerId) && <button className="sj-link" onClick={() => confirm('preview')}>预览聊天卡片 ›</button>}
+                </div>
+                {payerId ? <button className="sj-primary" onClick={() => confirm('pay')}>发给 {characters.find(c => c.id === payerId)?.name} 请求代付</button> :
+                    <>{recipient && <button className="sj-primary" onClick={() => confirm('share')}>下单并分享到聊天</button>}
+                        <button className={recipient ? 'sj-soft' : 'sj-primary'} onClick={() => confirm('local')}>仅下单，不分享</button></>}
+            </fieldset>}
+            {panel === 'preview' && preview && <div className="sj-stack sj-center"><ShijiOrderCard order={preview}/><button className="sj-soft" onClick={close}>返回确认订单</button></div>}
+        </Sheet>}
+    </div>;
 }

@@ -278,6 +278,19 @@ describe('POST /instant-chat 的形状', () => {
   it('没有 SAR 模块的普通回合不带 amsgSar', async () => {
     const { task } = await postOnce([{ role: 'user', content: '在吗' }]);
     expect(task.metadata).not.toHaveProperty('amsgSar');
+    expect(task.metadata).not.toHaveProperty('shijiTurnId');
+  });
+
+  it('拾集只随本轮即时对话带回原私聊消息编号', async () => {
+    stubFirePackDeps();
+    const calls = mockInstantChatFetch(202, { status: 'accepted', uuid: 'uuid-shiji' });
+    await sendInstantChatTurn({
+      char: CHAR, userProfile: USER, groups: [], realtimeConfig: {} as any,
+      api: API, chatMessages: [{ role: 'user', content: '下雨啦' }], shijiTurnId: 105,
+    });
+    const call = calls.find(c => String(c.url).includes('/instant-chat'))!;
+    const task = JSON.parse(JSON.parse(String(call.init.body)).taskPayload.encryptedData);
+    expect(task.metadata).toMatchObject({ amsgInstantChat: true, shijiTurnId: 105 });
   });
 
   it('凭据带的是调用方给的那份（本地生成会用的同一份）', async () => {
@@ -1463,6 +1476,9 @@ it('停止待收轮立即解除占位；云端取消失败也只保留已显示�
   const base = { charId, role: 'assistant', type: 'text', metadata: { activeMsg2: { taskUuid: uuid } } } as const;
   const shown = await DB.saveMessage({ ...base, content: '已经显示' } as any);
   await DB.saveMessage({ ...base, content: '还没上屏' } as any);
+  await DB.saveMessage({ ...base, content: '已送出礼物', metadata: {
+    ...base.metadata, shijiOrder: { id: 'sent' },
+  } } as any);
   publishReplyDisplay(charId, [shown], []);
   setInstantChatPending(charId, uuid, Date.now(), '角色');
   const cancel = vi.spyOn(ActiveMsgClient, 'cancelTask').mockRejectedValue(new Error('offline'));
@@ -1472,7 +1488,7 @@ it('停止待收轮立即解除占位；云端取消失败也只保留已显示�
     expect(getInstantChatPending(charId)).toBeNull();
     expect(isReplyStopped(uuid)).toBe(true);
     await expect(stopping).rejects.toThrow('offline');
-    expect((await DB.getMessagesByCharId(charId)).map(message => message.content)).toEqual(['已经显示']);
+    expect((await DB.getMessagesByCharId(charId)).map(message => message.content)).toEqual(['已经显示', '已送出礼物']);
     expect(write).toHaveBeenCalledWith(`amsg:char:${charId}`, `chat_stop:${uuid}`, JSON.stringify({ text: '已经显示' }));
   } finally { cancel.mockRestore(); write.mockRestore(); }
 });

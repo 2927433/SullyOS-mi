@@ -33,6 +33,7 @@ export const MEAL_HOURS = [6, 11, 15, 18, 22];
 const PREF = 'sully:meals:prefs:';
 const PRESET = 'sully:meals:preset';
 const STORE = 'meal_book_v1';
+export { STORE as MEAL_BOOK_KEY };
 const PHOTO = 'meal_photo:';
 const defaults: MealPreferences = {
     mode: 'A', visible: true, share: false, care: false, images: false,

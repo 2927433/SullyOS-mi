@@ -1,7 +1,7 @@
 import {formatShijiOrderForContext} from './shijiOrderContext';
 import {anniversaryIdentity} from './sharedAnniversaries';
 import type { ShijiOrder } from './shijiTypes';
-import { SHIJI_ORDERS } from './shijiTypes';
+import { SHIJI_ORDERS, shijiCartKey } from './shijiTypes';
 import { readLocalCursor } from './localRead';
 import { reportDatabaseFailure, forgetDatabase, noteDatabaseCreated, noteDatabaseOpened } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
@@ -166,7 +166,7 @@ export const transactionDone = (tx: IDBTransaction, label: string): Promise<void
 });
 
 /** 和新消息同事务失效镜像，防止后台把刚清掉的旧水位重新恢复。 */
-function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
+export function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
     const assets = transaction.objectStore(STORE_ASSETS);
     const key = `mp_hwm_v1_${charId}`;
     const request = assets.get(key);
@@ -1556,12 +1556,12 @@ export const DB = {
   },
 
   /** One local transaction: order and its chat share either both commit or neither does. */
-  commitShijiOrder: async (input: ShijiOrder, share: boolean): Promise<ShijiOrder> => {
+  commitShijiOrder: async (input: ShijiOrder, share: boolean, checkout = false): Promise<ShijiOrder> => {
       const db=await openDB();
       return new Promise((resolve,reject)=>{
           const tx=db.transaction([STORE_ASSETS,STORE_MESSAGES],'readwrite');
           const assets=tx.objectStore(STORE_ASSETS),messages=tx.objectStore(STORE_MESSAGES);
-          let result:ShijiOrder;
+          let result:ShijiOrder, inserted=false;
           const request=assets.get(SHIJI_ORDERS);
           request.onsuccess=()=>{
               const raw=request.result?.data;
@@ -1569,17 +1569,27 @@ export const DB = {
               const orders:ShijiOrder[]=raw || [];
               const previous=orders.find(o=>o.id===input.id);
               result=previous || structuredClone(input);
+              if (result.senderId) { tx.abort(); return; }
+              // An order and the matching bag must change together, even on quota failures.
+              if (checkout && !previous) {
+                  const id = shijiCartKey(input.recipientId, input.mode);
+                  const bag = assets.get(id);
+                  bag.onsuccess = () => {
+                      if (JSON.stringify(bag.result?.data) !== JSON.stringify(input.lines)) { tx.abort(); return; }
+                      assets.put({id, data: []});
+                  };
+              }
               const persist=()=>assets.put({id:SHIJI_ORDERS,data:[result,...orders.filter(o=>o.id!==result.id)]});
               if(share && result.sharedMessageId===undefined){
                   const targetId=result.paymentRequest?.payerId||result.recipientId;
                   if(!targetId){tx.abort();return;}
 
                   const req=messages.add({charId:targetId,role:'user',type:'text',timestamp:Date.now(),content:formatShijiOrderForContext(result,targetId),metadata:{shijiOrder:result}});
-                  req.onsuccess=()=>{result={...result,sharedMessageId:Number(req.result)};clearStaleMemoryMirror(tx,targetId,Number(req.result));persist();};
+                  req.onsuccess=()=>{inserted=true;result={...result,sharedMessageId:Number(req.result)};clearStaleMemoryMirror(tx,targetId,Number(req.result));persist();};
               }else persist();
           };
           tx.oncomplete=()=>{
-              if(result.sharedMessageId!==undefined){try{const key='mp_lastMsgId_'+(result.paymentRequest?.payerId||result.recipientId);if(Number(localStorage.getItem(key)||0)>=result.sharedMessageId)localStorage.removeItem(key);}catch{/* Storage may be unavailable. */}}
+              if(inserted && result.sharedMessageId!==undefined){try{const key='mp_lastMsgId_'+(result.paymentRequest?.payerId||result.recipientId);if(Number(localStorage.getItem(key)||0)>=result.sharedMessageId)localStorage.removeItem(key);}catch{/* Storage may be unavailable. */}}
               resolve(result);
           };
           tx.onerror=()=>reject(tx.error || new Error('订单保存失败'));

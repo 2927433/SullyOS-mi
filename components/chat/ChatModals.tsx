@@ -14,6 +14,8 @@ import type { ContextRangeMode, ContextRangeSnapshot } from '../../utils/chatCon
 import { trackEvent } from '../../utils/analytics';
 import { CANTONESE_VOICE_SUPPORT_NOTE, VOICE_LANGUAGE_OPTIONS } from '../../utils/voiceLanguage';
 import { chatMessageFuzzyMatchesKeyword } from '../../utils/chatMessageSearch';
+import { canSaveShijiIdea, saveShijiIdea } from '../../utils/shijiShop';
+import { useOS } from '../../context/OSContext';
 
 interface ChatModalsProps {
     compactHome?: boolean;
@@ -276,6 +278,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     retainRecentForVectorize, setRetainRecentForVectorize, vectorizeResult, onForceVectorize,
     apiPresets, onAddApiPreset, onSaveEmotion, onClearBuffs,
 }) => {
+    const {addToast} = useOS();
     const [visibilitySelection, setVisibilitySelection] = useState<Set<string>>(new Set());
     const [historyPage, setHistoryPage] = useState(0);
     const [historySearch, setHistorySearch] = useState('');
@@ -997,6 +1000,15 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 ? (selectedMessage.type === 'image' ? '取消收藏图片' : '取消收藏聊天消息')
                                 : (selectedMessage.type === 'image' ? '收藏图片' : '收藏聊天消息')}
                         </button>
+                    )}
+                    {canSaveShijiIdea(selectedMessage, activeCharacter?.id) && (
+                        <button className="w-full py-3 bg-amber-50 text-amber-800 font-medium rounded-2xl" onClick={async () => {
+                            setModalType('none');
+                            try {
+                                const added = await saveShijiIdea(activeCharacter.id, selectedMessage);
+                                addToast(added ? '已收进拾集的「想送 TA」' : '这句话已经收藏过啦', 'info');
+                            } catch { addToast('这次没能收进拾集，请稍后再试', 'error'); }
+                        }}>拾集 · 记进「想送 TA」</button>
                     )}
                     {voiceAvailable && selectedMessage?.role === 'assistant' && selectedMessage?.type === 'text' && onGenerateVoice && (
                         <button onClick={() => { onGenerateVoice(); setModalType('none'); }} className="w-full py-3 bg-emerald-50 text-emerald-600 font-medium rounded-2xl active:bg-emerald-100 transition-colors flex items-center justify-center gap-2">

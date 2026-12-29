@@ -1,6 +1,57 @@
-import React from 'react';
-import type {ShijiOrder} from '../../utils/shijiTypes';
-import {shijiMoney} from '../../utils/shijiTypes';
-export default function ShijiOrderCard({order}:{order:ShijiOrder}) {
- return <div className="w-64 max-w-full overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-sm text-slate-700"><div className="bg-orange-50 px-4 py-3 flex justify-between text-xs"><strong>拾集 · {order.mode==='food'?'外卖':'好物'}</strong><span>{order.paymentRequest?'请求代付':'订单已创建'}</span></div><div className="p-4 space-y-2">{order.paymentRequest&&<p className="text-xs font-bold text-orange-600">请 {order.paymentRequest.payerName} 帮忙代付 · 尚未确认付款</p>}<p className="text-xs text-slate-500">送给 {order.recipientName}</p>{Array.isArray(order.lines)&&order.lines.slice(0,20).map((line,i)=><div key={i} className="flex justify-between gap-2 text-sm"><span className="min-w-0 break-words">{line.item?.emoji} {line.item?.name} ×{line.quantity}</span><span className="shrink-0">{shijiMoney(line.item?.priceCents*line.quantity)}</span></div>)}{order.note&&<p className="text-xs break-words text-slate-500">留言：{order.note}</p>}<p className="border-t border-orange-100 pt-2 text-right font-bold">合计 {shijiMoney(order.totalCents)}</p></div></div>;
+import React, { useEffect, useState } from 'react';
+import { shijiMoney, shijiOrderStatus, type ShijiOrder } from '../../utils/shijiTypes';
+import { ShijiArt, ShijiPuppy } from '../shiji/ShijiArt';
+import './ShijiOrderCard.css';
+
+export default function ShijiOrderCard({ order }: { order: ShijiOrder }) {
+  // The in-view chat message can outlive its IndexedDB snapshot.
+  const [update, setUpdate] = useState<ShijiOrder>();
+  useEffect(() => {
+    const onOrder = (event: Event) => {
+      const next = (event as CustomEvent<ShijiOrder>).detail;
+      if (next?.id === order.id) setUpdate(next);
+    };
+    window.addEventListener('shiji-orders-changed', onOrder);
+    return () => window.removeEventListener('shiji-orders-changed', onOrder);
+  }, [order.id]);
+
+  const receipt = update?.id === order.id ? update : order;
+  const { lines, note, mode, paymentRequest, senderId, senderName, recipientName, wrapping } = receipt;
+  const status = shijiOrderStatus(receipt);
+  return (
+    <article className="shiji-receipt" aria-label="拾集小票" data-mode={mode}>
+      <div className="shiji-receipt-heading">
+        <ShijiPuppy className="shiji-receipt-puppy" />
+        <div className="shiji-receipt-kind">
+          <strong>拾集 · {mode === 'food' ? '外卖' : '好物'}</strong>
+          <span>{senderId ? '来自 ' + (senderName || 'TA') : '送给 ' + recipientName}</span>
+        </div>
+        <span className="shiji-receipt-stamp" aria-live="polite">{status}</span>
+      </div>
+      <div className="shiji-receipt-body">
+        {paymentRequest && (
+          <div className="shiji-receipt-payer">
+            {paymentRequest.decision
+              ? paymentRequest.payerName + (paymentRequest.decision === 'accept' ? ' 答应帮忙代付' : ' 婉拒了代付')
+              : '请 ' + paymentRequest.payerName + ' 帮忙代付'}
+          </div>
+        )}
+        {Array.isArray(lines) && lines.slice(0, 20).map((line, i) => line?.item && (
+          <div className="shiji-receipt-line" key={i}>
+            <ShijiArt className="shiji-receipt-art" item={line.item} />
+            <div className="shiji-receipt-description">
+              <strong>{line.item.name}</strong>
+              <span>× {line.quantity}</span>
+            </div>
+            <span className="shiji-receipt-price">{shijiMoney(line.item.priceCents * line.quantity)}</span>
+          </div>
+        ))}
+        {note && <div className="shiji-receipt-note">{note}</div>}
+        <div className="shiji-receipt-footer">
+          <span>{wrapping || (mode === 'food' ? '外卖小票' : '购物小票')}</span>
+          <span>合计 <strong>{shijiMoney(receipt.totalCents)}</strong></span>
+        </div>
+      </div>
+    </article>
+  );
 }

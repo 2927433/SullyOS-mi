@@ -1,4 +1,6 @@
-import type {APIConfig,CharacterProfile,UserProfile} from '../types';
+import type {APIConfig,ApiPreset,CharacterProfile,UserProfile} from '../types';
+import {normalizeApiBaseUrl,normalizeApiCredential,normalizeApiModel} from './apiConfigNormalize';
+import {mealClock,readMealWindows} from './meals';
 import { DB } from './db';
 import { ContextBuilder } from './context';
 import { extractContent,safeResponseJson } from './safeApi';
@@ -18,16 +20,36 @@ export function parseShijiCatalog(raw:string,mode:ShijiMode):ShijiItem[]{
  }
  if(!items.length)throw new Error('商品名称或价格格式无效，没有替换旧列表');return items;
 }
-export function resolveShijiApi(global:APIConfig,app?:ShijiApi):APIConfig {
- const api=app?.enabled?app:global;
- if(!api?.baseUrl.trim() || !api.apiKey.trim() || !api.model.trim())throw new Error(app?.enabled?'请完整填写拾集独立 API 地址、Key 和模型':'请先在系统设置中配置全局文本 API');
- const url=new URL(api.baseUrl);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('API 地址格式不正确');
- return {baseUrl:api.baseUrl.trim().replace(/\/+$/,''),apiKey:api.apiKey.trim(),model:api.model.trim()} as APIConfig;
+export function shijiBaseUrl(value:string) {
+ const baseUrl=normalizeApiBaseUrl(value);
+ let url:URL;
+ try {url=new URL(baseUrl);} catch {throw new Error('API 地址格式不正确');}
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('API 地址格式不正确');
+ return baseUrl.replace(/\/chat\/completions$/i,'');
+}
+export function resolveShijiApi(app:ShijiApi | null, presets:ApiPreset[]):APIConfig {
+ if(!app?.enabled) throw new Error('请先在右上角设置拾集独立 API');
+ const api=app.presetId ? presets.find(p=>p.id===app.presetId)?.config : app;
+ if(!api) throw new Error('拾集使用的方案已删除，请重新选择');
+ const apiKey=normalizeApiCredential(api.apiKey).replace(/^Bearer(?:\s+|$)/i,''),model=normalizeApiModel(api.model);
+ if(!normalizeApiBaseUrl(api.baseUrl)||!apiKey||!model)throw new Error('请完整填写拾集独立 API 地址、Key 和模型');
+ return {baseUrl:shijiBaseUrl(api.baseUrl),apiKey,model} as APIConfig;
+}
+// Today's actual meals only. No pictures, private notes, future entries or other diners.
+export async function shijiMealReference(char:CharacterProfile, now=new Date()) {
+ const {date,time}=mealClock(char,now);
+ const entries=await readMealWindows([{from:date,to:date}]);
+ const recent=entries.filter(m=>m.charId===char.id&&m.date===date&&m.time<=time)
+   .sort((a,b)=>a.time.localeCompare(b.time)).slice(-6)
+   .map(m=>text(m.food,42)).filter(Boolean);
+ return recent.length?'收件人今天吃过：'+recent.join('、')+'。除非指定，尽量换换口味。':'';
 }
 export async function generateShijiCatalog(input:{mode:ShijiMode;query:string;api:APIConfig;char?:CharacterProfile;user:UserProfile;previous?:string[];signal?:AbortSignal}):Promise<ShijiItem[]> {
  const {mode,api,char,user}=input;
  const rules=`你是拾集的${mode==='food'?'外卖菜单':'购物商品'}生成器。根据用户搜索生成 8 个不同选项，不搜索真实库存，不索要地址、手机号、付款信息，不声称实际配送。商品名称、介绍和店名保持自然，不添加“虚拟商品”“角色扮演道具”或应用实现说明；不在商品文案中打破当前世界观。只输出 JSON：{"items":[{"name":"商品名","description":"规格/口味与简短介绍","shop":"店名","category":"分类","emoji":"一个相关emoji","price":29.9}]}。price 为人民币元，0.01–999999.99，最多两位小数。输出商品，不输出角色对白或思考。若给出角色资料，只用于匹配品味，不代替用户下单。`;
- const task=[{role:'system',content:rules},{role:'user',content:`搜索：${input.query.trim().slice(0,300)|| (mode==='food'?'今天吃点什么':'日常好物推荐')}。请换一批，避免重复这些名称：${(input.previous || []).slice(0,20).join('、')}`}];
+ const meals=mode==='food'&&char ? await shijiMealReference(char).catch(()=>'') : '';
+ const taste=char?'按收件人的性格、偏好、已有记忆和当下日程挑选，注意忌口与时段。优先满足搜索词，不在商品文案复述个人资料。'+meals:'';
+ const task=[{role:'system',content:rules+taste},{role:'user',content:`搜索：${input.query.trim().slice(0,300)|| (mode==='food'?'今天吃点什么':'日常好物推荐')}。请换一批，避免重复这些名称：${(input.previous || []).slice(0,20).join('、')}`}];
  const messages=char?await ContextBuilder.buildCharacterRequest({char,user},task):task;
  input.signal?.throwIfAborted();
  const response=await fetch(api.baseUrl.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+api.apiKey},body:JSON.stringify({model:api.model,messages,stream:false,temperature:0.85,max_tokens:3000}),signal:input.signal?AbortSignal.any([input.signal,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000)});
@@ -42,7 +64,8 @@ export function makeShijiOrder(lines:ShijiLine[],mode:ShijiMode,recipient:{id:st
  return {id:crypto.randomUUID(),createdAt:Date.now(),mode,lines:structuredClone(lines),totalCents,recipientId:recipient?.id || '',recipientName:recipient?.name || '我自己',note:note.trim().slice(0,500)};
 }
 export async function loadShijiOrders():Promise<ShijiOrder[]>{const raw=await DB.getAssetRaw(SHIJI_ORDERS);if(raw===null)return [];if(!Array.isArray(raw))throw new Error('拾集订单资料格式异常，没有覆盖原数据');return raw.sort((a,b)=>b.createdAt-a.createdAt);}
-export async function commitShijiOrder(order:ShijiOrder,share=false):Promise<ShijiOrder>{
+export async function commitShijiOrder(order:ShijiOrder,share=false,checkout=false):Promise<ShijiOrder>{
+ if(order.senderId) throw new Error('收到的礼物不能代替对方分享');
  // Keep order economics validated even when called outside the UI.
  const valid=makeShijiOrder(order.lines,order.mode,order.recipientId?{id:order.recipientId,name:order.recipientName}:undefined,order.note);
  if(valid.totalCents!==order.totalCents)throw new Error('订单总额不一致，请重新确认');
@@ -50,6 +73,6 @@ export async function commitShijiOrder(order:ShijiOrder,share=false):Promise<Shi
  if(order.paymentRequest && !(await DB.getAllCharacters()).some(c=>c.id===order.paymentRequest!.payerId))throw new Error('代付角色已不存在');
  if(share&&!order.recipientId&&!order.paymentRequest?.payerId)throw new Error('请先选择接收订单的角色');
  if(order.recipientId && !(await DB.getAllCharacters()).some(c=>c.id===order.recipientId))throw new Error('该角色已不存在，请重新选择');
- return DB.commitShijiOrder(order,share);
+ return DB.commitShijiOrder(order,share,checkout);
 }
 

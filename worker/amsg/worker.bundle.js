@@ -10874,7 +10874,7 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30";
+var AMSG_BUNDLE_VERSION = "2026-12-30.2";
 
 // utils/amsgTaskKinds.ts
 var AMSG_TASK_KIND_KEY = "amsgKind";
@@ -16044,6 +16044,34 @@ function deduplicateVoiceText(text2) {
   }).join("\n").replace(/\u0002VOICE(\d+)\u0002/g, (_, i) => blocks[Number(i)]).trim();
 }
 
+// utils/shijiDirective.ts
+var stripShijiTags = (text2) => text2.replace(
+  /\[\[[ \t]*SHIJI[ \t]*[:：](?:[^\[\]]*?\]\]|[^\r\n]*(?:\r?\n[ \t]*["{}][^\r\n]*)*)/gi,
+  ""
+);
+function parseShijiAction(value) {
+  if (!value || typeof value !== "object") return;
+  const { action, orderId, mode, name, price, note } = value;
+  if (action === "gift") {
+    if (mode !== "goods" && mode !== "food" || typeof name !== "string" || !name.trim() || name.length > 60 || /[\r\n[\]<>]/.test(name) || typeof price !== "number" || !/^\d{1,6}(?:\.\d{1,2})?$/.test(String(price)) || price <= 0 || note !== void 0 && (typeof note !== "string" || /[[\]<>]/.test(note) || note.length > 500)) return;
+    return { action, mode, name, price, note };
+  }
+  if (action !== "accept" && action !== "decline" && action !== "receive" && action !== "eat") return;
+  if (typeof orderId !== "string" || !/^[\w-]{1,100}$/.test(orderId)) return;
+  return { action, orderId };
+}
+function extractShijiAction(text2) {
+  if (!/\[\[[ \t]*SHIJI/i.test(text2)) return;
+  const visible = text2.replace(/<(think|thinking|thought|译文|字幕)>[\s\S]*?(?:<\/\1>|$)/gi, "").replace(/\[html\][\s\S]*?(?:\[\/html\]|$)/gi, "").replace(/```[\s\S]*?(?:```|$)/g, "");
+  const tag2 = /^[ \t]*\[\[[ \t]*SHIJI[ \t]*[:：][ \t]*([^\r\n[\]]{1,1024})\]\][ \t]*$/im.exec(visible);
+  if (!tag2) return;
+  try {
+    return parseShijiAction(JSON.parse(tag2[1]));
+  } catch {
+    return;
+  }
+}
+
 // node_modules/.pnpm/@rei-standard+amsg-instant@0.11.0-next.6/node_modules/@rei-standard/amsg-instant/dist/index.mjs
 var PUSH_PAYLOAD_BYTE_ENCODER = new TextEncoder();
 function segmentTextWithProtectedBlocks(text2, options) {
@@ -16134,7 +16162,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => t.replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => stripShijiTags(t).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes2 = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -16756,9 +16784,10 @@ function parseDiaryShort(m, type) {
   return { type, title, content };
 }
 function classifyLLMOutput(text2) {
+  const withoutShiji = stripShijiTags(text2);
   const toolCalls = [];
   for (const spec of DATA_TAGS) {
-    const matches = Array.from(text2.matchAll(spec.re));
+    const matches = Array.from(withoutShiji.matchAll(spec.re));
     for (const m of matches) {
       const args = spec.toArgs(m);
       if (!args) continue;
@@ -16777,7 +16806,9 @@ function classifyLLMOutput(text2) {
     return { kind: "tool-request", prefix, sanitizedPrefix, toolCalls };
   }
   const directives = [];
-  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(text2);
+  const shiji = extractShijiAction(text2);
+  if (shiji) directives.push({ type: "shiji", action: shiji });
+  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(withoutShiji);
   for (const ev of transferEvents) {
     if (ev.kind === "send") {
       const amount = parseTransferAmount(ev.amount);

@@ -28,7 +28,15 @@ describe('拾集商品与订单',()=>{
   const item=items()[0];expect(makeShijiOrder([{item,quantity:3}],'food',char).totalCents).toBe(5670);
   expect(()=>makeShijiOrder([{item,quantity:1}],'food',undefined)).toThrow('哪位角色');expect(()=>makeShijiOrder([{item,quantity:0}],'food',char)).toThrow('无效');
  });
- it('独立 API 采用完整凭据，不会从全局偷偷填 Key',()=>{expect(()=>resolveShijiApi(api,{enabled:true,baseUrl:'https://other/v1',apiKey:'',model:'x'})).toThrow('完整填写');expect(resolveShijiApi(api).apiKey).toBe(api.apiKey);});
+ it('独立 API 只走明确启用的配置，未配置、已删除、旧版跟随全局都不可回退',()=>{
+  const presets=[{id:'cheap',name:'小店',config:api}];
+  expect(()=>resolveShijiApi({enabled:true,baseUrl:'https://other/v1',apiKey:'',model:'x'},presets)).toThrow('完整填写');
+  expect(()=>resolveShijiApi(null,presets)).toThrow('独立');
+  expect(()=>resolveShijiApi({...api,enabled:false},presets)).toThrow('独立');
+  expect(()=>resolveShijiApi({...api,enabled:true,presetId:'missing'},presets)).toThrow('已删除');
+  expect(resolveShijiApi({...api,apiKey:'stale',enabled:true,presetId:'cheap'},presets)).toEqual(api);
+  expect(resolveShijiApi({...api,enabled:true},[])).toEqual(api);
+ });
  it('为角色生成菜单走已有世界书管线，仅调用文本 API',async()=>{
   const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({items:[{name:'热汤面',price:18.9}]})}}]})));
   await generateShijiCatalog({mode:'food',query:'热汤',api,char,user:{} as any});expect(ContextBuilder.buildCharacterRequest).toHaveBeenCalledOnce();expect(fetcher.mock.calls[0][0]).toBe(api.baseUrl+'/chat/completions');expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).messages[0].content).toBe('bound worldbook');

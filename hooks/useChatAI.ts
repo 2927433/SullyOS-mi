@@ -1,4 +1,5 @@
 import {prepareChatMeta} from '../utils/chatMeta';
+import { buildShijiChatPrompt } from '../utils/shijiActions';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { createReplyRun, withReplyCancellation } from '../utils/chatReplyCancellation';
 
@@ -476,6 +477,8 @@ export async function evaluateEmotionBackground(
 interface UseChatAIProps {
     apiPresets?: import('../types').ApiPreset[];
     homePhoneContext?: () => string;
+    /** Only the phone's own private chat can receive an order. */
+    shijiPrivateChat?: boolean;
     char: CharacterProfile | undefined;
     userProfile: UserProfile;
     apiConfig: any;
@@ -523,6 +526,7 @@ export const useChatAI = ({
     luckinMiniAppRef,
     luckinChatRef,
     homePhoneContext,
+    shijiPrivateChat,
 }: UseChatAIProps) => {
     
     // 音乐上下文 — 用于聊天时注入"user 正在听什么 + 当前歌词窗口"
@@ -830,6 +834,13 @@ export const useChatAI = ({
             // luckinChatActive / mcdActive / luckinActive 就是由这三个值算出来的
             // （skipPromptBuild 那个 dev 开关下 flags 会整片置 false，那时只有这边的 ref 是准的）。
             const luckinChatOn = !!luckinChatRef?.current?.active;
+            // Do not teach other chat consumers, scheduled jobs or real ordering
+            // mini-apps this action. Bind retries to the same visible user turn.
+            const shijiUser = shijiPrivateChat && !luckinChatOn && !mcdMiniOpen && !luckinMiniOpen
+                ? [...contextMsgs].reverse().find(m => m.charId === char.id && m.role === 'user' && !m.groupId && !m.metadata?.hidden)
+                : undefined;
+            const shijiPrompt = shijiUser ? await replyStep(() =>
+                buildShijiChatPrompt(char.id, contextMsgs).catch(() => '')) : '';
             // 本机 / 内网的 MCP 服务器（docs/mcp-client.md 教用户填的 http://localhost:18061
             // 就是这一类）：上云那一轮前端不注入 MCP 说明块，而 worker 从 CF 那头连不上这类
             // 地址、上云清单里压根没有它——两边都不说，角色这一轮彻底不知道自己有工具。
@@ -859,6 +870,9 @@ export const useChatAI = ({
                     : instantChatReadiness.workerBundleCurrent === undefined ? 'sar-module-worker-unverified'
                         : null;
             const instantChatVeto: string | null = (naiInstruction ? 'nai-foreground' : null) ?? sarWorkerVeto
+                // Only consult cached readiness. Old Workers would leak the tag
+                // into notifications or drop it, so this turn stays local.
+                ?? (instantChatOn && shijiPrompt && instantChatReadiness.workerBundleCurrent !== true ? 'shiji-worker-version' : null)
                 ?? (luckinChatOn ? 'luckin-chat'
                 : mcdMiniOpen ? 'mcd'
                     : luckinMiniOpen ? 'luckin'
@@ -887,6 +901,8 @@ export const useChatAI = ({
                         ? '[AmsgInstantChat] 这一轮没上云（有 MCP 服务器填的是本机/内网地址，worker 够不着），本地生成，工具照常可用'
                         : skipReason === 'agreement-tools-local'
                         ? '[AmsgInstantChat] 这一轮没上云（角色计划需要写入本机计划本），本地生成，计划工具照常可用'
+                        : skipReason === 'shiji-worker-version'
+                        ? '[AmsgInstantChat] 本轮在本地处理拾集卡片。更新并连接 Worker 后即可使用云端即时对话'
                         : `[AmsgInstantChat] 这一轮没上云（${skipReason} 点单流程需要客户端交互），本地生成`,
                 );
                 appendInstantTraceEntry({
@@ -990,6 +1006,8 @@ export const useChatAI = ({
                     unansweredUserTurn: hasUnansweredUserTurn(currentMsgs, contextMsgs),
                 });
             if (naiInstruction && !payload.flags.promptBuildSkipped) fullMessages.push({ role: 'system', content: naiInstruction });
+            const shijiTurnId = shijiUser && shijiPrompt && !payload.flags.promptBuildSkipped ? shijiUser.id : undefined;
+            if (shijiTurnId != null) fullMessages.push({ role: 'system', content: shijiPrompt });
             // Draw once per actual user turn, before local/cloud dispatch; never in shared previews.
             if (!payload.flags.promptBuildSkipped && !homePhoneContext) {
                 const lastUser = [...contextMsgs].reverse().find(m=>m.role==='user');
@@ -1321,6 +1339,7 @@ export const useChatAI = ({
                 const instantChatResult = await replyStep(async () => sendInstantChatTurn({
                     signal: replyRun.signal,
                     char,
+                    shijiTurnId,
                     // 云端要发给模型的就是本地这一份，一个字不改（见 fire_pack 的 chat 段）。
                     chatMessages: (amsg2NoticesBlock
                         ? [...fullMessages, { role: 'system', content: amsg2NoticesBlock }]
@@ -2141,6 +2160,7 @@ export const useChatAI = ({
             if (naiReply.text.trim()) await replyStep(async () => applyAssistantPostProcessing(naiReply.text, {
                 replyRun,
                 char,
+                shijiTurnId,
                 userProfile,
                 emojis,
                 categories,

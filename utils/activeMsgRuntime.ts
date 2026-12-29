@@ -484,7 +484,8 @@ export const purgeInboxArtifacts = async (
 ): Promise<{ removed: number; evidence: number }> => {
   const recent = await DB.getRecentMessagesByCharId(message.charId, 200);
   const stale = findInboxArtifacts(recent, message.messageId);
-  const purgeable = stale.filter((m) => PURGEABLE_ARTIFACT_TYPES.has(m.type));
+  // A Shiji receipt is a durable order card stored under the legacy text type.
+  const purgeable = stale.filter((m) => PURGEABLE_ARTIFACT_TYPES.has(m.type) && !m.metadata?.shijiOrder);
   if (purgeable.length > 0) await DB.deleteMessages(purgeable.map((m) => m.id));
   return { removed: purgeable.length, evidence: stale.length };
 };
@@ -647,6 +648,7 @@ const processInboxMessageWithPostProcessing = async (
 
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
+    shijiTurnId: message.metadata?.amsgInstantChat === true ? message.metadata?.shijiTurnId : undefined,
     char,
     userProfile,
     emojis,

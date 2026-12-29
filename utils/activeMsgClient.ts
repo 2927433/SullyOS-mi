@@ -2831,6 +2831,7 @@ export const ActiveMsgClient = {
    * 绝不退回本地生成——静默分流那种查无可查的坑踩过一次就够了。
    */
   async sendInstantChat(params: {
+    shijiTurnId?: number;
     uuid?: string;
     signal?: AbortSignal;
     char: CharacterProfile;
@@ -2985,6 +2986,7 @@ export const ActiveMsgClient = {
         amsgMode: 'instant',
         // worker 到点靠它认出「这是用户在等回复」，从而跳过那几道主动消息专用的闸。
         amsgInstantChat: true,
+        ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
         amsgClientTaskId: clientTaskId,
         // 情绪评估交给云端跑：worker 到点和主回复并行发起，结果随最后一条推送回来
         // （见 worker/amsg/src/emotionEval.ts）。凭据走引用时这里只剩提示词模板；

@@ -25,6 +25,8 @@
 import { sanitizeForNotification } from '../../../utils/sanitize';
 import { extractTransferCommands, parseTransferAmount } from '../../../utils/transferFormat';
 import { extractScheduleChangeDirectives } from '../../../utils/scheduleChangeParse';
+import { extractShijiAction, stripShijiTags } from '../../../utils/shijiDirective';
+import type { ShijiChatAction } from '../../../utils/shijiTypes';
 
 export type ToolCall = {
   id: string;
@@ -72,6 +74,7 @@ export type Directive =
   // body = 冒号后的整段原文, 客户端拼回原 tag 交给 lifeRecords.executeLifeDirectives 解析,
   // 开关校验 / 去重 / 写库都在那边, 这里不拆字段。
   | { type: 'life_record'; body: string }
+  | { type: 'shiji'; action: ShijiChatAction }
   // 分享热点卡片 [[NEWS_CARD: 来源|标题]] (来源可省略). body 原样带走, 客户端按 `|` 切。
   | { type: 'news_card'; body: string }
   // 写日记: 短形态 [[DIARY: title|content]] 或长形态 [[DIARY_START: title|mood]]\n content \n[[DIARY_END]],
@@ -331,10 +334,11 @@ function parseDiaryShort(m: RegExpMatchArray, type: DiaryDirectiveType): Directi
  */
 export function classifyLLMOutput(text: string): ClassificationResult {
   // 1. 先扫数据标签. 任意一个命中就走 tool-request, 同一轮多个 SEARCH/RECALL 也一次性收集.
+  const withoutShiji = stripShijiTags(text);
   const toolCalls: ToolCall[] = [];
   for (const spec of DATA_TAGS) {
     // matchAll 拿迭代器, 转 array 才能多次遍历
-    const matches = Array.from(text.matchAll(spec.re));
+    const matches = Array.from(withoutShiji.matchAll(spec.re));
     for (const m of matches) {
       const args = spec.toArgs(m);
       if (!args) continue;
@@ -358,6 +362,9 @@ export function classifyLLMOutput(text: string): ClassificationResult {
 
   // 2. 没数据标签 → 扫副作用标签, 凑成 directives.
   const directives: Directive[] = [];
+  // 拾集只搭这一轮的回程，不触发工具调用或二轮生成。
+  const shiji = extractShijiAction(text);
+  if (shiji) directives.push({ type: 'shiji', action: shiji });
 
   // 2.0 转账先走 utils/transferFormat —— 跟客户端 chatParser 共用同一份解析, 规范标签
   // (`[[ACTION:TRANSFER:520元]]` 这类金额写法一并容错) 和模仿历史日志的口语形态
@@ -367,7 +374,7 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   // "banner 文本为空" 的整块丢掉 (index.ts 拿 segments 发 push), 独占一行的转账日志
   // 到不了客户端。directives 挂在最后一条 push 上, 没有 segment 时还会单发一条
   // directive-only push, 是这类纯副作用唯一可靠的通道。
-  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(text);
+  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(withoutShiji);
   for (const ev of transferEvents) {
     if (ev.kind === 'send') {
       const amount = parseTransferAmount(ev.amount);

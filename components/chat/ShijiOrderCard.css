@@ -1,0 +1,183 @@
+.shiji-receipt {
+  --receipt-ink: #56382c;
+  --receipt-tint: #fcedd6;
+  --receipt-rule: #eddbcb;
+  --receipt-stamp: #a44532;
+  --receipt-mark: #de896e;
+  width: min(284px, 68vw);
+  max-width: 100%;
+  container-type: inline-size;
+  background: #fffdf7;
+  color: var(--receipt-ink);
+  font-size: 13px;
+  line-height: 1.48;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 18px 18px 10px 10px;
+  overflow: hidden;
+  border: 1px solid var(--receipt-rule);
+  box-shadow: 0 3px 9px #57311912;
+  font-variant-numeric: tabular-nums;
+}
+
+.shiji-receipt[data-mode="food"] {
+  --receipt-tint: #e5efed;
+  --receipt-stamp: #416478;
+  --receipt-mark: #81a7b6;
+}
+
+.shiji-receipt::before {
+  content: "";
+  display: block;
+  height: 8px;
+  background:
+    radial-gradient(circle at 50% 0, var(--receipt-mark) 7px, transparent 7.5px)
+    center top / 29px 8px repeat-x var(--receipt-tint);
+}
+
+.shiji-receipt-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px 11px 8px;
+  background: var(--receipt-tint);
+}
+
+.shiji-receipt-puppy {
+  width: 56px;
+  flex-shrink: 0;
+}
+
+.shiji-receipt-kind {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.shiji-receipt-kind strong {
+  font-size: 14px;
+  letter-spacing: .04em;
+}
+
+.shiji-receipt-kind span,
+.shiji-receipt-description span,
+.shiji-receipt-footer span {
+  color: #7f6051;
+  font-size: 12px;
+}
+
+.shiji-receipt-stamp {
+  flex-shrink: 0;
+  border: 1px solid;
+  border-radius: 5px;
+  padding: 3px 6px;
+  color: var(--receipt-stamp);
+  font-size: 11px;
+  font-weight: 600;
+  transform: rotate(-4deg);
+}
+
+.shiji-receipt-body {
+  padding: 7px 13px 11px;
+}
+
+.shiji-receipt-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0;
+}
+
+.shiji-receipt-line + .shiji-receipt-line {
+  border-top: 1px dotted var(--receipt-rule);
+}
+
+.shiji-receipt-description {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.shiji-receipt-art {
+  width: 24%;
+  flex-shrink: 0;
+  background: var(--receipt-tint);
+  border-radius: 9px;
+}
+
+.shiji-receipt-price {
+  max-width: 48%;
+  font-size: 12px;
+}
+
+.shiji-receipt-note {
+  position: relative;
+  white-space: pre-wrap;
+  padding: 11px 10px 8px;
+  margin: 8px 0 10px;
+  border: 1px solid #eedfc6;
+  border-radius: 3px 7px 7px 7px;
+  background: #fff7e7;
+}
+
+.shiji-receipt-note::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 13px;
+  width: 34px;
+  height: 8px;
+  background: var(--receipt-mark);
+  transform: rotate(-4deg);
+  opacity: .6;
+}
+
+.shiji-receipt-payer {
+  color: var(--receipt-stamp);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 3px 0;
+}
+
+.shiji-receipt-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  border-top: 1px dashed #dfc6af;
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.shiji-receipt-footer span:last-child {
+  margin-left: auto;
+}
+
+.shiji-receipt-footer strong {
+  color: var(--receipt-stamp);
+  font-size: 15px;
+}
+
+@container (max-width: 230px) {
+  .shiji-receipt-puppy { width: 40px; }
+  .shiji-receipt-heading { gap: 4px; padding-inline: 8px; }
+  .shiji-receipt-body { padding-inline: 9px; }
+  .shiji-receipt-kind strong { font-size: 13px; letter-spacing: 0; }
+  .shiji-receipt-stamp { padding-inline: 4px; }
+}
+
+@container (max-width: 200px) {
+  .shiji-receipt-heading { flex-wrap: wrap; }
+  .shiji-receipt-kind { flex-basis: calc(100% - 52px); }
+  .shiji-receipt-stamp { margin-left: 44px; transform: none; padding-block: 1px; }
+  .shiji-receipt-line {
+    display: grid;
+    grid-template-columns: 29% minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .shiji-receipt-art { width: 100%; grid-row: span 2; }
+  .shiji-receipt-price { max-width: 100%; }
+}

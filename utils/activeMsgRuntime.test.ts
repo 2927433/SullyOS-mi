@@ -217,6 +217,16 @@ describe('purgeInboxArtifacts（走真库）', () => {
       'transfer', 'interaction', 'news_card', 'music_card', 'info', 'life_card', 'xhs_card',
     ]);
   });
+
+  it('拾集礼物卡虽然复用 text，但补收不能把卡片当普通文字删除', async () => {
+    const charId = 'char-purge-shiji';
+    const messageId = 'msg-shiji';
+    await DB.saveMessage({
+      charId, role: 'assistant', type: 'text', content: '小礼物',
+      metadata: { activeMsg2: { messageId }, shijiOrder: { id: 'order-1' } },
+    });
+    expect(await purgeInboxArtifacts({ charId, messageId } as any)).toEqual({ removed: 0, evidence: 1 });
+  });
 });
 
 // 回归守卫：主动消息落库时间戳一律取 sentAt（云端真正发出那一刻）。
