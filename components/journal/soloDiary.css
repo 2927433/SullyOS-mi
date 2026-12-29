@@ -1,7 +1,72 @@
-.solo-diary-panel button{cursor:pointer;border:0;background:transparent;color:inherit;font-family:inherit}
-.solo-diary-panel button:disabled{opacity:.5;cursor:wait}
-.solo-diary-panel summary{cursor:pointer;font-size:13px;line-height:1.8}
-.solo-diary-settings input:not([type=checkbox]),.solo-diary-settings select{max-width:100%;box-sizing:border-box;font-family:inherit;color:#554735;background:#fff}
-.solo-diary-settings button{cursor:pointer;white-space:normal;overflow-wrap:anywhere}
-.solo-diary-settings label{line-height:1.8}
-.solo-diary-settings{overflow-wrap:anywhere}
+.nj {
+  --cream:#fffaf1;--sheet:#fffef8;--ink:#52382d;
+  --quiet:#806755;--fern:#48604b;--sage:#dbe5cf;
+  --line:#e5d9c7;--rubber:#c48063;--cider:#a44f37;
+  --stamp:#f9e6d9;--grain:#ffffff30;--shade:#53341819;
+  position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-height:0;
+  background:var(--cream);color:var(--ink);color-scheme:light;font:14px/1.5 "PingFang SC","Microsoft YaHei",sans-serif;
+  --serif:"Songti SC","STSong","SimSun",serif;overflow-wrap:anywhere;
+}
+.nj * {box-sizing:border-box}
+.nj [hidden]{display:none!important}
+.nj :is(h1,h2,p){margin:0}
+.nj button {cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;margin:0;padding:0;border:0;font:inherit;background:transparent;color:inherit;text-align:inherit;box-shadow:none;border-radius:0;white-space:normal}
+.nj button:active {opacity:.7}
+.nj button:disabled {opacity:.38;cursor:default}
+.nj svg:not(.nj-friend) {width:19px;height:19px;flex:none}
+.nj header, .nj .nj-section, .nj .nj-foot {display:flex;align-items:center;justify-content:space-between}
+.nj header button {width:44px}
+.nj header button:first-child {margin-left:-8px}
+.nj header button:last-child {margin-right:-8px}
+.nj header h1 {font-size:20px;letter-spacing:2px;font-weight:650}
+.nj nav {display:flex;align-items:center;justify-content:center;gap:33px;margin:1px 0 18px;border-bottom:1px solid var(--line)}
+.nj nav button {position:relative;color:var(--quiet);padding:0 4px;font-size:15px}
+.nj nav button[aria-pressed=true] {color:var(--fern);font-weight:bold}
+.nj nav button[aria-pressed=true]:after {content:"";position:absolute;bottom:-1.6px;left:8px;right:8px;border-radius:4px;height:3px;background:var(--fern)}
+.nj .nj-cover {
+ display:block;isolation:isolate;position:relative;width:100%;text-align:left;
+ background:repeating-linear-gradient(90deg,transparent 0 2px,var(--grain) 2px 3px),repeating-linear-gradient(0deg,transparent 0 2px,var(--grain) 2px 3px),var(--sage);
+ border-radius:7px 18px 18px 7px;padding:27px 15px 17px 29px;
+ box-shadow:0 1px 0 var(--line),0 5px 0 var(--sheet),0 6px 0 var(--line),0 8px 0 var(--sage),0 12px 16px var(--shade);
+}
+.nj .nj-cover:after {content:"";border:1px dashed color-mix(in srgb,var(--fern) 30%,transparent);position:absolute;inset:7px 7px 7px 21px;border-radius:2px 13px 13px 2px;z-index:-1}
+.nj .nj-weave {position:absolute;inset:0 auto 0 0;width:16px;border-radius:7px 0 0 7px;background:linear-gradient(to right,#273d2c10,#36513a36 45%,#fff2 86%,#16311322);border-right:1px solid #354d3526}
+.nj .nj-ribbon {position:absolute;top:-2px;left:42%;width:16px;height:25px;background:var(--rubber);clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}
+.nj .nj-author {display:block;padding-left:4px;font:700 clamp(20px,5.8vw,24px)/1.6 var(--serif);color:var(--fern);letter-spacing:1px}
+.nj .nj-date {display:block;padding-left:5px;color:var(--fern);font-size:12px;letter-spacing:.5px;margin:5px 0 0}
+.nj .nj-friend {position:absolute;top:0;right:4.4%;width:41%;max-width:143px;height:auto;z-index:2}
+.nj .nj-paper {display:block;position:relative;background:repeating-linear-gradient(to bottom,transparent 0 26px,color-mix(in srgb,var(--line) 65%,transparent) 26px 27px) 0 23px,var(--sheet);box-shadow:0 3px 9px var(--shade);margin-top:28px;border-radius:3px 4px 9px 4px;padding:15px 16px 5px}
+.nj .nj-paper strong {display:block;font:700 18px/27px var(--serif);margin:5px 0 2px}
+.nj .nj-pin {display:inline-block;font-size:11px;border-radius:3px;color:var(--cider);background:var(--stamp);padding:3px 8px;transform:rotate(-3deg)}
+.nj .nj-lead {display:block;font:15px/27px var(--serif);color:var(--ink)}
+.nj .nj-open {display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:41px;color:var(--fern);font-size:13px;font-weight:600}
+.nj .nj-open svg {width:17px}
+.nj .nj-section {margin-top:22px}
+.nj h2 {font-size:16px;font-weight:650;letter-spacing:.6px}
+.nj .nj-section button {font-size:13px;color:var(--quiet)}
+.nj button[aria-pressed=true] svg {color:var(--cider)}
+.nj .nj-row {border-top:1px dashed var(--line);display:flex;text-align:left;justify-content:flex-start;width:100%;gap:13px;padding:11px 2px}
+.nj .nj-tile {flex:none;text-align:center;width:43px;border-radius:5px 9px 9px 5px;background:var(--stamp);color:var(--cider);font:600 21px/1 Georgia,serif;padding:6px 0}
+.nj .nj-row:nth-child(2n) .nj-tile {color:var(--fern);background:var(--sage)}
+.nj .nj-tile small {display:block;font:11px/1.4 sans-serif;margin-top:3px}
+.nj .nj-topic{flex:1;min-width:0}
+.nj .nj-topic b {display:block;font-size:15px}
+.nj .nj-topic small {display:block;font-size:13px;color:var(--quiet);margin-top:4px}
+.nj .nj-row>svg {width:16px;color:var(--quiet)}
+.nj .nj-page {background:var(--sheet);border-radius:3px 13px 13px 3px;padding:19px 18px 16px 23px;border-left:5px solid var(--sage);box-shadow:0 3px 10px var(--shade);position:relative}
+.nj .nj-page .nj-section {margin-top:0;color:var(--fern);font-size:13px}
+.nj .nj-page .nj-section button {min-width:44px}
+.nj .nj-page h2 {font:700 22px/1.5 var(--serif);margin:2px 0 14px}
+.nj .nj-prose {font:16px/30px var(--serif);background:repeating-linear-gradient(transparent 0 29px,var(--line) 29px 30px)}
+.nj .nj-prose p+p {margin-top:30px}
+.nj .nj-sign {color:var(--fern);font:italic 18px Georgia,serif;text-align:right;margin-top:18px}
+.nj .nj-foot {margin-top:12px;gap:9px;font-size:13px;color:var(--fern)}
+.nj .nj-foot button {min-width:52px}
+.nj .nj-soft {background:var(--sage);border-radius:21px;padding:0 16px;color:var(--fern);font-weight:600}
+.nj .nj-page label {font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:16px 0;border-top:1px dashed var(--line)}
+.nj :is(input,select,textarea) {font:inherit;font-size:16px;color:var(--ink);background:var(--cream);border:1px solid var(--line);padding:8px;border-radius:9px;min-width:0;max-width:100%}
+.nj textarea {display:block;width:100%;resize:vertical;line-height:1.9;margin-block:14px;border:none;background:repeating-linear-gradient(transparent 0 29px,var(--line) 29px 30px)}
+.nj .nj-hint {color:var(--quiet);font-size:13px;line-height:1.8;padding-block:10px}
+.nj .nj-by {display:inline-block;margin:10px 0 5px;padding:2px 8px;background:var(--stamp);color:var(--cider);border-radius:6px;font-size:13px}
+.nj .nj-by.nj-them {background:var(--sage);color:var(--fern)}
+@media(max-width:345px){.nj .nj-cover{padding:19px 12px 14px 24px}.nj .nj-paper{padding:12px 13px 5px}.nj .nj-date{font-size:11px}.nj .nj-row{gap:10px}}

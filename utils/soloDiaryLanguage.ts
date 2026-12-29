@@ -1,6 +1,6 @@
 export const DIARY_LANGUAGES:Record<string,string>={'zh-CN':'中文',en:'English',ja:'日本語',ko:'한국어',fr:'Français',de:'Deutsch',es:'Español',pt:'Português'};
 export function diaryTranslationLanguage(value:unknown){return typeof value==='string'&&Object.hasOwn(DIARY_LANGUAGES,value)?value:'zh-CN';}
-export interface BilingualDiary {text:string;language?:string;translation?:string;translationLanguage?:string}
+export interface BilingualDiary {text:string;title?:string;translationTitle?:string;language?:string;translation?:string;translationLanguage?:string}
 // Repair presentation errors only. Never invent truncated content.
 function repairDiaryJson(text:string){
  let out='',inside=false,escaped=false;
@@ -25,7 +25,17 @@ export function tryParseBilingualDiary(raw:string):BilingualDiary|null{
  if(!clean.startsWith('{')||!clean.endsWith('}'))return null;
  for(let attempt=0;attempt<2;attempt++){
   const candidate=attempt===0?clean:repairDiaryJson(clean);
-  try{const data=JSON.parse(candidate);if(data&&typeof data.text==='string'&&data.text.trim())return {text:data.text.trim(),language:typeof data.language==='string'?data.language:undefined,translation:typeof data.translation==='string'&&data.translation.trim()?data.translation.trim():undefined,translationLanguage:diaryTranslationLanguage(data.translationLanguage)};}catch{}
+  try{
+   const data=JSON.parse(candidate);
+   if(data&&typeof data.text==='string'&&data.text.trim())return {
+    text:data.text.trim(),
+    title:typeof data.title==='string'?data.title.trim().slice(0,100):undefined,
+    translationTitle:typeof data.translationTitle==='string'?data.translationTitle.trim().slice(0,100):undefined,
+    language:typeof data.language==='string'?data.language:undefined,
+    translation:typeof data.translation==='string'&&data.translation.trim()?data.translation.trim():undefined,
+    translationLanguage:diaryTranslationLanguage(data.translationLanguage),
+   };
+  }catch{}
  }
  return null;
 }

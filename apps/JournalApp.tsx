@@ -1,5 +1,10 @@
-import SoloDiaryPanel from '../components/journal/SoloDiaryPanel';
-import { loadCharacterContextMessages } from '../utils/chatContextRange';
+import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
+import {diaryPresetText} from '../utils/soloDiaryPresets';
+import {readSoloDiarySettings, resolveDiaryApi} from '../utils/soloDiary';
+import {collectDiaryMaterial} from '../utils/soloDiaryMaterial';
+import {getScheduleDateKey} from '../utils/scheduleTime';
+import SoloDiaryPanel, {JournalShelfNote} from '../components/journal/SoloDiaryPanel';
+
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useOS } from '../context/OSContext';
@@ -11,8 +16,8 @@ import Modal from '../components/os/Modal';
 import TokenImg from '../components/os/TokenImg';
 import { isImageValue } from '../utils/blobRef';
 import { safeResponseJson, extractJson } from '../utils/safeApi';
-import { normalizeMessageContent } from '../utils/messageFormat';
-import { injectMemoryPalace, ingestDiaryToPalace, type DiaryIngestResult } from '../utils/memoryPalace/pipeline';
+
+import { ingestDiaryToPalace, type DiaryIngestResult } from '../utils/memoryPalace/pipeline';
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { Sparkle, Archive } from '@phosphor-icons/react';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -70,12 +75,12 @@ const getLocalDateStr = () => {
 };
 
 const JournalApp: React.FC = () => {
-    const { closeApp, characters, activeCharacterId, apiConfig, addToast, userProfile, updateCharacter, memoryPalaceConfig, characterGroups, theme } = useOS();
+    const { closeApp, characters, activeCharacterId, apiPresets, addToast, userProfile, updateCharacter, memoryPalaceConfig, characterGroups, theme } = useOS();
     // 预览草稿只活在当前 JournalApp 会话里，不写 theme/localStorage。状态放在
     // App 顶层，才能在选择页、列表页与书写页之间切换时继续预览同一套 CSS。
     const [previewJournalAppearance, setPreviewJournalAppearance] = useState<JournalAppearance | undefined>();
     const effectiveJournalAppearance = previewJournalAppearance || theme.journalAppearance;
-    // 原本琥珀严格保留旧的单页结构；其它主题拥有各自的实体 / 设备版式。
+    // 默认手帐沿用单页交互，已选主题保留其独立版式。
     const effectiveJournalPreset = effectiveJournalAppearance?.preset || 'original';
     const journalUsesScrapbookLayout = effectiveJournalPreset !== 'original';
     const journalLayoutClass = journalUsesScrapbookLayout
@@ -88,11 +93,15 @@ const JournalApp: React.FC = () => {
         onCancelPreview: () => setPreviewJournalAppearance(undefined),
     };
 
+    const [side, setSide] = useState<'solo' | 'exchange'>('solo');
     const [mode, setMode] = useState<'select' | 'calendar' | 'write'>('select');
-    const [selectedChar, setSelectedChar] = useState<CharacterProfile | null>(null);
+    const [selectedId, setSelectedId] = useState<string>();
+    const selectedChar = characters.find(c=>c.id===selectedId);
     const [journalGroupId, setJournalGroupId] = useState<string>(GROUP_FILTER_ALL); // 选日记本页的分组筛选
     const [diaries, setDiaries] = useState<DiaryEntry[]>([]);
     const [currentEntry, setCurrentEntry] = useState<DiaryEntry | null>(null);
+    const view = useRef({charId:selectedChar?.id,entryId:currentEntry?.id});
+    view.current = {charId:selectedChar?.id,entryId:currentEntry?.id};
     const [selectedDate, setSelectedDate] = useState<string>(getLocalDateStr());
 
     // Onboarding popup (一次性)
@@ -132,37 +141,55 @@ const JournalApp: React.FC = () => {
     const [deletingDiary, setDeletingDiary] = useState<DiaryEntry | null>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    useLocalBackHandler(() => {
+        if (showStickerPanel) setShowStickerPanel(false);
+        else if (mode === 'write') setMode('calendar');
+        else if (mode === 'select') setMode('calendar');
+        else setSide('solo');
+        return true;
+    }, 14, !!selectedChar && (mode !== 'calendar' || side === 'exchange') && !deletingDiary && !archiveResult && !showImportModal && !deletingSticker && !(showIntro && side === 'exchange'));
+
     // --- Data Loading ---
 
     useEffect(() => {
-        if (characters.length > 0 && activeCharacterId) {
-            const initial = characters.find(c => c.id === activeCharacterId);
-            if (initial) {
-                setSelectedChar(initial);
-                setMode('calendar');
-                loadDiaries(initial.id);
-            }
-        }
-        // Load custom stickers from new journal store
         DB.getJournalStickers().then(setCustomStickers);
-    }, [activeCharacterId]);
+    }, []);
+    useEffect(() => {
+        if (!characters.length) { setMode('select'); setSelectedId(undefined); return; }
+        if (selectedChar) return;
+        const last = localStorage.getItem('journal_last_character');
+        const initial = characters.find(c => c.id === last) || characters.find(c => c.id === activeCharacterId) || characters[0];
+        setSelectedId(initial.id);
+        setMode('calendar');
+        loadDiaries(initial.id);
+    }, [characters.length]);
 
+    useEffect(() => {
+        if (selectedChar) localStorage.setItem('journal_last_character', selectedChar.id);
+    }, [selectedChar?.id]);
+
+    const requestSequence = useRef(0);
     const loadDiaries = async (charId: string) => {
+        if (mode === 'write' && view.current.charId !== charId) return;
+        const seq = ++requestSequence.current;
         const list = await DB.getDiariesByCharId(charId);
-        setDiaries(list.sort((a, b) => b.date.localeCompare(a.date)));
+        if (seq === requestSequence.current) setDiaries(list.sort((a, b) => b.date.localeCompare(a.date)));
     };
 
     const handleCharSelect = (char: CharacterProfile) => {
-        setSelectedChar(char);
+        setDiaries([]);
+        setSelectedId(char.id);
         setMode('calendar');
         loadDiaries(char.id);
     };
     useAppShortcut(ShortcutAppID.Journal, (intent, isCurrent) => {
+        const seq = ++requestSequence.current;
+        setSide('solo');
         const target = characters.find(c => c.id === intent.characterId);
-        setSelectedChar(target || null); setCurrentEntry(null); setDiaries([]);
+        setSelectedId(target?.id); setCurrentEntry(null); setDiaries([]);
         setMode(target ? 'calendar' : 'select');
         if (target) void DB.getDiariesByCharId(target.id).then(items => {
-            if (isCurrent()) setDiaries(items.sort((a, b) => b.date.localeCompare(a.date)));
+            if (isCurrent() && seq === requestSequence.current) setDiaries(items.sort((a, b) => b.date.localeCompare(a.date)));
         }).catch(() => { if (isCurrent()) addToast('日记读取失败，请重试', 'error'); });
     });
 
@@ -443,8 +470,10 @@ const JournalApp: React.FC = () => {
 
     const handleExchange = async () => {
 
-        if (!currentEntry || !selectedChar || !apiConfig.apiKey) {
-            addToast('配置错误或内容为空', 'error');
+        const apiConfig = resolveDiaryApi(readSoloDiarySettings(), apiPresets);
+        if (isThinking) return;
+        if (!currentEntry || !selectedChar || !apiConfig) {
+            addToast('请先在「TA 的手记」右上角选择日记独立方案', 'error');
             return;
         }
         if (!currentEntry.userPage.text.trim()) {
@@ -461,45 +490,27 @@ const JournalApp: React.FC = () => {
             // 生成前仍要把用户页草稿落库，但这是重写流程的内部步骤，不能冒充用户
             // 主动点了“保存”。旧代码在这里直接 saveEntry()，于是循环按钮先弹“日记已保存”。
             await saveEntry({ silent: true });
-            await injectMemoryPalace(selectedChar, undefined, currentEntry.userPage.text);
             const characterContextInput = { char: selectedChar, user: userProfile };
-            let systemPrompt = '';
 
             const styleOptions = PAPER_STYLES.map(p => p.id).join(', ');
-            const defaultStickers = DEFAULT_STICKERS.join(' ');
             const customStickerContext = customStickers.length > 0 
                 ? `Custom Stickers (Name: URL): \n${customStickers.map(s => `- ${s.name}: ${s.url}`).join('\n')}`
                 : '';
 
-            const recentMsgs = await loadCharacterContextMessages(selectedChar);
-            // 用统一的 normalizeMessageContent 把消息转成可读文本，绝不能直接塞 m.content：
-            // score_card（含上一次交换日记同步进来的卡片）的 content 是整段 JSON，里面带
-            // charAvatar 的 base64 data URL + 双方日记全文。重新生成时这张卡已在历史里，
-            // 直接 dump 原始 content 会把 base64 头像和 JSON 结构整个灌进 prompt，
-            // 造成 token 异常膨胀。normalize 后日记卡会被压成一行摘要，不再泄漏 base64/JSON。
-            const recentContext = recentMsgs.map(m => {
-                const content = normalizeMessageContent(m, selectedChar.name, userProfile.name);
-                return `[${new Date(m.timestamp).toLocaleTimeString()}] ${m.role === 'user' ? 'User' : 'You'}: ${content}`;
-            }).join('\n');
-
-            systemPrompt += `### [Exchange Diary Mode Instructions]
-你正在和用户进行【交换日记】互动。
-
-### 关键：最近发生的互动 (Recent Context)
-这是你们最近在聊天软件或见面时的对话记录。请**务必**阅读这些记录，并在日记中提及今天发生的具体事情（例如聊过的话题、去过的地方、用户发过的图片）。
-不要只写空泛的回复，还要说一些用户不知道的，你自己没有说过的想法，和你自己独立于用户经历过的今天的事情。
-[RECENT LOGS START]
-${recentContext}
-[RECENT LOGS END]
-
-### 任务
-1. 阅读用户今天的日记 (${currentEntry.date})。
-2. 以你的角色口吻写一篇**回复日记**。
-   - 首先结合上文的聊天记录，回应用户的内容。
-   - 最重要的是分享你的生活，此条为必须项**务必说至少一件用户不知道的，你今天做的事情，尽量与用户无关！用户希望看到角色完全独立的一面**。
-   - 语言风格在符合设定的基础上，应该更加书面化和诗意，不过一切以角色性格优先。
-3. 选择适合你心情的信纸和贴纸。
-
+            const localDay = getScheduleDateKey(selectedChar);
+            const day = currentEntry.date > localDay ? localDay : currentEntry.date;
+            const {logs, life, schedule} = await collectDiaryMaterial(selectedChar, userProfile, day);
+            const style = await diaryPresetText(selectedChar, userProfile);
+            const systemPrompt = `### [Exchange Diary Mode Instructions]
+你在与${userProfile.name}交换日记。读对方 ${currentEntry.date} 写的那一页，用自己的口吻写一篇回页，可以回应某个细节，或分享自己的生活和没说出口的念头。无需逐条回答或强行抒情。不要虚构共同经历，日程只提供线索。
+当天的生活和记忆
+${life}
+日程
+${schedule}
+当天互动
+${logs}
+${style}
+选择适合心情的信纸和贴纸。
 ### 关于贴纸 (Stickers)
 你可以使用默认的 Emoji，也可以使用【Custom Stickers】。
 ${customStickerContext}
@@ -528,7 +539,7 @@ Structure:
                 })
             });
 
-            if (!response.ok) throw new Error('API Error');
+            if (!response.ok) throw new Error('日记 API 返回 HTTP ' + response.status);
             const data = await safeResponseJson(response);
             let content = data.choices[0].message.content.trim();
             content = content.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -562,10 +573,12 @@ Structure:
             // 自动发送 / 同步到聊天：char 有回复 → 卡片落地到对应角色的聊天历史。
             // 重交换（同一日记重新让 char 写回复）会复用已有 chatCardMessageId 走更新而不是再创建一条。
             const synced = await syncDiaryCardToChat(updatedEntry, selectedChar);
-            setCurrentEntry(synced);
             await DB.saveDiary(synced);
-            await loadDiaries(selectedChar.id);
-            setActiveTab('char');
+            if (view.current.charId === selectedChar.id && view.current.entryId === currentEntry.id) {
+                setCurrentEntry(synced);
+                setActiveTab('char');
+            }
+            if (view.current.charId === selectedChar.id) await loadDiaries(selectedChar.id);
             addToast(isRewrite ? '角色日记已重新写好 · 已同步到聊天' : '对方已回复 · 已同步到聊天', 'success');
 
         } catch (e: any) {
@@ -578,8 +591,8 @@ Structure:
     // 手动归档: 把一条日记总结成神经链接条目 (char.memories), 跟 chatapp 的自动归档对齐 —
     //   - 开了记忆宫殿: 走副 API extractMemoriesFromBuffer 一次提取多条 MemoryNode → 节点入宫,
     //     同一组节点 bullets 化拼成 MemoryFragment 写 char.memories (mood='diary_palace')。
-    //     不再调主 API。神经链接里那条 bullets 跟宫殿节点严格一比一对应。
-    //   - 没开记忆宫殿 / 副 API 缺失 / 副 API 没提取出: 回落主 API + 升级 prompt 出 150~300 字
+    //     不再调日记 API。神经链接里那条 bullets 跟宫殿节点严格一比一对应。
+    //   - 没开记忆宫殿 / 副 API 缺失 / 副 API 没提取出: 回落日记 API + 升级 prompt 出 150~300 字
     //     散文式总结 → 写 char.memories (mood='diary')。这条沿用老路径升级版。
     //
     // mood 用 'diary_palace' / 'diary' 跟 chatapp 自动归档的 'palace' 区分,
@@ -587,7 +600,8 @@ Structure:
     // 召回链路不看 mood,只是元数据 / UI 徽章,所以两种 mood 都正常进 chat 上下文。
     const handleArchiveDiary = async (diary: DiaryEntry) => {
         if (!selectedChar || diary.isArchived) return;
-        if (!apiConfig.apiKey) { addToast('请先配置主 API', 'error'); return; }
+        const apiConfig = resolveDiaryApi(readSoloDiarySettings(), apiPresets);
+        if (!apiConfig) { addToast('请先在「TA 的手记」右上角选择日记独立方案', 'error'); return; }
         if (!diary.userPage.text.trim() && !diary.charPage?.text?.trim()) {
             addToast('日记内容为空,无法归档', 'info');
             return;
@@ -596,7 +610,7 @@ Structure:
         setArchivingId(diary.id);
         trackEvent('归档日记进神经链接');
 
-        // 主 API 散文式总结 — 当宫殿没开 / 副 API 缺失 / 提取为空时的 fallback
+        // 日记 API 散文式总结 — 当宫殿没开 / 副 API 缺失 / 提取为空时的 fallback
         const generateProseSummary = async (): Promise<string> => {
             const characterContextInput = { char: selectedChar, user: userProfile };
 
@@ -637,7 +651,7 @@ ${charPart}
                     max_tokens: 1200,
                 }),
             });
-            if (!response.ok) throw new Error(`主 API 失败 (${response.status})`);
+            if (!response.ok) throw new Error(`日记 API 失败 (${response.status})`);
             const data = await safeResponseJson(response);
             let s = (data.choices?.[0]?.message?.content || '').trim();
             s = s.replace(/^["'「『]|["'」』]$/g, '').trim();
@@ -668,7 +682,7 @@ ${charPart}
 
             // 2. 决定神经链接那条的 summary / mood
             //    宫殿成功 (status==='done' 且 nodes 非空) → bullets 化, mood='diary_palace'
-            //    其它一切情况 → 主 API 散文 fallback, mood='diary'
+            //    其它一切情况 → 日记 API 散文 fallback, mood='diary'
             let summary: string;
             let mood: string;
             let summaryOrigin: 'palace_bullets' | 'prose_fallback';
@@ -819,12 +833,12 @@ ${charPart}
                 </div>
             ) : (
                 <>
-                    <p className="text-sm">写完日记后，点击下方按钮<br/>邀请 {selectedChar?.name} 交换日记。</p>
+                    <p className="text-sm">在左边写几句，再请<br/>{selectedChar?.name} 写下回页。</p>
                     <button
                         onClick={handleExchange}
                         className="px-6 py-3 bg-amber-500 hover:bg-amber-400 text-white text-sm font-bold rounded-full shadow-[0_0_20px_rgba(245,158,11,0.3)] active:scale-95 transition-all mt-2"
                     >
-                        查看 TA 的今日
+                        邀请 TA 写回页
                     </button>
                 </>
             )}
@@ -835,7 +849,7 @@ ${charPart}
     const introModal = showIntro ? (
         <Modal
             isOpen={showIntro}
-            title="交换日记 · 更新了"
+            title="交换日记"
             onClose={dismissIntro}
             footer={
                 <button onClick={dismissIntro} className="w-full py-3 bg-amber-500 text-white font-bold rounded-2xl active:scale-95 transition-transform">
@@ -844,14 +858,8 @@ ${charPart}
             }
         >
             <div className="space-y-3 text-sm text-slate-700 leading-relaxed">
-                <p className="font-bold text-amber-700">几个新变化,先看一眼:</p>
-                <div className="rounded-2xl bg-amber-50 border border-amber-100 px-4 py-3 space-y-2">
-                    <p><span className="font-bold text-amber-700">① 自动同步聊天:</span> 角色回复了你的日记之后,会自动变成一张漂亮卡片出现在和这个角色的聊天里 —— 不用再手动发送。你之后在日记本里改文字 / 删日记,聊天里那张卡片也会跟着同步。</p>
-                    <p><span className="font-bold text-amber-700">② 单向日记不进记忆:</span> 如果你只是单方面写给角色看(没让 ta 回复),这一篇就不会进入任何记忆,按以前的方式存着就好。</p>
-                    <p><span className="font-bold text-amber-700">③ 新日记不用管归档:</span> 本次更新<b>之后</b>新写的日记走的就是上面"自动同步聊天"那条线 —— 卡片进了聊天后，系统会像处理普通消息一样自动帮你整理。不需要也<b>不应该</b>再手动归档一次。所以新日记你看不到归档入口, 这是故意的。</p>
-                    <p><span className="font-bold text-amber-700">④ 老日记还能手动归档:</span> 本次更新<b>之前</b>留下的老日记里, 如果是角色回复过的, <b>点进那篇日记, 右上角会有一个"归档"按钮</b>, 点一下就行 —— 就会把这篇日记整理进角色的记忆里，开了记忆宫殿的角色会记得更细。</p>
-                </div>
-                <p className="text-xs text-slate-400">这条提示只出现一次。</p>
+                <p>在这里写下你的一页，邀请 TA 回信。收到回页后，交换日记会同步到你们的私聊。</p>
+                <p>只想看看 TA 的日常？点「TA 的手记」就好。那些页只留在手记本里。</p>
             </div>
         </Modal>
     ) : null;
@@ -904,7 +912,7 @@ ${charPart}
                         </div>
                     ) : (
                         <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 px-3 py-2 text-[11px] text-slate-600">
-                            这次归档只进了 <b className="text-emerald-700">神经链接</b>, 用主 API 生成的散文式总结。原因看下面"记忆宫殿"那块。
+                            这次归档只进了 <b className="text-emerald-700">神经链接</b>, 用日记 API 生成的散文式总结。原因看下面"记忆宫殿"那块。
                         </div>
                     )}
 
@@ -969,16 +977,15 @@ ${charPart}
         );
     })() : null;
 
-    if (mode === 'select') {
+    if (mode === 'select' || !selectedChar) {
         return (
-            <div className={`sully-journal-root sully-journal-select h-full w-full bg-amber-50 flex flex-col font-light${journalLayoutClass}`}>
+            <div className={`${journalUsesScrapbookLayout ? "" : "nj-shelf-screen "}sully-journal-root sully-journal-select h-full w-full bg-amber-50 flex flex-col font-light${journalLayoutClass}`}>
                 <JournalAppearanceStyle appearance={effectiveJournalAppearance} />
-                {introModal}
                 {archiveResultModal}
                 <JournalThemeArtwork preset={effectiveJournalPreset} scene="select" />
                 <div className="sully-journal-header border-b border-amber-100 bg-amber-50/80 backdrop-blur-sm sticky top-0 z-20 shrink-0" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="h-12 px-6 flex items-center justify-between">
-                        <button onClick={closeApp} aria-label="返回桌面" className="sully-journal-back p-2 -ml-2 rounded-full hover:bg-amber-100/50 active:scale-90 transition-transform">
+                        <button onClick={() => selectedChar ? setMode('calendar') : closeApp()} aria-label="返回" className="sully-journal-back p-2 -ml-2 rounded-full hover:bg-amber-100/50 active:scale-90 transition-transform">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6 text-amber-900"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                         </button>
                         <span className="sully-journal-header-title font-bold text-amber-900 text-lg tracking-wide">选择日记本</span>
@@ -990,6 +997,7 @@ ${charPart}
                 <CharacterGroupFilterBar characters={characters} groups={characterGroups}
                     value={journalGroupId} onChange={setJournalGroupId} className="sully-journal-group-filter px-6 pt-4 shrink-0" />
                 <div className="sully-journal-notebook-grid p-6 grid grid-cols-2 gap-5 overflow-y-auto pb-20 no-scrollbar">
+                    {!characters.length&&<p className="col-span-2 text-center text-sm text-stone-600">添加角色后，这里会有 TA 的手记本。</p>}
                     {filterCharactersByGroup(characters, characterGroups, journalGroupId).map(c => (
                         <div key={c.id} onClick={() => handleCharSelect(c)} className="sully-journal-notebook aspect-[3/4] bg-white rounded-r-2xl rounded-l-md border-l-4 border-l-amber-800 shadow-[2px_4px_12px_rgba(0,0,0,0.08)] p-4 flex flex-col items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all relative overflow-hidden group">
                             <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/10 to-transparent"></div>
@@ -997,7 +1005,7 @@ ${charPart}
                                 <TokenImg value={c.avatar} className="w-full h-full rounded-full object-cover" />
                             </div>
                             <span className="sully-journal-notebook-name font-bold text-amber-900 text-sm">{c.name}</span>
-                            <span className="sully-journal-notebook-label text-[9px] text-amber-600 bg-amber-50 px-2 py-1 rounded-full font-mono uppercase tracking-wide">Journal</span>
+                            <span className="sully-journal-notebook-label text-[9px] text-amber-600 bg-amber-50 px-2 py-1 rounded-full font-mono uppercase tracking-wide"><JournalShelfNote id={c.id}/></span>
                         </div>
                     ))}
                 </div>
@@ -1005,9 +1013,17 @@ ${charPart}
         );
     }
 
+    if (mode === 'calendar' && selectedChar && side === 'solo') {
+        return <div className={`sully-journal-root h-full w-full relative${journalLayoutClass}`}>
+            <JournalAppearanceStyle appearance={effectiveJournalAppearance} />
+            <SoloDiaryPanel appearanceButton={<JournalAppearanceButton compact {...journalAppearanceButtonProps} />} key={selectedChar.id} char={selectedChar}
+                showShelf={()=>setMode('select')} exchange={()=>setSide('exchange')} appearance={effectiveJournalPreset}/>
+        </div>;
+    }
+
     if (mode === 'calendar' && selectedChar) {
         return (
-            <div className={`sully-journal-root sully-journal-calendar h-full w-full bg-white flex flex-col font-light relative${journalLayoutClass}`}>
+            <div className={`${journalUsesScrapbookLayout ? "" : "nj-exchange "}sully-journal-root sully-journal-calendar h-full w-full bg-white flex flex-col font-light relative${journalLayoutClass}`}>
                 <JournalAppearanceStyle appearance={effectiveJournalAppearance} />
                 {introModal}
                 {archiveResultModal}
@@ -1017,7 +1033,7 @@ ${charPart}
                          <button onClick={() => setMode('select')} aria-label="返回日记本选择" className="sully-journal-back text-white/80 hover:text-white transition-colors">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
                          </button>
-                         <JournalAppearanceButton tone="dark" compact {...journalAppearanceButtonProps} />
+                         <JournalAppearanceButton tone={journalUsesScrapbookLayout?'dark':undefined} compact {...journalAppearanceButtonProps} />
                     </div>
                     <div className="sully-journal-calendar-heading text-white">
                         <div className="sully-journal-calendar-kicker text-xs opacity-70 uppercase tracking-widest font-bold mb-1">Exchange Diary</div>
@@ -1025,8 +1041,11 @@ ${charPart}
                     </div>
                 </div>
 
+                <nav className="nj-tabs" aria-label="日记类型">
+                    <button aria-pressed="false" onClick={()=>setSide('solo')}>TA 的手记</button>
+                    <button aria-pressed="true">交换日记</button>
+                </nav>
                 <div className="sully-journal-calendar-list flex-1 overflow-y-auto p-5 pb-20 no-scrollbar">
-                    <SoloDiaryPanel key={selectedChar.id} char={selectedChar} />
                     <button onClick={() => openEntry(getLocalDateStr())} className="sully-journal-new-entry w-full py-5 mb-8 border-2 border-dashed border-amber-200 rounded-2xl text-amber-500 font-bold flex items-center justify-center gap-2 hover:bg-amber-50 active:scale-95 transition-all">
                         <span className="text-xl">+</span> 写今天的日记
                     </button>
@@ -1090,7 +1109,7 @@ ${charPart}
 
     // --- WRITE MODE ---
     return (
-        <div className={`sully-journal-root sully-journal-write h-full w-full bg-[#1a1a1a] flex flex-col relative overflow-hidden${journalLayoutClass}`}>
+        <div className={`${journalUsesScrapbookLayout ? "" : "nj-editor "}sully-journal-root sully-journal-write h-full w-full bg-[#1a1a1a] flex flex-col relative overflow-hidden${journalLayoutClass}`}>
             <JournalAppearanceStyle appearance={effectiveJournalAppearance} />
             {introModal}
             {archiveResultModal}
@@ -1103,7 +1122,7 @@ ${charPart}
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                     </button>
                     <div className="flex gap-3">
-                        <JournalAppearanceButton tone="dark" compact {...journalAppearanceButtonProps} />
+                        <JournalAppearanceButton tone={journalUsesScrapbookLayout?'dark':undefined} compact {...journalAppearanceButtonProps} />
                         {/* Toggle Char Sticker Visibility Button */}
                         {activeTab === 'char' && (
                             <button
@@ -1196,7 +1215,7 @@ ${charPart}
                         onClick={() => { setActiveTab('user'); setSelectedStickerId(null); trackEvent('切换日记页标签', { page: 'user' }); }}
                         className={`sully-journal-tab ${activeTab === 'user' ? 'sully-journal-tab-active' : ''} flex-1 py-3 rounded-2xl text-xs font-bold uppercase tracking-wider transition-all duration-300 relative overflow-hidden ${activeTab === 'user' ? 'bg-white text-black shadow-lg' : 'bg-white/5 text-white/40 hover:bg-white/10'}`}
                     >
-                        My Diary
+                        我写的
                     </button>
                     <button 
                         onClick={() => { setActiveTab('char'); setSelectedStickerId(null); trackEvent('切换日记页标签', { page: 'char' }); }}

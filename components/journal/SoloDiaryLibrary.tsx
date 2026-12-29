@@ -1,39 +1,142 @@
+import React, {useState} from 'react';
+import {BookmarkSimple, CaretLeft, CaretRight, MagnifyingGlass} from '@phosphor-icons/react';
+import {useOS} from '../../context/OSContext';
+import type {CharacterProfile} from '../../types';
+import {type SoloDiaryEntry, updateDiaryPage} from '../../utils/soloDiary';
 import {DIARY_LANGUAGES} from '../../utils/soloDiaryLanguage';
-import React,{useEffect,useRef,useState} from 'react';
-import {createPortal} from 'react-dom';
-import {useLocalBackHandler} from '../../hooks/useLocalBackHandler';
-import {diaryMonthGrid,moveDiaryMonth,filterSoloDiaries} from '../../utils/soloDiaryCalendar';
-import type {SoloDiaryEntry} from '../../utils/soloDiary';
-import './soloDiaryLibrary.css';
+import {diaryMonthGrid, moveDiaryMonth, filterSoloDiaries} from '../../utils/soloDiaryCalendar';
 
-interface Props{characterName:string;entries:SoloDiaryEntry[];today:string;closingDate:string;busy:boolean;onGenerate:(date:string,retry?:boolean)=>Promise<void>;translationLanguage:string;onTranslate:(date:string)=>Promise<void>;onClose:()=>void;onDelete:(date:string)=>Promise<void>}
-export default function SoloDiaryLibrary({characterName,entries,today,closingDate,busy,onGenerate,onClose,onDelete,onTranslate,translationLanguage}:Props){
- const [language,setLanguage]=useState<'original'|'translation'>('translation');
- const initial=entries.find(e=>e.status!=='deleted')?.date||today;
- const [month,setMonth]=useState(initial.slice(0,7)),[selected,setSelected]=useState(initial),[query,setQuery]=useState(''),[scope,setScope]=useState<'month'|'all'>('month'),[reading,setReading]=useState(false),[calendarOpen,setCalendarOpen]=useState(true),[notice,setNotice]=useState('');
- const dialog=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null);
- const entry=entries.find(e=>e.date===selected),filtered=filterSoloDiaries(entries.filter(e=>e.status!=='deleted'),query,scope==='month'&&!query?month:undefined);
- const currentText=(language==='translation'&&entry?.translation?entry.translation:entry?.text)||'';
- const done=entries.filter(e=>e.status==='done').length;
- const back=()=>{if(document.activeElement===search.current){search.current?.blur();return true;}if(reading){setReading(false);return true;}onClose();return true;};
- useLocalBackHandler(back,35);
- useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.focus();const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();back();}if(e.key==='Tab'&&dialog.current){const items=Array.from(dialog.current.querySelectorAll<HTMLElement>('button:not(:disabled),input,select,[tabindex="0"]')).filter(n=>n.getClientRects().length>0);const first=items[0],last=items[items.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);previous?.focus();};},[reading]);
- const choose=(date:string)=>{setLanguage('translation');setSelected(date);setMonth(date.slice(0,7));setReading(true);search.current?.blur();setNotice('');};
- const changeMonth=(delta:number)=>{setMonth(m=>moveDiaryMonth(m,delta));setScope('month');setReading(false);setQuery('');};
- const label=(date:string)=>`${Number(date.slice(5,7))}月${Number(date.slice(8))}日`;
- const status=(e:SoloDiaryEntry)=>e.status==='deleted'?'已删除':e.status==='done'?'已完成':e.status==='error'?'生成未完成':'生成中／待确认';
- return createPortal(<div className="solo-library-backdrop"><div ref={dialog} className={'solo-library '+(reading?'solo-library-reading':'')} role="dialog" aria-modal="true" aria-label={`${characterName}的独立日记`} tabIndex={-1}>
-  <header className="solo-library-header"><button className="solo-library-back" onClick={back} aria-label={reading?'返回日记列表':'返回交换日记'}>‹</button><div><small>PRIVATE JOURNAL</small><h2>{characterName} 的日记</h2></div><button className="solo-library-close" onClick={onClose}>完成</button></header>
-  <div className="solo-library-workspace"><aside className="solo-library-sidebar">
-   <div className="solo-library-search"><span aria-hidden="true">⌕</span><input ref={search} aria-label="搜索日记" placeholder="搜索日期、日记内容" value={query} onChange={e=>{setQuery(e.target.value);setReading(false);}}/>{query&&<button aria-label="清空搜索" onClick={()=>setQuery('')}>×</button>}</div>
-   <div className="solo-library-month"><button onClick={()=>setCalendarOpen(v=>!v)} aria-expanded={calendarOpen}>{Number(month.slice(0,4))}年 {Number(month.slice(5))}月 <span>{calendarOpen?'⌃':'⌄'}</span></button><div><button aria-label="上个月" onClick={()=>changeMonth(-1)}>‹</button><button aria-label="下个月" onClick={()=>changeMonth(1)}>›</button><button onClick={()=>{setMonth(today.slice(0,7));setSelected(today);setScope('month');setReading(false);setQuery('');}}>今天</button></div></div>
-   {calendarOpen&&<div className="solo-library-calendar" role="group" aria-label="日记月历">{['日','一','二','三','四','五','六'].map(day=><span className="solo-library-week" key={day}>{day}</span>)}{diaryMonthGrid(month).map((date,index)=>{if(!date)return <span key={'empty'+index}/>;const item=entries.find(e=>e.date===date&&e.status!=='deleted');return <button key={date} aria-label={date+(item?'，'+status(item):'，暂无日记')} aria-pressed={selected===date} className={(selected===date?'selected ':'')+(date===today?'today':'')} onClick={()=>choose(date)}>{Number(date.slice(8))}<i className={item?.status||'none'}/></button>;})}</div>}
-   <div className="solo-library-list-heading"><div><button className={scope==='month'?'active':''} onClick={()=>{setScope('month');setQuery('');}}>本月</button><button className={scope==='all'?'active':''} onClick={()=>setScope('all')}>全部</button></div><span>{query?'搜索结果 ':''}{filtered.length} 篇</span></div>
-   <div className="solo-library-list">{filtered.length===0?<div className="solo-library-empty">{query?'没有找到匹配的日记。':'这个月还没有日记。'}<br/><button onClick={()=>{setScope('all');setQuery('');}}>查看全部历史</button></div>:filtered.map(item=><button key={item.date} className={'solo-library-list-item '+(selected===item.date?'selected':'')} onClick={()=>choose(item.date)}><div><strong>{label(item.date)}</strong><small>{item.date.slice(0,4)} · {status(item)}</small></div><p>{(item.translation||item.text)?.trim().split('\n').find(Boolean)||item.error||'文章正在生成，稍后再来看看。'}</p></button>)}</div>
-   <footer className="solo-library-stats">已收藏 {done} 篇日记 · 按角色独立保存</footer>
-  </aside><section className="solo-library-page" aria-label="日记正文"><div className="solo-library-page-scroll"><div className="solo-library-page-date">{selected.replaceAll('-',' / ')}</div><h3>{label(selected)}<span>的手记</span></h3>
-   {entry?.status==='done'?<><div className="solo-library-paper-meta">{characterName} · 私人日记</div><div className="solo-library-languages"><button aria-pressed={language==='original'||!entry.translation} onClick={()=>setLanguage('original')}>原文 {entry.language&&'· '+(DIARY_LANGUAGES[entry.language]||entry.language)}</button>{entry.translation?<button aria-pressed={language==='translation'} onClick={()=>setLanguage('translation')}>{DIARY_LANGUAGES[entry.translationLanguage||'zh-CN']||'译文'}</button>:<button disabled={busy} onClick={()=>{void onTranslate(selected);setLanguage('translation');}}>{busy?'正在补译…':'补充'+(DIARY_LANGUAGES[translationLanguage]||'中文')+'译文'}</button>}</div>{!entry.translation&&<p className="solo-library-notice">此篇尚无译文。补译会调用日记 API，保留原文；失败后需手动重试。</p>}<article lang={language==='translation'&&entry.translation?entry.translationLanguage:entry.language}>{currentText}</article><div className="solo-library-tools"><button onClick={async()=>{try{await navigator.clipboard.writeText(currentText);setNotice('正文已复制');}catch{setNotice('无法读取剪贴板权限，可长按正文复制');}}}>复制正文</button><button onClick={()=>{const blob=new Blob([`${characterName} · ${entry.date}\n\n${currentText}`],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`日记-${entry.date}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>导出 TXT</button><button className="danger" onClick={async()=>{if(window.confirm('仅删除这篇独立日记，不能撤销。原交换日记不受影响。')){try{await onDelete(entry.date);setNotice('这篇日记已删除');}catch{setNotice('删除失败，日记保留，请重试');}}}}>删除</button></div></>:entry?<div className="solo-library-empty"><h4>{status(entry)}</h4><p>{entry.status==='deleted'?'这篇文章已删除，不会自动重新生成。':entry.error||'请求已发出。若页面曾被关闭，请检查接口日志后再决定是否重试。'}</p><button disabled={busy} onClick={()=>{if(window.confirm('将发起新的 API 请求，可能计费。确认重新生成？'))void onGenerate(selected,true);}}>确认后重试</button></div>:<div className="solo-library-empty"><div className="solo-library-empty-mark">✧</div><h4>这一天，还没有留下文字</h4><p>有日记的日期下方会亮起小圆点。可以选择其它日期，或从左侧列表查看历史。</p>{selected===closingDate&&<button disabled={busy} onClick={()=>void onGenerate(closingDate)}>{busy?'正在写作…':'为这个收尾日写一篇'}</button>}</div>}
-   {notice&&<p role="status" className="solo-library-notice">{notice}</p>}
-  </div><footer className="solo-library-page-footer"><span>不需要交换，也值得被记下。</span><button disabled={busy} onClick={()=>{choose(closingDate);void onGenerate(closingDate);}}>{busy?'正在写…':'写最近一个收尾日'}</button></footer></section></div>
- </div></div>,document.body);
+const weekdays='日一二三四五六';
+export function formattedDay(date:string) {
+  return Number(date.slice(5,7))+' 月 '+Number(date.slice(8))+' 日　周'+weekdays[new Date(date+'T12:00:00Z').getUTCDay()];
+}
+export const pageText=(e:SoloDiaryEntry,translated:boolean)=> (translated&&e.translation)||e.text||'';
+export const pageTitle=(e:SoloDiaryEntry,translated:boolean)=>
+  (translated&&e.translation&&e.translationTitle)||e.title||formattedDay(e.date)+'的随笔';
+
+export function DiaryRow({entry,translated,open}:{entry:SoloDiaryEntry;translated:boolean;open:(date:string)=>void}){
+  const date=entry.date;
+  const done=entry.status==='done';
+  return <button className="nj-row" onClick={()=>open(date)}>
+    <span className="nj-tile">{date.slice(8)}<small>{Number(date.slice(5,7))} 月</small></span>
+    <span className="nj-topic">
+      <b>{done?pageTitle(entry,translated):entry.status==='writing'?'正在落笔…':'这一页还没写完'}</b>
+      <small>{date.slice(0,4)} · {done?pageText(entry,translated):entry.error||'查看写作进度'}</small>
+    </span>
+    {done&&!entry.readAt&&<span className="nj-unread" aria-label="未读"/>}
+    {entry.favorite?<BookmarkSimple weight="fill" aria-label="已夹书签"/>:<CaretRight/>}
+  </button>;
+}
+
+interface LibraryProps {
+  entries:Record<string,SoloDiaryEntry>; today:string; closing:string;
+  open:(date:string)=>void; translated:boolean; favorite:boolean; hidden:boolean;
+}
+
+export default function SoloDiaryLibrary({entries,today,closing,open,translated,favorite,hidden}:LibraryProps) {
+  const [month,setMonth]=useState(today.slice(0,7));
+  const [query,setQuery]=useState('');
+  const [bookmarks,setBookmarks]=useState(favorite);
+  const [all,setAll]=useState(true);
+  const [limit,setLimit]=useState(30);
+  const rows=filterSoloDiaries(Object.values(entries).filter(e=>e.status!=='deleted'&&(!bookmarks||e.favorite)),query,
+    all||query.trim()?undefined:month);
+  const move=(delta:number)=>{setMonth(moveDiaryMonth(month,delta));setAll(false);setQuery('');};
+  return <main className="nj-scroll no-scrollbar" hidden={hidden}>
+    <label className="nj-find"><MagnifyingGlass/><input type="search" placeholder="找日期、标题或日记里的话" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    {!query.trim()&&<>
+      <div className="nj-page nj-month">
+        <div className="nj-section">
+          <button aria-label="上个月" onClick={()=>move(-1)}><CaretLeft/></button>
+          <b>{month.slice(0,4)} 年 {Number(month.slice(5))} 月</b>
+          <button aria-label="下个月" disabled={month>=today.slice(0,7)} onClick={()=>move(1)}><CaretRight/></button>
+        </div>
+        <div className="nj-days">
+          {[...weekdays].map(w=><span key={w}>{w}</span>)}
+          {diaryMonthGrid(month).map((date,i)=>date?
+            <button key={date} disabled={date>today} data-status={entries[date]?.status}
+              aria-label={date} aria-current={date===today?'date':undefined} onClick={()=>open(date)}>
+              {Number(date.slice(8))}{entries[date]?.favorite&&<BookmarkSimple weight="fill"/>}
+            </button>:<span key={i}/>)}
+        </div>
+      </div>
+      <p className="nj-hint">有圆点的日子已经写过。点一个空白日期，就能补写当天的手记。</p>
+      <label className="nj-pick">跳到某天<input aria-label="跳到某天" type="date" max={today} defaultValue={closing}
+        onChange={e=>{const d=e.target.value;if(d&&d<=today){setMonth(d.slice(0,7));setAll(false);open(d);}}}/>
+        <button onClick={()=>open(closing)}>最近收尾日</button></label>
+    </>}
+    <div className="nj-section">
+      {query.trim()?<h2>找到 {rows.length} 页</h2>:<div className="nj-actions">
+        <button aria-pressed={all} onClick={()=>setAll(true)}>全部</button>
+        <button aria-pressed={!all} onClick={()=>setAll(false)}>当月</button>
+      </div>}
+      <button aria-pressed={bookmarks} onClick={()=>setBookmarks(!bookmarks)}><BookmarkSimple weight={bookmarks?'fill':'regular'}/>书签</button>
+    </div>
+    {rows.slice(0,limit).map(entry=><DiaryRow key={entry.date} {...{entry,translated,open}}/>)}
+    {rows.length>limit&&<button className="nj-all" onClick={()=>setLimit(limit+30)}>再翻几页</button>}
+    {!rows.length&&<p className="nj-hint">这里还没有找到手记。</p>}
+  </main>;
+}
+
+interface ReaderProps extends Pick<LibraryProps,'open'|'entries'|'translated'> {
+  char:CharacterProfile; reading:string; chooseLanguage:(value:boolean)=>void;
+  write:(date:string,retry?:boolean,translate?:boolean)=>Promise<void>;
+  font:number; busy:boolean; hasApi:boolean; target:string; now:Date; back:()=>void;
+}
+
+export function DiaryReader({char,entries,reading,translated,chooseLanguage,open,write,busy,hasApi,target,now,back,font}:ReaderProps) {
+  const {addToast}=useOS();
+  const entry=entries[reading];
+  const days=Object.values(entries).filter(e=>e.status==='done').map(e=>e.date).sort();
+  const previous=days.filter(d=>d<reading).pop(),next=days.find(d=>d>reading);
+  const mutation=async(action:'bookmark'|'delete')=>{
+    if(action==='delete'&&!window.confirm('删除这一页手记？删除后不会自动重写，交换日记会保留。'))return;
+    try{await updateDiaryPage(char.id,reading,action);if(action==='delete')back();}
+    catch{addToast('没有保存这次更改，请重试','error');}
+  };
+  const pending=entry?.status==='writing'&&now.getTime()-entry.startedAt<240000;
+  const translating=entry?.translationStatus==='writing'&&now.getTime()-(entry.translationStartedAt||0)<240000;
+  const text=entry?pageText(entry,translated):'';
+  const download=()=>{
+    const url=URL.createObjectURL(new Blob([char.name+' · '+reading+'\n\n'+text],{type:'text/plain;charset=utf-8'}));
+    const a=document.createElement('a');
+    a.href=url;a.download='手记-'+reading+'.txt';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  const original=!translated||!entry?.translation;
+  return <>
+    <article className="nj-page">
+      <div className="nj-section">
+        <span>{reading.slice(0,4)} 年 {formattedDay(reading)}</span>
+        {entry?.status==='done'&&<button aria-label="夹书签" aria-pressed={!!entry.favorite} onClick={()=>void mutation('bookmark')}>
+          <BookmarkSimple weight={entry.favorite?'fill':'regular'}/>
+        </button>}
+      </div>
+      {entry?.status==='done'?<>
+        <h2>{pageTitle(entry,translated)}</h2>
+        <div className="nj-prose" style={{fontSize:font}} lang={original?entry.language:entry.translationLanguage}>{text}</div>
+        <p className="nj-sign">{char.name}</p>
+      </>:<>
+        <h2>{pending?'笔尖还在沙沙响…':entry?.status==='deleted'?'这页已经取下':entry?'这一页还没写完':'留给这一天'}</h2>
+        <p className="nj-hint">{pending?'可以先翻翻别的页。':entry?.error||(entry?.status==='writing'?'之前的请求可能已计费，请先核对接口日志。':
+          '只参考 '+char.name+' 截至这一天的生活。每次写作会调用一次独立日记 API，原文和译文一起写好。')}</p>
+        {!pending&&<button className="nj-soft" disabled={busy} onClick={()=>void write(reading,!!entry)}>
+          {!hasApi?'选择独立日记 API':entry?'重新写这一页':'写这一天'}</button>}
+      </>}
+    </article>
+    {entry?.status==='done'&&<>
+      <div className="nj-foot">
+        <button disabled={!previous} onClick={()=>previous&&open(previous)}><CaretLeft/>前一篇</button>
+        {entry.translation?<button className="nj-soft" onClick={()=>chooseLanguage(original)}>{original?'看译文':'看原文'}</button>:
+          <button className="nj-soft" disabled={busy||translating} onClick={()=>void write(reading,false,true)}>{translating?'正在补译…':'补译 · '+DIARY_LANGUAGES[target]}</button>}
+        <button disabled={!next} onClick={()=>next&&open(next)}>后一篇<CaretRight/></button>
+      </div>
+      {!entry.translation&&<p className="nj-hint">这页只有原文，补译会单独调用一次日记 API 并保存译文。</p>}
+      <div className="nj-foot nj-tools">
+        <button onClick={async()=>{try{await navigator.clipboard.writeText(text);addToast('已复制正文','success');}catch{addToast('请长按正文复制','info');}}}>复制正文</button>
+        <button onClick={download}>导出 TXT</button>
+        <button onClick={()=>void mutation('delete')}>删除本页</button>
+      </div>
+    </>}
+  </>;
 }

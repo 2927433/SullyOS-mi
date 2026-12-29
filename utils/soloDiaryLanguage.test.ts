@@ -6,7 +6,7 @@ import {DB} from './db';
 describe('bilingual diary and automatic eligibility',()=>{
  it('stores two languages from one response and preserves legacy plain text',()=>{expect(parseBilingualDiary('```json\n{"text":"Rain stopped.","translation":"雨停了。","language":"en","translationLanguage":"zh-CN"}\n```')).toMatchObject({text:'Rain stopped.',translation:'雨停了。',language:'en'});expect(parseBilingualDiary('Old English diary.')).toEqual({text:'Old English diary.'});});
  it('uses the character timezone, shows why first-day pre-closing work is not due, and skips completed work',()=>{
-  const char={customTimezoneEnabled:true,customTimezone:'America/New_York'} as any,rule={enabled:true,endTime:'23:00',enabledAt:Date.parse('2026-10-16T14:00:00Z')};
+  const char={customTimezoneEnabled:true,customTimezone:'America/New_York'} as any,rule={enabled:true,mode:'daily' as const,endTime:'23:00',enabledAt:Date.parse('2026-10-16T14:00:00Z')};
   expect(diaryAutomationState(char,rule,{},new Date('2026-10-16T15:00:00Z')).message).toContain('首个收尾日');
   expect(diaryAutomationState(char,rule,{},new Date('2026-10-17T03:00:00Z'))).toMatchObject({due:true,date:'2026-10-16'});
   expect(diaryAutomationState(char,rule,{'2026-10-16':{status:'done'}as any},new Date('2026-10-17T03:00:00Z')).due).toBe(false);

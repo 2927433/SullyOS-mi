@@ -1,5 +1,4 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-vi.mock('./context',()=>({ContextBuilder:{buildCharacterRequest:vi.fn(async(_char:any,messages:any)=>messages)}}));
 vi.mock('./chatContextRange',()=>({loadCharacterContextMessages:vi.fn(async()=>[])}));
 import {DB} from './db';
 import {diaryDateAt,generateSoloDiary,readSoloDiaries,soloDiaryKey,soloDiaryPrompt} from './soloDiary';

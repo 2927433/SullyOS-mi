@@ -12,6 +12,7 @@ import { shouldShowAnniversaryGift, markAnniversaryGiftSeen } from '../utils/ann
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { IMPORT_IN_PROGRESS_KEY, useOS } from '../context/OSContext';
 import StatusBar from './os/StatusBar';
+import SoloDiaryRuntime from './journal/SoloDiaryRuntime';
 import { SARModuleMonitor } from './sar/SARModuleMonitor';
 import Launcher from '../apps/Launcher';
 import CompanionLockChrome from './os/CompanionLockChrome';
@@ -1142,6 +1143,7 @@ const PhoneShell: React.FC = () => {
           <GlobalMiniPlayer />
           <NavigationBall />
           {!isLocked && <SARModuleMonitor />}
+          {isDataLoaded && !isLocked && <SoloDiaryRuntime />}
 
           {/* Overlays: 人格模拟生成全局指示条 */}
           <PersonaSimIndicator />

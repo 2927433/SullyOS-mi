@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, DownloadSimple, FloppyDisk, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
+import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
 import {
     deletePromptPreset,
     exportPromptPresets,
@@ -20,6 +21,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'schedule', label: '日程', subtitle: '日程、主动消息和生活节奏', emoji: '🗓️' },
     { id: 'emotion', label: '情绪', subtitle: '情绪评估和内心状态的表达方式', emoji: '🌙' },
     { id: 'date', label: '线下见面', subtitle: '线下见面时的文风和行为规则', emoji: '🌷' },
+    { id: 'diary', label: '日记', subtitle: 'TA 的手记和交换日记回页', emoji: '🐿️' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -40,6 +42,7 @@ const PresetApp: React.FC = () => {
     const [presets, setPresets] = useState<PromptPreset[]>([]);
     const [module, setModule] = useState<PresetModule>('chat');
     const [scope, setScope] = useState<'global' | 'character'>('global');
+    const [characterId, setCharacterId] = useState(activeCharacterId || '');
     const [editingId, setEditingId] = useState<string | null>(null);
     const [name, setName] = useState('');
     const [text, setText] = useState('');
@@ -48,8 +51,8 @@ const PresetApp: React.FC = () => {
     const [busy, setBusy] = useState(false);
 
     const currentCharacter = useMemo(
-        () => characters.find(character => character.id === activeCharacterId),
-        [characters, activeCharacterId],
+        () => characters.find(character => character.id === characterId),
+        [characters, characterId],
     );
 
     const refresh = useCallback(async () => {
@@ -65,17 +68,25 @@ const PresetApp: React.FC = () => {
 
     const visiblePresets = useMemo(() => presets.filter(item => (
         (item.modules?.includes(module) || item.module === module)
-        && item.scope === scope
-        && (scope !== 'character' || item.characterId === activeCharacterId)
-    )), [presets, module, scope, activeCharacterId]);
+        && (scope === 'character' ? item.scope === 'character' && item.characterId === characterId : item.scope !== 'character')
+    )), [presets, module, scope, characterId]);
 
-    const resetEditor = useCallback(() => {
+    const resetEditor = useCallback((nextModule: PresetModule) => {
         setEditingId(null);
         setName('');
         setText('');
         setEnabled(false);
-        setSelectedModules([module]);
+        setSelectedModules([nextModule]);
     }, []);
+
+    useEffect(() => {
+        const target = consumeDiaryPresetTarget();
+        if (target === undefined) return;
+        setModule('diary');
+        setCharacterId(target);
+        setScope(target ? 'character' : 'global');
+        resetEditor('diary');
+    }, [resetEditor]);
 
     const editPreset = (preset: PromptPreset) => {
         setEditingId(preset.id);
@@ -87,15 +98,15 @@ const PresetApp: React.FC = () => {
     };
 
     const startNew = () => {
-        resetEditor();
+        resetEditor(module);
         setName(`${moduleMeta(module).label}预设`);
     };
 
     const handleSave = async () => {
         if (!name.trim()) { addToast('请先填写预设名称', 'error'); return; }
         if (!text.trim()) { addToast('提示词内容还是空的', 'error'); return; }
-        if (scope === 'character' && !activeCharacterId) {
-            addToast('当前没有选中的角色，暂时只能保存全局预设', 'error');
+        if (scope === 'character' && !currentCharacter) {
+            addToast('请先选择角色', 'error');
             return;
         }
         if (selectedModules.length === 0) {
@@ -111,11 +122,11 @@ const PresetApp: React.FC = () => {
                 enabled,
                 scope,
                 modules: selectedModules,
-                characterId: scope === 'character' ? activeCharacterId : undefined,
+                characterId: scope === 'character' ? characterId : undefined,
             });
             await refresh();
             addToast('预设已保存', 'success');
-            resetEditor();
+            resetEditor(module);
         } catch (error) {
             console.error('[PresetApp] save failed', error);
             addToast('预设保存失败', 'error');
@@ -138,7 +149,7 @@ const PresetApp: React.FC = () => {
         setBusy(true);
         try {
             await deletePromptPreset(preset.id);
-            if (editingId === preset.id) resetEditor();
+            if (editingId === preset.id) resetEditor(module);
             await refresh();
             addToast('预设已删除', 'success');
         } catch (error) {
@@ -174,8 +185,6 @@ const PresetApp: React.FC = () => {
         } finally { setBusy(false); }
     };
 
-    const activeName = currentCharacter?.name || '当前角色';
-
     return (
         <div className="h-full w-full overflow-hidden bg-[#fffaf5] text-[#523d36] flex flex-col">
             <header className="shrink-0 px-5 pt-5 pb-3 border-b border-[#ead8cc] bg-[#fffaf5]/95 backdrop-blur">
@@ -195,7 +204,7 @@ const PresetApp: React.FC = () => {
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
                 <div className="grid grid-cols-2 gap-2">
                     {MODULES.map(item => (
-                        <button key={item.id} type="button" onClick={() => { setModule(item.id); resetEditor(); }}
+                        <button key={item.id} type="button" aria-pressed={module === item.id} onClick={() => { setModule(item.id); resetEditor(item.id); }}
                             className={`text-left rounded-2xl border p-3 transition ${module === item.id ? 'bg-[#f4dfd2] border-[#c88b70] shadow-sm' : 'bg-white/70 border-[#ead8cc]'}`}>
                             <div className="text-lg">{item.emoji}</div>
                             <div className="font-semibold text-sm mt-1">{item.label}</div>
@@ -207,10 +216,10 @@ const PresetApp: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/70 border border-[#ead8cc] p-2">
                     <div className="flex gap-1">
                         {(['global', 'character'] as const).map(item => (
-                            <button key={item} type="button" onClick={() => { setScope(item); resetEditor(); }}
-                                disabled={item === 'character' && !activeCharacterId}
+                            <button key={item} type="button" aria-pressed={scope === item} onClick={() => { setScope(item); resetEditor(module); }}
+                                disabled={item === 'character' && !characters.length}
                                 className={`px-3 py-1.5 rounded-xl text-xs ${scope === item ? 'bg-[#8e6253] text-white' : 'text-[#8e6253]'} disabled:opacity-40`}>
-                                {item === 'global' ? '全局' : `当前角色·${activeName}`}
+                                {item === 'global' ? '全局' : '指定角色'}
                             </button>
                         ))}
                     </div>
@@ -220,6 +229,19 @@ const PresetApp: React.FC = () => {
                         <input ref={fileInputRef} type="file" accept="application/json,.json" onChange={handleImportFile} className="hidden" />
                     </div>
                 </div>
+                {scope === 'character' && (
+                    <select aria-label="选择预设角色" value={currentCharacter?.id || ''}
+                        onChange={event => { setCharacterId(event.target.value); resetEditor(module); }}
+                        className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm">
+                        <option value="" disabled>选择角色</option>
+                        {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
+                    </select>
+                )}
+                {module === 'diary' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        全局和指定角色的日记预设会一起生效。只勾选「日记」时，不影响私聊。用 {'{{char}}'} 和 {'{{user}}'} 代入角色和你的名字。
+                    </p>
+                )}
 
                 <section className="rounded-2xl bg-white/75 border border-[#ead8cc] p-3 space-y-2">
                     <div className="flex items-center justify-between">
@@ -248,9 +270,9 @@ const PresetApp: React.FC = () => {
                 <section className="rounded-2xl bg-white/75 border border-[#ead8cc] p-3 space-y-3">
                     <div className="flex items-center justify-between">
                         <h2 className="font-semibold text-sm">{editingId ? '编辑预设' : '新建预设'}</h2>
-                        {editingId && <button type="button" onClick={resetEditor} className="text-xs text-[#a98779]">取消编辑</button>}
+                        {editingId && <button type="button" onClick={() => resetEditor(module)} className="text-xs text-[#a98779]">取消编辑</button>}
                     </div>
-                    <input value={name} onChange={event => setName(event.target.value)} placeholder="预设名称，例如：去八股·聊天" maxLength={120}
+                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
                         className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
                     <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
                         className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />
@@ -276,9 +298,6 @@ const PresetApp: React.FC = () => {
                     </button>
                 </section>
 
-                <div className="rounded-xl bg-[#fff3e9] border border-[#f1d9c8] p-3 text-[11px] text-[#9a7567] leading-relaxed">
-                    当前版本只新增保存和管理入口。聊天、查手机心声、日程和情绪的读取桥接会单独接入，未启用预设时原有行为保持不变。记忆宫殿不会读取这里的内容。
-                </div>
             </div>
         </div>
     );
