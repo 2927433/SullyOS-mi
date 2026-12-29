@@ -1,0 +1,40 @@
+.plan-app .plan-life-entry {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  margin-top: 11px; padding: 8px 14px; min-height: 44px;
+  background: #f0f2e3; border: 1px solid #e0e6cd; border-radius: 15px;
+  color: #4a6240; font-weight: 650; font-size: 14px;
+}
+.plan-life-entry span { margin-left: auto; font-size: 13px; font-weight: 500 }
+.plan-life-entry + .plan-section { margin-top: 12px }
+.plan-life-settings { font-size: 14px }
+.plan-app .plan-life-settings > * + * { margin-top: 12px }
+.plan-life-settings p { color: var(--muted) }
+.plan-life-settings strong { color: var(--ink) }
+.plan-life-modes { display: grid; gap: 9px }
+.plan-life-modes label {
+  display: grid; align-items: center; gap: 11px; cursor: pointer;
+  grid-template-columns: 23px minmax(0,1fr) 19px;
+  border-radius: 17px; border: 1px solid var(--line); padding: 13px;
+}
+.plan-life-modes label.selected { border-color: #cf9066; background: #fff1dd }
+.plan-life-modes svg { color: var(--accent) }
+.plan-life-modes label:nth-child(2) svg { color: var(--sage) }
+.plan-life-modes label:nth-child(3) svg { color: #7a668d }
+.plan-life-modes input {
+  appearance: auto; width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer;
+}
+.plan-life-settings small { display: block; line-height: 1.6; font-size: 13px }
+.plan-life-modes small { margin-top: 3px }
+.plan-life-api { display: block; font-weight: 650 }
+.plan-life-api span { display: block; margin-top: 5px; position: relative }
+.plan-life-api select {
+  display: block; width: 100%; appearance: none; font-weight: 400; font-size: 16px; cursor: pointer;
+  background: #fffaf2; border: 1px solid var(--line); border-radius: 13px; min-height: 44px;
+  padding: 8px 34px 8px 12px; text-overflow: ellipsis;
+}
+.plan-life-api svg { position: absolute; right: 12px; top: calc(50% - 7px); pointer-events: none }
+.plan-life-settings [role="alert"] { color: #a7402a; font-size: 13px }
+@media (max-height: 650px) {
+  .plan-life-modes label { padding: 8px 10px; gap: 8px }
+  .plan-life-modes small { font-size: 12px; line-height: 1.4 }
+}

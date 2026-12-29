@@ -775,6 +775,7 @@ export interface SlotTheater {
 }
 
 export interface ScheduleSlot {
+    planId?: string;      // 角色日程中对应的长期计划 ID，安排本身不代表有进展
     startTime: string;    // "08:00"
     activity: string;     // "晨跑"
     description?: string; // "在河边慢跑"

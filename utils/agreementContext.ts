@@ -30,7 +30,11 @@ const ownActive = (agreements: Agreement[], charId: string, now: Date, options: 
 const formatAgreement = (item: Agreement) => {
     const date = item.date ? `；日期：${item.date}${item.plannedTime ? ` ${item.plannedTime}` : ''}` : '';
     const kind = item.kind === 'plan' ? '长期计划' : '日程';
-    return `- ${kind}：${item.title}；进度：${Math.max(0, Math.min(100, item.progress))}%${date}${item.description ? `；说明：${item.description}` : ''}`;
+    const latest = item.checkins?.[item.checkins.length - 1];
+    // A silent check-in has no matching chat message. Share only its most recent result.
+    const activity = latest?.id?.startsWith('checkin-life-') && latest.note
+        ? '；' + latest.date + ' 记下：' + latest.note.slice(0, 70) : '';
+    return `- ${kind}：${item.title}；进度：${Math.max(0, Math.min(100, item.progress))}%${date}${item.description ? `；说明：${item.description}` : ''}${activity}`;
 };
 
 export function renderCharacterAgreements(agreements: Agreement[], charId: string, now = new Date(), options?: AgreementContextOptions): string {

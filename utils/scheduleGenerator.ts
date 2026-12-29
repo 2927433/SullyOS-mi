@@ -11,6 +11,8 @@ import { loadCharacterContextRange } from './chatContextRange';
 import { ChatPrompts } from './chatPrompts';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
 import { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
+import { getPlanLifePreferences } from './planLife';
+import { schedulePlanLinks } from './planLifeSchedule';
 import {buildHomeSchedulePrompt, hasHomeSchedulePositions, parseHomePosition} from './homeSchedule';
 
 export { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
@@ -283,9 +285,12 @@ export async function generateDailyScheduleForChar(
     // Only this character's last seven calendar days; re-rolls also compare today's old plan.
     const recentSchedules = await loadScheduleDiversityHistory(char.id,today,forceRegenerate).catch(()=>[]);
     const diversityPrompt = buildScheduleDiversityPrompt(char,today,recentSchedules);
+    const life = getPlanLifePreferences(char.id);
+    const planLinks = schedulePlanLinks(life.mode === 'chat' || !life.presetId
+        ? [] : await DB.getAgreementsByCharId(char.id).catch(() => []), char.id);
     const prompt = (style === 'mindful'
         ? buildMindfulPrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)
-        : buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)) + homePrompt + diversityPrompt;
+        : buildLifestylePrompt('', char, userProfile, today, dayOfWeek, chatHistoryBlock)) + homePrompt + diversityPrompt + planLinks.prompt;
 
     try {
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -319,7 +324,9 @@ export async function generateDailyScheduleForChar(
         }
         const slots: ScheduleSlot[] = (parsed.slots || []).map((s: any) => {
             const homePosition = parseHomePosition(s.homePosition, char);
+            const planId = s.startTime && planLinks.resolve(s.planId);
             return {
+            ...(planId ? { planId } : {}),
             startTime: s.startTime || '00:00',
             activity: s.activity || '',
             description: s.description,

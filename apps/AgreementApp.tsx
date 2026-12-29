@@ -16,6 +16,7 @@ import { fitEditorViewport } from '../utils/fitEditorViewport';
 import { JournalBear } from './PlanIllustrations';
 import { colors, coverStyle, Cover, dateLabel, Progress } from '../components/plan/PlanVisuals';
 import PlanCalendar from './PlanCalendar';
+import { PlanLifeEntry, PlanLifeSettings } from './PlanLifeSettings';
 import './AgreementApp.css';
 
 const changedEvent = 'sully:agreements-changed';
@@ -24,7 +25,7 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 type OpenItem = (item: Agreement) => void;
-type Panel = { type: 'read'; id: string } | { type: 'edit'; draft: Agreement };
+type Panel = { type: 'read'; id: string } | { type: 'edit'; draft: Agreement } | { type: 'life' };
 type Filter = 'all' | Agreement['kind'];
 
 const compressCover = (file: File): Promise<string> => new Promise((resolve, reject) => {
@@ -106,13 +107,14 @@ function Schedules({ items, today, onOpen }: { items: Agreement[]; today: string
   </section>)}</>;
 }
 
-function Journal({ schedules, plans, today, picker, onOpen, onAll }: {
+function Journal({ schedules, plans, today, picker, life, onOpen, onAll }: {
   schedules: Agreement[]; plans: Agreement[]; today: string; picker: React.ReactNode; onOpen: OpenItem;
-  onAll: (filter: Filter) => void;
+  life: React.ReactNode; onAll: (filter: Filter) => void;
 }) {
   const appointments = schedules.filter(item => item.date === today);
   return <>
     <Hero today={today} count={appointments.length} total={plans.length} picker={picker} />
+    {life}
     <section className="plan-section">
       <div className="plan-heading">
         <h2><Clock weight="duotone" />今日安排</h2>
@@ -461,7 +463,8 @@ function NotebookPage({ character, characters, onChange, entry, clearEntry }: {
             <p className="plan-empty">还没有写下日程。</p> :
           filter === 'plan' ? plans.length ? plans.map(row => <PlanCard key={row.id} item={row} onOpen={open} />) :
             <p className="plan-empty">还没有长期计划。</p> :
-          <Journal schedules={schedules} plans={plans} today={today} picker={picker} onOpen={open} onAll={setFilter} />}
+          <Journal schedules={schedules} plans={plans} today={today} picker={picker} onOpen={open} onAll={setFilter}
+            life={<PlanLifeEntry character={character} open={() => setPanel({ type: 'life' })} />} />}
       </div>
     </main>
     <nav className="plan-nav" aria-label="手帐导航">
@@ -469,6 +472,9 @@ function NotebookPage({ character, characters, onChange, entry, clearEntry }: {
         <span><Icon size={23} weight={tab === key ? 'duotone' : 'regular'} /></span>{label}
       </button>)}
     </nav>
+    {panel?.type === 'life' && <PlanSheet title="自主生活" close={closePanel}>
+      <PlanLifeSettings character={character} close={closePanel} />
+    </PlanSheet>}
     {item && <PlanSheet title={item.kind === 'plan' ? '计划详情' : '日程详情'} close={closePanel}>
       <Detail item={item} zone={zone} busy={busy} edit={() => setPanel({ type: 'edit', draft: item })}
         toggle={() => write('toggle', item)} remove={() => write('remove', item)} />

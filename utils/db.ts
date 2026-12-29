@@ -2171,6 +2171,36 @@ export const DB = {
       return transactionDone(tx, 'saveAgreement');
   },
 
+  // Re-read inside the write transaction. A late background result must never
+  // resurrect a deleted plan/character or replace a more recent edit or chat check-in.
+  updateCharacterPlans: async (
+      charId: string, ids: string[],
+      change: (current: Agreement, owner: CharacterProfile) => Agreement | undefined,
+  ): Promise<number> => {
+      const db = await openDB();
+      const tx = db.transaction([STORE_CHARACTERS, STORE_AGREEMENTS], 'readwrite');
+      const done = transactionDone(tx, 'updateCharacterPlans');
+      const owner = tx.objectStore(STORE_CHARACTERS).get(charId);
+      const plans = tx.objectStore(STORE_AGREEMENTS);
+      let count = 0;
+      owner.onsuccess = () => {
+          if (!owner.result) return;
+          for (const id of new Set(ids)) {
+              const request = plans.get(id);
+              request.onsuccess = () => {
+                  const row: Agreement | undefined = request.result;
+                  if (row?.charId !== charId || row.kind !== 'plan') return;
+                  const updated = change(row, owner.result);
+                  if (updated?.id !== id || updated.charId !== charId) return;
+                  plans.put(updated);
+                  count++;
+              };
+          }
+      };
+      await done;
+      return count;
+  },
+
   deleteAgreement: async (id: string): Promise<void> => {
       const db = await openDB();
       const tx = db.transaction(STORE_AGREEMENTS, 'readwrite');

@@ -2,6 +2,7 @@ import HealthShortcutReceiver from './lifeRecord/HealthShortcutReceiver';
 import FirstUseGuide from './FirstUseGuide';
 import FeedbackInvitation from './FeedbackInvitation';
 import BeautyRepoInvitation from './share/BeautyRepoInvitation';
+import { getPlanLifePreferences, PLAN_LIFE_SETTINGS } from '../utils/planLife';
 import { useFirstUseGuideStep } from '../utils/firstUseGuide';
 import AnniversaryGiftPopup from './os/AnniversaryGiftPopup';
 import { shouldShowAnniversaryGift, markAnniversaryGiftSeen } from '../utils/anniversaryGifts';
@@ -467,6 +468,39 @@ const AppLoadingFallback: React.FC<{ onReturn?: () => void; animationEnabled?: b
 const PhoneShell: React.FC = () => {
   const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, userProfile, apiPresets, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
   const useIOSStandaloneLayout = isIOSStandaloneWebApp();
+
+  const people = useRef(characters);
+  people.current = characters;
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const run = async () => {
+      if (disposed || !people.current.some(c => getPlanLifePreferences(c.id).mode !== 'chat')) return;
+      const { syncPlanLife } = await import('../utils/planLifeRuntime');
+      if (!disposed) await syncPlanLife(people.current);
+    };
+    const wake = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void run().catch(() => {}), 1000);
+    };
+    const visible = () => { if (!document.hidden) wake(); };
+    wake();
+    const interval = setInterval(wake, 5 * 60_000);
+    window.addEventListener(PLAN_LIFE_SETTINGS, wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      clearTimeout(timer);
+      window.removeEventListener(PLAN_LIFE_SETTINGS, wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [isDataLoaded, apiPresets]);
 
   const mealInputs = useRef({ characters, userProfile, apiPresets });
   mealInputs.current = { characters, userProfile, apiPresets };

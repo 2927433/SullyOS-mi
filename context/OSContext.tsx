@@ -3450,6 +3450,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setCharacters(prev => { const remaining = prev.filter(c => c.id !== id); if (remaining.length > 0 && activeCharacterId === id) { setActiveCharacterId(remaining[0].id); } return remaining; });
     await DB.deleteCharacter(id);
     try {
+        const { savePlanLifePreferences, planLifeLedger } = await import('../utils/planLife');
+        savePlanLifePreferences(id, { mode: 'chat', presetId: '' });
+        await DB.deleteAsset(planLifeLedger(id));
+    } catch (err) {
+        console.warn('[deleteCharacter] 清理角色计划设置失败', err);
+    }
+    try {
         const { removeCharacterMeals } = await import('../utils/meals');
         await removeCharacterMeals(id);
     } catch (err) {
