@@ -25,6 +25,20 @@
 }
 .plan-life-settings small { display: block; line-height: 1.6; font-size: 13px }
 .plan-life-modes small { margin-top: 3px }
+.plan-life-create {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 8px;
+  background: #f0f2e3; border-radius: 15px; padding: 10px 13px; cursor: pointer;
+}
+.plan-life-create small { grid-column: 1 / -1; color: #4a6240 }
+.plan-life-create input {
+  appearance: none; width: 42px; height: 24px; border: 0; padding: 3px;
+  border-radius: 14px; background: #a59786; cursor: pointer;
+}
+.plan-life-create input::before {
+  content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: white;
+}
+.plan-life-create input:checked { background: var(--sage) }
+.plan-life-create input:checked::before { transform: translateX(18px) }
 .plan-life-api { display: block; font-weight: 650 }
 .plan-life-api span { display: block; margin-top: 5px; position: relative }
 .plan-life-api select {
@@ -36,5 +50,5 @@
 .plan-life-settings [role="alert"] { color: #a7402a; font-size: 13px }
 @media (max-height: 650px) {
   .plan-life-modes label { padding: 8px 10px; gap: 8px }
-  .plan-life-modes small { font-size: 12px; line-height: 1.4 }
+  .plan-life-settings small { font-size: 12px; line-height: 1.4 }
 }

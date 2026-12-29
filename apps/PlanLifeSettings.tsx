@@ -62,6 +62,12 @@ export function PlanLifeSettings({ character, close }: { character: CharacterPro
               onChange={() => setDraft({ ...draft, mode })} />
           </label>)}
       </div>
+      {draft.mode === 'auto' && <label className="plan-life-create">
+        <strong>允许自主制定计划</strong>
+        <input type="checkbox" role="switch" aria-label="允许自主制定计划" aria-describedby="plan-life-create-note"
+          checked={draft.allowCreate === true} onChange={event => setDraft({ ...draft, allowCreate: event.target.checked })} />
+        <small id="plan-life-create-note">开启后，手帐空着也会回顾。TA 有明确的长期目标才动笔，和进度判断共用一次 API 调用。</small>
+      </label>}
       {draft.mode !== 'chat' && <>
         {missing.schedule && <p role="alert">请先在 TA 的私聊里打开「日程/情绪」总开关。</p>}
         <label className="plan-life-api">独立 API 方案

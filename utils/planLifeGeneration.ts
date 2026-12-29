@@ -3,25 +3,25 @@ import { ContextBuilder } from './context';
 import { safeFetchJson, extractContent } from './safeApi';
 import { planLifeApi } from './planLifePreset';
 import { parseLocalDateKey } from './localDate';
-import { planLifeTask, parsePlanLifeProgress, type PlanLifeDecision, type PlanLifeInput } from './planLifePrompt';
+import { planLifeTask, parsePlanLifeReview, planProfile, type PlanLifeReview, type PlanLifeInput } from './planLifePrompt';
 
-export type { PlanLifeInput, PlanLifeDecision } from './planLifePrompt';
+export type { PlanLifeInput, PlanLifeReview } from './planLifePrompt';
 
 export { isPlanLifePresetValid } from './planLifePreset';
 
-export async function requestPlanLifeProgress(input: PlanLifeInput, preset: ApiPreset): Promise<PlanLifeDecision[]> {
+export async function requestPlanLifeReview(input: PlanLifeInput, preset: ApiPreset): Promise<PlanLifeReview> {
     const api = planLifeApi(preset);
     if (!api) throw new Error('请在计划中选择有效的独立 API 方案');
-    if (!parseLocalDateKey(input.date)) return [];
+    if (!parseLocalDateKey(input.date)) return { updates: [] };
     const task = planLifeTask(input);
-    if (!task) return [];
+    if (!task) return { updates: [] };
 
     // The dated task is the sole history. Never re-inject live or future agenda items.
     const { char } = input;
     const entry = { role: 'user', content: task.content };
     const profile = {
         role: 'system',
-        content: ['你是' + char.name, char.systemPrompt?.slice(0, 2000), char.worldview?.slice(0, 500)].filter(Boolean).join('\n'),
+        content: ['你是' + char.name, ...planProfile(char)].join('\n'),
     };
     const assembled = ContextBuilder.buildWorldbookRequest({
         books: char.mountedWorldbooks || [], charName: char.name, userName: '对方',
@@ -47,5 +47,5 @@ export async function requestPlanLifeProgress(input: PlanLifeInput, preset: ApiP
     const result = data?.choices?.[0];
     // A reasoning-only or interrupted response isn't a final decision.
     if (!result?.message?.content || result.finish_reason === 'length') throw new Error('没有收到完整的计划记录');
-    return parsePlanLifeProgress(extractContent({ choices: [{ message: { content: result.message.content } }] }), task);
+    return parsePlanLifeReview(extractContent({ choices: [{ message: { content: result.message.content } }] }), task);
 }

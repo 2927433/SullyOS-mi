@@ -2176,6 +2176,7 @@ export const DB = {
   updateCharacterPlans: async (
       charId: string, ids: string[],
       change: (current: Agreement, owner: CharacterProfile) => Agreement | undefined,
+      propose?: (owner: CharacterProfile, existingTitles: string[]) => Agreement | undefined,
   ): Promise<number> => {
       const db = await openDB();
       const tx = db.transaction([STORE_CHARACTERS, STORE_AGREEMENTS], 'readwrite');
@@ -2185,6 +2186,20 @@ export const DB = {
       let count = 0;
       owner.onsuccess = () => {
           if (!owner.result) return;
+          if (propose) {
+              // Check titles again inside this transaction. A chat can create the same goal
+              // while the independent model is still answering.
+              const all = plans.getAll();
+              all.onsuccess = () => {
+                  const titles = (all.result as Agreement[])
+                      .filter(p => p.charId === charId && p.kind === 'plan' && typeof p.title === 'string')
+                      .map(p => p.title);
+                  const next = propose(owner.result, titles);
+                  if (!next || next.charId !== charId || next.kind !== 'plan') return;
+                  plans.add(next);
+                  count++;
+              };
+          }
           for (const id of new Set(ids)) {
               const request = plans.get(id);
               request.onsuccess = () => {

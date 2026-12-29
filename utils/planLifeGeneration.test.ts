@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Agreement, ApiPreset } from '../types';
-import { isPlanLifePresetValid, requestPlanLifeProgress, type PlanLifeInput } from './planLifeGeneration';
-import { parsePlanLifeProgress, planLifeTask } from './planLifePrompt';
+import { isPlanLifePresetValid, requestPlanLifeReview, type PlanLifeInput } from './planLifeGeneration';
+import { parsePlanLifeReview, planLifeTask } from './planLifePrompt';
 
 const preset: ApiPreset = {
     id: 'diary', name: '手帐', config: {
@@ -41,7 +41,7 @@ describe('小熊手帐 · 自主生活独立请求', () => {
         ]) {
             const broken = { ...preset, config: { ...preset.config, ...invalid } };
             expect(isPlanLifePresetValid(broken)).toBe(false);
-            await expect(requestPlanLifeProgress(sample(), broken)).rejects.toThrow('独立');
+            await expect(requestPlanLifeReview(sample(), broken)).rejects.toThrow('独立');
         }
         expect(fetch).not.toHaveBeenCalled();
     });
@@ -56,7 +56,7 @@ describe('小熊手帐 · 自主生活独立请求', () => {
         const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
             choices: [{ message: { content: JSON.stringify({ updates: [update] }) } }],
         }));
-        const result = await requestPlanLifeProgress(input, preset);
+        const result = await requestPlanLifeReview(input, preset);
         expect(fetch).toHaveBeenCalledTimes(1);
         const [url, opts] = fetch.mock.calls[0];
         expect(url).toBe('https://diary.example/v1/chat/completions');
@@ -69,15 +69,15 @@ describe('小熊手帐 · 自主生活独立请求', () => {
             expect(raw).toContain(detail);
         }
         expect(raw).not.toMatch(/chat-key|diary-key|unrelated-key|photo|plan-secret|他人|往事|晚一点|尚未开始/);
-        expect(result).toEqual([{ ...update, planId: plan.id }]);
+        expect(result).toEqual({ updates: [{ ...update, planId: plan.id }] });
     });
 
     it('无需日程也能自主生活，流式返回空进展不会打卡', async () => {
         const data = JSON.stringify({ choices: [{ delta: { content: '{"updates":[]}' } }] });
         const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data: ' + data + '\n\ndata: [DONE]\n\n',
             { headers: { 'Content-Type': 'text/event-stream' } }));
-        await expect(requestPlanLifeProgress({ ...sample(), mode: 'auto', slots: [] },
-            { ...preset, config: { ...preset.config, stream: true } })).resolves.toEqual([]);
+        await expect(requestPlanLifeReview({ ...sample(), mode: 'auto', slots: [] },
+            { ...preset, config: { ...preset.config, stream: true } })).resolves.toEqual({ updates: [] });
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).stream).toBe(true);
     });
@@ -91,9 +91,9 @@ describe('小熊手帐 · 自主生活独立请求', () => {
         const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
             choices: [{ message: { content: JSON.stringify({ updates: [second, update] }) } }],
         }));
-        expect(await requestPlanLifeProgress(input, preset)).toEqual([
+        expect(await requestPlanLifeReview(input, preset)).toEqual({ updates: [
             { ...second, planId: 'second' }, { ...update, planId: plan.id },
-        ]);
+        ] });
         expect(fetch).toHaveBeenCalledTimes(1);
         const raw = String(fetch.mock.calls[0][1]?.body);
         expect(raw.length).toBeLessThan(4000);
@@ -108,7 +108,7 @@ describe('小熊手帐 · 自主生活独立请求', () => {
             { plans: [{ ...plan, checkins: [{ id: 'today', date: input.date }] }] },
             { plans: [{ ...plan, progress: 100 }] }, { plans: [{ ...plan, kind: 'schedule' as const }] },
             { slots: [] }, { time: '19:00' }, { time: '25:00' }, { date: '2027-02-31' },
-        ]) expect(await requestPlanLifeProgress({ ...input, ...patch }, preset)).toEqual([]);
+        ]) expect(await requestPlanLifeReview({ ...input, ...patch }, preset)).toEqual({ updates: [] });
         expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -116,8 +116,8 @@ describe('小熊手帐 · 自主生活独立请求', () => {
         const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
             choices: [{ message: { reasoning_content: JSON.stringify({ updates: [update] }) } }],
         })).mockRejectedValue(new TypeError('offline'));
-        await expect(requestPlanLifeProgress(sample(), preset)).rejects.toThrow('完整');
-        await expect(requestPlanLifeProgress(sample(), preset)).rejects.toThrow('offline');
+        await expect(requestPlanLifeReview(sample(), preset)).rejects.toThrow('完整');
+        await expect(requestPlanLifeReview(sample(), preset)).rejects.toThrow('offline');
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 });
@@ -132,8 +132,8 @@ describe('小熊手帐 · 进展校验', () => {
             { ...update, note: '全部线稿勾完' }, done, update,
         ];
         const reply = JSON.stringify({ updates });
-        expect(parsePlanLifeProgress('```json\n' + reply + '\n```', task))
-            .toEqual([{ ...done, planId: plan.id }]);
+        expect(parsePlanLifeReview('```json\n' + reply + '\n```', task))
+            .toEqual({ updates: [{ ...done, planId: plan.id }] });
     });
 
     it('非法进度、空洞打卡及错误结构不会变成进展', () => {
@@ -141,11 +141,57 @@ describe('小熊手帐 · 进展校验', () => {
             ...[null, '99', 81.5, 67, 68, 101].map(progress => ({ ...update, progress })),
             ...[null, ' ', '\\n\\n', '已完成', '打卡 +10%', '无进展', '今天休息', '明天再画', 'a'.repeat(181)].map(note => ({ ...update, note })),
         ];
-        expect(parsePlanLifeProgress(JSON.stringify({ updates }), task)).toEqual([]);
-        expect(parsePlanLifeProgress(JSON.stringify({ updates: [update], date: '2027-01-02' }), task)).toEqual([]);
-        expect(parsePlanLifeProgress(JSON.stringify({ updates: [update], charId: 'b' }), task)).toEqual([]);
+        expect(parsePlanLifeReview(JSON.stringify({ updates }), task)).toEqual({ updates: [] });
+        expect(parsePlanLifeReview(JSON.stringify({ updates: [update], date: '2027-01-02' }), task)).toEqual({ updates: [] });
+        expect(parsePlanLifeReview(JSON.stringify({ updates: [update], charId: 'b' }), task)).toEqual({ updates: [] });
         for (const message of ['{}', '抱歉', '{"updates":123}']) {
-            expect(() => parsePlanLifeProgress(message, task)).toThrow('有效记录');
+            expect(() => parsePlanLifeReview(message, task)).toThrow('有效记录');
         }
+    });
+});
+
+describe('自主制定计划', () => {
+    const goal = {
+        title: '练习中文口语', description: '想和朋友自在聊天，每周找两天跟读练习。',
+        evidence: '想坚持练习中文口语',
+    };
+    const proposalInput: PlanLifeInput = {
+        ...sample(), mode: 'auto', plans: [],
+        creation: { existing: [], recent: [
+            '2027-01-03 13:04 对方：TA：帮我减肥吧',
+            '2027-01-03 13:08 TA：想坚持练习中文口语。',
+            '2027-01-02 记忆：我在准备钢琴考级。',
+        ] },
+        slots: [{ startTime: '20:10', activity: '在图书馆学中文' }, { startTime: '23:10', activity: '睡前听广播' }],
+    };
+    const parse = (newPlan: unknown, input: PlanLifeInput = proposalInput) =>
+        parsePlanLifeReview(JSON.stringify({ updates: [], newPlan }), planLifeTask(input)!);
+    it('允许整本留白，只接受有具体依据的一项，依据本身不落库', () => {
+        const task = planLifeTask(proposalInput)!;
+        expect(task.rules).toContain('默认不新建');
+        expect(task.content).not.toContain('睡前听广播');
+        expect(parse(null)).toEqual({ updates: [] });
+        expect(parse(goal)).toEqual({ updates: [], newPlan: { title: goal.title, description: goal.description } });
+        for (const evidence of ['在图书馆学中文', '业余画手', '我在准备钢琴考级']) {
+            expect(parse({ ...goal, evidence }).newPlan).toBeDefined();
+        }
+    });
+    it('拒绝伪造依据、仅对方愿望、未来日程、批量目标、无内容和试图预填进度的提案', () => {
+        for (const evidence of ['', '睡前听广播', '虚构的一句话', '帮我减肥吧']) {
+            expect(parse({ ...goal, evidence }).newPlan).toBeUndefined();
+        }
+        for (const patch of [{ progress: 10 }, { charId: 'b' }, { title: '新计划' }, { title: ' ' },
+            { title: '字'.repeat(61) }, { description: '' }, { description: '明天再说' }]) {
+            expect(parse({ ...goal, ...patch }).newPlan).toBeUndefined();
+        }
+        expect(parse([goal, goal]).newPlan).toBeUndefined();
+    });
+    it('仅后台自主推进开启时可新建，未授权时不带额外背景', () => {
+        const schedule = { ...sample(), creation: proposalInput.creation };
+        const task = planLifeTask(schedule)!;
+        expect(task.rules).not.toContain('newPlan');
+        expect(task.content).not.toContain('想坚持练习中文口语');
+        expect(parse({ ...goal, evidence: '业余画手' }, schedule).newPlan).toBeUndefined();
+        expect(parse({ ...goal, evidence: '业余画手' }, { ...sample(), mode: 'auto' }).newPlan).toBeUndefined();
     });
 });

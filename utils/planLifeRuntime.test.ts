@@ -169,3 +169,132 @@ it('does not retry an ambiguous network failure, including after midnight', asyn
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await read())?.checkins).toEqual([]);
 });
+
+const allowGoals = () => savePlanLifePreferences(char.id, { mode: 'auto', presetId: 'life', allowCreate: true });
+const goal = {
+    title: '练习水彩配色', description: '想把画里的暮色画得更自然，每周试画两组黄昏的色卡。',
+    evidence: '想认真练习水彩配色',
+};
+const withGoal = (newPlan: unknown, advance = false) => Response.json({ choices: [{ message: {
+    content: JSON.stringify({ updates: advance ? [{ planId: 'p1', progress: 52, note: '画完了桥边的线稿' }] : [], newPlan }),
+} }] });
+const ownPlans = async () => (await DB.getAgreementsByCharId(char.id)).filter(p => p.kind === 'plan');
+const giveMotivation = () => DB.saveCharacter({ ...char, systemPrompt: '我一直想认真练习水彩配色。' });
+
+it('an empty book needs an explicit opt-in, then can start a personal goal without a chat message or a check-in', async () => {
+    await giveMotivation();
+    await DB.deleteAgreement(plan.id);
+    const send = vi.spyOn(DB, 'saveMessage');
+    enable('auto');
+    await run();
+    expect(fetch).not.toHaveBeenCalled();
+    allowGoals();
+    vi.mocked(fetch).mockResolvedValueOnce(withGoal(goal));
+    await Promise.all([run(), run()]);
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    const created = await ownPlans();
+    expect(created).toEqual([{
+        id: expect.stringMatching(/^agreement-/), title: goal.title, description: goal.description, kind: 'plan',
+        charId: char.id, progress: 0, status: 'active', checkins: [], createdAt: Date.now(), updatedAt: Date.now(),
+    }]);
+    expect(renderCharacterAgreements(created, char.id)).toContain(goal.title);
+    expect(changes).toEqual([char.id]);
+});
+
+it('one paid request and one local refresh handle both a check-in and a new goal, using only permitted excerpts', async () => {
+    allowGoals();
+    vi.spyOn(DB, 'getRecentMessagesWithCount').mockResolvedValue({
+        totalCount: 1, messages: [{ id: 51, charId: char.id, type: 'text', role: 'assistant',
+            content: '我想认真练习水彩配色，每周都画几张。', timestamp: Date.now() - 1000 }],
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(withGoal(goal, true));
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe('https://diary.test/v1/chat/completions');
+    expect(String(options!.body)).toContain('TA：我想认真练习水彩配色');
+    expect(String(options!.body)).not.toMatch(/chat-key|别人的安排|private-photo/);
+    expect(await ownPlans()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ title: goal.title, progress: 0 }),
+        expect.objectContaining({ id: plan.id, progress: 52 }),
+    ]));
+    expect(changes).toEqual([char.id]);
+});
+
+it('leaves an empty book empty when the character has no goal, even on repeated wakes', async () => {
+    allowGoals();
+    await DB.deleteAgreement(plan.id);
+    vi.mocked(fetch).mockResolvedValueOnce(withGoal(null));
+    await run();
+    enable('auto');
+    allowGoals();
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await ownPlans()).toEqual([]);
+    expect(changes).toEqual([]);
+});
+
+it('cannot enable a second paid review by switching goal creation on after today’s review', async () => {
+    enable('auto');
+    vi.mocked(fetch).mockResolvedValueOnce(withGoal(goal));
+    await giveMotivation();
+    const chat = vi.spyOn(DB, 'getRecentMessagesWithCount');
+    await run();
+    allowGoals();
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(chat).not.toHaveBeenCalled();
+    expect(String(vi.mocked(fetch).mock.calls[0][1]!.body)).not.toContain('newPlan');
+    expect(await ownPlans()).toEqual([plan]);
+});
+
+it.each(['archive', 'chat', 'other', 'checked'])('checks recently archived, checked and concurrently added goals only for this character · %s', async source => {
+    allowGoals();
+    await giveMotivation();
+    const row: Agreement = { ...plan, id: 'duplicate', title: '每日练习水彩配色！', status: 'archived' };
+    if (source === 'archive') await DB.saveAgreement(row);
+    if (source === 'checked') await DB.saveAgreement({ ...row, status: 'active', checkins: [{ id: 'x', date: '2026-12-29' }] });
+    if (source === 'other') await DB.saveAgreement({ ...row, charId: other.id });
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+        if (source === 'chat') await DB.saveAgreement({ ...row, status: 'active' });
+        return withGoal(goal, true);
+    });
+    await run();
+    const plans = await ownPlans();
+    expect(plans).toHaveLength(2);
+    expect(plans.some(p => p.title === goal.title)).toBe(source === 'other');
+    expect((await read())?.progress).toBe(52);
+    expect(String(vi.mocked(fetch).mock.calls[0][1]!.body).includes(row.title)).toBe(source === 'archive' || source === 'checked');
+});
+
+it.each(['disabled', 'deleted', 'preset'])('does not add a goal after authorisation or owner changed · %s', async action => {
+    allowGoals();
+    await giveMotivation();
+    vi.mocked(fetch).mockImplementationOnce(async () => {
+        if (action === 'disabled') enable('auto');
+        if (action === 'deleted') await DB.deleteCharacter(char.id);
+        if (action === 'preset') localStorage.setItem('os_api_presets', '[]');
+        return withGoal(goal);
+    });
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await ownPlans()).toEqual([plan]);
+    expect(changes).toEqual([]);
+});
+
+it('respects the opt-in date at the character’s midnight and can catch up the next morning', async () => {
+    await giveMotivation();
+    await DB.deleteAgreement(plan.id);
+    enable('auto');
+    vi.setSystemTime(new Date('2026-12-30T05:10Z'));
+    allowGoals();
+    await run();
+    expect(fetch).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date('2026-12-31T05:10Z'));
+    vi.mocked(fetch).mockResolvedValueOnce(withGoal(goal));
+    await run();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await ownPlans())[0].createdAt).toBe(Date.parse('2026-12-31T04:59:59Z'));
+});

@@ -3,7 +3,7 @@ import { DB } from './db';
 import { addLocalDays, getLocalDateKey } from './localDate';
 import { planLifeLedger, readPlanLifeSettings } from './planLife';
 import { isPlanLifePresetValid } from './planLifePreset';
-import type { PlanLifeInput } from './planLifePrompt';
+import { hasRelatedPlan, type PlanLifeInput } from './planLifePrompt';
 import { elapsedPlanSlots } from './planLifeSchedule';
 import { isScheduleFeatureOn } from './scheduleFeature';
 import { nowInTimeZone, resolveCharTimeZone, wallClockToTimestamp } from './timezone';
@@ -19,13 +19,13 @@ function selectedPreset(id: string) {
 }
 
 async function reviewForDay(char: CharacterProfile, rows: Agreement[], mode: PlanLifeInput['mode'],
-    date: string, time: string, pastDay: boolean): Promise<PlanLifeInput | undefined> {
+    date: string, time: string, pastDay: boolean, allowCreate: boolean): Promise<PlanLifeInput | undefined> {
     const zone = resolveCharTimeZone(char);
     const plans = rows.filter(p => p.charId === char.id && p.kind === 'plan' && p.status === 'active'
         && p.id && p.title?.trim() && p.progress >= 0 && p.progress < 100 && p.createdAt <= Date.now()
         && !p.checkins?.some(c => c.date >= date)
         && (!pastDay || atDay(p.updatedAt, zone) <= date && atDay(p.createdAt, zone) <= date));
-    if (!plans.length) return;
+    if (!plans.length && !allowCreate) return;
 
     // A review is read-only with respect to the schedule. Never generate or migrate one here.
     let day: DailySchedule | null = null;
@@ -49,11 +49,21 @@ async function reviewForDay(char: CharacterProfile, rows: Agreement[], mode: Pla
     const slots = mode === 'schedule' ? matches : (day?.slots || [])
         .filter(s => s?.startTime <= time && typeof s.activity === 'string' && (!s.planId || byStart.has(s.startTime)))
         .map(({ startTime, activity, description }) => ({ startTime, activity, description, planId: byStart.get(startTime) }));
-    return { char, mode, date, time, plans: eligible, slots };
+    const input: PlanLifeInput = { char, mode, date, time, plans: eligible, slots };
+    if (allowCreate && mode === 'auto') {
+        // Include already checked-in and archived titles for deduplication only.
+        const existing = rows.filter(p => p.charId === char.id && p.kind === 'plan' && p.title?.trim()
+            && (!pastDay || atDay(p.updatedAt, zone) <= date))
+            .sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.updatedAt - a.updatedAt)
+            .map(p => p.title);
+        const { planLifeBackground } = await import('./planLifeBackground');
+        input.creation = { existing, recent: await planLifeBackground(char, date, time) };
+    }
+    return input;
 }
 
 async function reviewCharacter(id: string, loadPlans: () => Promise<Agreement[]>) {
-    const { mode, presetId, since, revision } = readPlanLifeSettings(id);
+    const { mode, presetId, since, revision, allowCreate, createSince } = readPlanLifeSettings(id);
     if (mode === 'chat' || navigator.onLine === false) return;
     const char = await DB.getCharacter(id);
     if (!char || (mode === 'schedule' && !isScheduleFeatureOn(char))) return;
@@ -73,11 +83,13 @@ async function reviewCharacter(id: string, loadPlans: () => Promise<Agreement[]>
     const due = mode === 'schedule' || time >= '21:00';
     if (!due && !canCatchUp) return;
     const rows = await loadPlans();
-    let input = due ? await reviewForDay(char, rows, mode, today, time, false) : undefined;
-    if (!input && canCatchUp) input = await reviewForDay(char, rows, mode, yesterday, '23:59', true);
+    const canCreate = (date: string) => mode === 'auto' && allowCreate && createSince <= Date.now()
+        && atDay(createSince, zone) <= date;
+    let input = due ? await reviewForDay(char, rows, mode, today, time, false, canCreate(today)) : undefined;
+    if (!input && canCatchUp) input = await reviewForDay(char, rows, mode, yesterday, '23:59', true, canCreate(yesterday));
     if (!input) return;
 
-    const { requestPlanLifeProgress } = await import('./planLifeGeneration');
+    const { requestPlanLifeReview } = await import('./planLifeGeneration');
     const date = input.date;
     const current = () => readPlanLifeSettings(id).revision === revision
         && JSON.stringify(selectedPreset(presetId)) === JSON.stringify(preset);
@@ -93,12 +105,22 @@ async function reviewCharacter(id: string, loadPlans: () => Promise<Agreement[]>
     });
     if (!claimed || !current()) return;
 
-    const changes = await requestPlanLifeProgress(input, preset);
-    if (!changes.length || !current()) return;
+    const { updates: changes, newPlan } = await requestPlanLifeReview(input, preset);
+    if ((!changes.length && !newPlan) || !current()) return;
     const expected = new Map(input.plans.map(p => [p.id, p]));
     const updates = new Map(changes.map(c => [c.planId, c]));
     const stamp = Date.now();
     const historical = date < atDay(stamp, zone);
+    const recordedAt = historical ? wallClockToTimestamp(date + ' 23:59:59', zone) : stamp;
+    const propose = newPlan && input.creation ? (owner: CharacterProfile, titles: string[]): Agreement | undefined => {
+        if (!current() || resolveCharTimeZone(owner) !== zone || !canCreate(date)
+            || hasRelatedPlan(newPlan.title, titles)) return;
+        return {
+            id: 'agreement-' + crypto.randomUUID(), charId: id, kind: 'plan',
+            title: newPlan.title, description: newPlan.description,
+            status: 'active', progress: 0, checkins: [], createdAt: recordedAt, updatedAt: stamp,
+        };
+    } : undefined;
     const count = await DB.updateCharacterPlans(id, [...updates.keys()], (row, owner) => {
         const before = expected.get(row.id);
         const result = updates.get(row.id);
@@ -109,10 +131,9 @@ async function reviewCharacter(id: string, loadPlans: () => Promise<Agreement[]>
             || readPlanLifeSettings(id).revision !== revision) return;
         const { progress, note } = result;
         const checkin = { id: 'checkin-life-' + crypto.randomUUID(), date, note, progress };
-        const completedAt = historical ? wallClockToTimestamp(date + ' 23:59:59', zone) : stamp;
         return { ...row, progress, updatedAt: stamp, checkins: [...(row.checkins || []), checkin],
-            ...(progress === 100 ? { status: 'archived' as const, completedAt } : {}) };
-    });
+            ...(progress === 100 ? { status: 'archived' as const, completedAt: recordedAt } : {}) };
+    }, propose);
     if (count) window.dispatchEvent(new CustomEvent('sully:agreements-changed', { detail: { charId: id } }));
 }
 

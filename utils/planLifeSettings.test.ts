@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AgreementApp from '../apps/AgreementApp';
-import { getPlanLifePreferences } from './planLife';
+import { getPlanLifePreferences, readPlanLifeSettings, savePlanLifePreferences } from './planLife';
 
 const os = vi.hoisted(() => ({
   activeCharacterId: 'a',
@@ -42,6 +42,79 @@ afterEach(async () => {
   host.remove();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('only offers creation in auto mode and keeps each character’s consent separate', async () => {
+  const selector = 'input[role="switch"][aria-label="允许自主制定计划"]';
+  const toggle = () => host.querySelector<HTMLInputElement>(selector);
+  await click('.plan-life-entry');
+  expect(toggle()).toBeNull();
+  await click('input[value="schedule"]');
+  expect(toggle()).toBeNull();
+  await click('input[value="auto"]');
+  expect(toggle()?.checked).toBe(false);
+  await click(selector);
+  expect(save().disabled).toBe(true);
+  await choose('独立 API 方案', 'plan');
+  await click('dialog [aria-label="关闭"]');
+  expect(getPlanLifePreferences('a').allowCreate).toBe(false);
+
+  await click('.plan-life-entry');
+  await click('input[value="auto"]');
+  await choose('独立 API 方案', 'plan');
+  await click(selector);
+  await click('dialog .plan-action');
+  expect(getPlanLifePreferences('a').allowCreate).toBe(true);
+  await choose('切换角色手帐', 'b');
+  await click('.plan-life-entry');
+  await click('input[value="auto"]');
+  expect(toggle()?.checked).toBe(false);
+  await click('dialog [aria-label="关闭"]');
+
+  await choose('切换角色手帐', 'a');
+  await click('.plan-life-entry');
+  expect(toggle()?.checked).toBe(true);
+  await click('input[value="schedule"]');
+  expect(toggle()).toBeNull();
+  await click('dialog .plan-action');
+  expect(readPlanLifeSettings('a')).toMatchObject({ mode: 'schedule', allowCreate: false, createSince: 0 });
+  await click('.plan-life-entry');
+  await click('input[value="auto"]');
+  expect(toggle()?.checked).toBe(false);
+});
+
+it('leaves old notebooks and malformed opt-ins off without changing the review period', () => {
+  const old = { mode: 'auto', presetId: 'plan', since: 1000, revision: 'existing' };
+  for (const extra of [{}, { allowCreate: 'true', createSince: 1001 }, { allowCreate: true, createSince: null }]) {
+    localStorage.setItem('sully:plan-life:a', JSON.stringify({ ...old, ...extra }));
+    expect(readPlanLifeSettings('a')).toEqual({ ...old, allowCreate: false, createSince: 0 });
+  }
+});
+
+it('tracks the latest creation opt-in independently and invalidates in-flight decisions on a change', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  const auto = { mode: 'auto', presetId: 'plan', allowCreate: true } as const;
+  savePlanLifePreferences('a', { ...auto, allowCreate: false });
+  const previous = readPlanLifeSettings('a');
+  clock.mockReturnValue(2000);
+  savePlanLifePreferences('a', auto);
+  const on = readPlanLifeSettings('a');
+  expect(on).toMatchObject({ ...auto, since: 1000, createSince: 2000 });
+  expect(on.revision).not.toBe(previous.revision);
+  clock.mockReturnValue(3000);
+  savePlanLifePreferences('a', auto);
+  expect(readPlanLifeSettings('a')).toEqual(on);
+  savePlanLifePreferences('a', { ...auto, allowCreate: false });
+  expect(readPlanLifeSettings('a')).toMatchObject({ since: 1000, createSince: 0, allowCreate: false });
+  expect(readPlanLifeSettings('a').revision).not.toBe(on.revision);
+  savePlanLifePreferences('a', auto);
+  expect(readPlanLifeSettings('a')).toMatchObject({ since: 1000, createSince: 3000 });
+  clock.mockReturnValue(4000);
+  savePlanLifePreferences('a', { ...auto, presetId: 'other' });
+  expect(readPlanLifeSettings('a')).toMatchObject({ since: 4000, createSince: 4000 });
+  savePlanLifePreferences('a', { ...auto, mode: 'chat' });
+  expect(readPlanLifeSettings('a')).toMatchObject({ allowCreate: false, createSince: 0 });
 });
 
 it('keeps mode changes local to a notebook and requires an explicit preset and save', async () => {
