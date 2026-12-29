@@ -8,7 +8,7 @@ import { useOS } from '../context/OSContext';
 import TokenImg from '../components/os/TokenImg';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
-import { isIOSDevice } from '../utils/iosStandalone';
+import { fitEditorViewport } from '../utils/fitEditorViewport';
 import { type CharacterProfile, AppID } from '../types';
 import { processImage } from '../utils/file';
 import { addLocalDays, getLocalDateKey, parseLocalDateKey } from '../utils/localDate';
@@ -403,52 +403,12 @@ function Preferences({ charId }: {charId: string}) {
   </>;
 }
 
-// Modal dialogs live in the browser top layer, outside the phone shell's keyboard resize.
-function fitMealEditor(dialog: HTMLDialogElement) {
-  const viewport = window.visualViewport;
-  const body = dialog.querySelector<HTMLElement>('.meal-dialog-body')!;
-  const ios = isIOSDevice();
-  let frame = 0;
-  const sync = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      if (viewport && (viewport.scale > 1 || viewport.height <= 150)) return;
-      const height = viewport?.height || window.innerHeight;
-      const bottom = height + (viewport?.offsetTop || 0);
-      dialog.style.setProperty('--meal-height', height + 'px');
-      dialog.style.setProperty('--meal-bottom', bottom + 'px');
-      dialog.toggleAttribute('data-compact', height < 340);
-      // The floating previous/next/done bar can overlay the bottom of the iOS visual viewport.
-      dialog.style.setProperty('--meal-toolbar', ios && document.body.classList.contains('ios-keyboard-open') ? '56px' : '0px');
-      const field = document.activeElement;
-      if (!(field instanceof HTMLElement) || !body.contains(field)) return;
-      const area = body.getBoundingClientRect();
-      const box = field.getBoundingClientRect();
-      const gap = Math.min(8, Math.max(0, (area.height - box.height) / 2));
-      if (box.top < area.top + gap || box.height > area.height) body.scrollTop += box.top - area.top - gap;
-      else if (box.bottom > area.bottom - gap) body.scrollTop += box.bottom - area.bottom + gap;
-    });
-  };
-  sync();
-  dialog.addEventListener('focusin', sync);
-  viewport?.addEventListener('resize', sync);
-  viewport?.addEventListener('scroll', sync);
-  window.addEventListener('resize', sync);
-  return () => {
-    cancelAnimationFrame(frame);
-    dialog.removeEventListener('focusin', sync);
-    viewport?.removeEventListener('resize', sync);
-    viewport?.removeEventListener('scroll', sync);
-    window.removeEventListener('resize', sync);
-  };
-}
-
 function Modal({ title, close, children, editor }: { title: string; close: () => void; children: React.ReactNode; editor?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    const cleanup = editor ? fitMealEditor(element) : undefined;
+    const cleanup = editor ? fitEditorViewport(element, element.querySelector<HTMLElement>('.meal-dialog-body')!, 'meal') : undefined;
     return () => { cleanup?.(); element.close(); };
   }, [editor]);
   return <dialog ref={dialog} className="meal-dialog" aria-label={title} onCancel={e => { e.preventDefault(); close(); }}>

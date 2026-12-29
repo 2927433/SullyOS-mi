@@ -1,5 +1,7 @@
 import type { Agreement, CharacterProfile } from '../types';
 import { DB } from './db';
+import { getLocalDateKey } from './localDate';
+import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 export interface AgreementToolResult {
     ok: boolean;
@@ -93,7 +95,8 @@ export async function executeAgreementTool(name: string, args: Record<string, un
     let next: Agreement = { ...current, updatedAt: now };
     if (name === 'checkin_agreement') {
         next.progress = clampProgress(args.progress);
-        next.checkins = [...(current.checkins || []), { id: `checkin-${crypto.randomUUID()}`, date: new Date(now).toISOString().slice(0, 10), note: String(args.note || '').trim() || undefined, progress: next.progress }];
+        const date = getLocalDateKey(nowInTimeZone(resolveCharTimeZone(char), new Date(now)));
+        next.checkins = [...(current.checkins || []), { id: `checkin-${crypto.randomUUID()}`, date, note: String(args.note || '').trim() || undefined, progress: next.progress }];
         if (next.progress >= 100) { next.progress = 100; next.status = 'archived'; next.completedAt = now; }
     } else if (name === 'update_agreement') {
         if (typeof args.title === 'string' && args.title.trim()) next.title = args.title.trim();

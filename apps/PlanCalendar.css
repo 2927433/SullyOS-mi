@@ -1,0 +1,127 @@
+.plan-cal {
+  --cal-schedule: #be6545;
+  --cal-plan: #8d78a3;
+  --cal-checkin: #62805c;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-cal-sheet {
+  padding: 12px 12px 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+
+.plan-cal-month, .plan-cal-month button, .plan-cal-key, .plan-cal-key span, .plan-cal-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.plan-cal-month h2, .plan-cal h3 {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0 auto 0 6px;
+}
+
+.plan-cal-month button { min-height: 40px; min-width: 40px; }
+.plan-cal-month button:first-of-type {
+  background: var(--blush);
+  color: var(--accent);
+  border-radius: 14px;
+  min-height: 30px;
+  min-width: 52px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.plan-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  color: var(--ink);
+  touch-action: pan-y pinch-zoom;
+}
+.plan-cal-days > span {
+  border-bottom: 1px dashed var(--line);
+  color: var(--muted);
+  padding: 8px 0;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+.plan-cal-days > span:nth-child(n+6) { color: var(--accent); }
+.plan-cal-days button {
+  display: grid;
+  place-items: center;
+  grid-template-rows: 30px 9px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.plan-cal-days button span:first-child {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  line-height: 1;
+  border-radius: 50%;
+}
+.plan-cal-days [aria-current="date"] span:first-child { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.plan-cal-days [aria-pressed="true"] span:first-child { background: var(--accent); color: white; font-weight: 700; }
+.plan-cal-marks { display: flex; gap: 3px; }
+.plan-cal [data-kind="schedule"] { --cal-color: var(--cal-schedule); }
+.plan-cal [data-kind="plan"] { --cal-color: var(--cal-plan); }
+.plan-cal [data-kind="checkin"] { --cal-color: var(--cal-checkin); }
+.plan-cal i[data-kind] { width: 6px; height: 6px; border-radius: 50%; background: var(--cal-color); }
+.plan-cal-key {
+  gap: 22px;
+  color: var(--muted);
+  border-top: 1px dashed var(--line);
+  margin-top: 6px;
+  padding-top: 12px;
+  font-size: 12px;
+}
+.plan-cal-key span { gap: 6px; }
+.plan-cal h3 { margin: 22px 3px 12px; }
+.plan-cal .plan-cal-entry {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 14px;
+  gap: 12px;
+  margin: 9px 0;
+  border-radius: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.plan-cal-tag {
+  flex: none;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 55px;
+  text-align: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--cal-color) 14%, transparent);
+  color: color-mix(in srgb, var(--cal-color) 70%, var(--ink));
+}
+.plan-cal-copy { flex: 1; min-width: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.plan-cal-copy strong { display: block; color: var(--ink); font-size: 15px; }
+.plan-cal-copy span { white-space: pre-wrap; }
+.plan-cal-empty {
+  margin: 0;
+  padding: 24px 6px;
+  border-radius: 16px;
+  border: 1px dashed var(--line);
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+@media (max-width: 355px) {
+  .plan-cal-sheet { padding-inline: 6px; }
+  .plan-cal-month h2 { font-size: 15px; }
+  .plan-cal-month button { min-width: 34px; }
+}
