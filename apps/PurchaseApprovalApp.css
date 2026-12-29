@@ -1,0 +1,206 @@
+.buy-app {
+  --ink: #543c38; --muted: #86685f; --accent: #785597; --line: #ecdfd4; --paper: #fff9f0;
+  --lavender: #ddcaf6; --plum: #553871; --gutter: clamp(14px,4.6vw,24px);
+  display: flex; position: relative; flex-direction: column; height: 100%; overflow: hidden;
+  color: var(--ink); background: var(--paper); color-scheme: light; font-size: 14px;
+  line-height: 1.55; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+  text-align: left; -webkit-tap-highlight-color: transparent;
+}
+.buy-app *, .buy-app *::before, .buy-app *::after { box-sizing: border-box }
+.buy-app :is(button, input, textarea, select) { font: inherit; color: inherit }
+.buy-app button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; background: none; cursor: pointer; padding: 0;
+}
+.buy-app button:active { transform: scale(.98) }
+.buy-app button:disabled { opacity: .56; cursor: default }
+.buy-app :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.buy-app svg { display: block; flex: none }
+.buy-app :is(h1,h2,p) { margin: 0 }
+.buy-app h1 { font-size: 21px; letter-spacing: 1.2px; font-weight: 700 }
+.buy-app h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 6px }
+.buy-app h2 svg { color: var(--accent) }
+.buy-app small, .buy-app .note, .buy-app .muted { color: var(--muted); font-size: 12px; font-weight: 400 }
+.buy-app .note { margin: 8px 0 14px; line-height: 1.8 }
+.buy-app .note:last-child { margin-bottom: 0 }
+.buy-app .muted { text-align: center; margin-top: 10px }
+.buy-app header {
+  width: min(100%,560px); margin: 0 auto; flex: none; padding: calc(var(--chrome-top,var(--safe-top,0px)) + 9px) 14px 12px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+}
+.buy-app header button { height: 40px; width: 40px; justify-self: end }
+.buy-app header button:first-child { justify-self: start }
+.buy-app .buy-scroll {
+  margin: 0 auto; width: min(100%,560px); min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: none;
+  padding: 5px var(--gutter) calc(var(--safe-bottom,0px) + 24px); overscroll-behavior: contain;
+}
+.buy-app [hidden], .buy-app .buy-scroll::-webkit-scrollbar { display: none }
+.buy-app nav {
+  display: flex; border-top: 1px solid #f1e5d9; background: #fffef9; flex: none;
+  padding: 7px max(0px,calc(50% - 280px)) calc(var(--safe-bottom,0px) + 8px);
+}
+.buy-app nav button { flex: 1; flex-direction: column; font-size: 12px; color: #80645b; gap: 2px }
+.buy-app nav button[aria-current] { color: #765598; font-weight: bold }
+.buy-app nav span { width: 46px; height: 28px; border-radius: 16px; display: grid; place-items: center }
+.buy-app nav button[aria-current] span { background: #eee4fa }
+.buy-app .row { display: flex; align-items: center; justify-content: space-between; gap: 7px }
+.buy-app .hero {
+  border-radius: 23px; background-color: #eee6f8;
+  background-image: linear-gradient(90deg,#e3d7f377 1px,transparent 1px),linear-gradient(#e3d7f377 1px,transparent 1px),linear-gradient(135deg,#f6eefe 15%,#ebe0f8);
+  background-size: 17px 17px,17px 17px,100% 100%; position: relative; overflow: hidden;
+  padding: 24px 19px 22px; border: 1px solid #e6d8ee; box-shadow: 0 3px 8px #5c3b7010;
+}
+.buy-app .hero:before { content: ""; border: 1px dashed #b796cc83; position: absolute; inset: 6px; border-radius: 18px; pointer-events: none }
+.buy-app .hero > svg { position: absolute; bottom: 4%; right: 3%; width: 44%; max-width: 155px; max-height: 92%; height: auto }
+.buy-app .hero b { display: block; color: #785698; font-size: 12px; letter-spacing: 1.5px }
+.buy-app .hero h2 { font-size: clamp(18px,5.7vw,23px); margin: 4px 0 16px; letter-spacing: .3px }
+.buy-app .primary {
+  font-size: 14px; background: var(--lavender); color: var(--plum); font-weight: 700; min-height: 41px; border-radius: 35px;
+  padding: 0 18px; border: 1px solid #ceb3ec; box-shadow: 0 2px 0 #c3a6df,0 4px 10px #6d538219;
+}
+.buy-app .full { width: 100%; min-height: 46px }
+.buy-app :is(.tally,.entry,.receipt,.block) {
+  background: #fffefa; border: 1px solid var(--line); box-shadow: 0 3px 6px #76482008,0 1px 2px #76482006;
+}
+.buy-app .tally { display: flex; border-radius: 18px; padding: 12px 0; align-items: center }
+.buy-app .tally > button { flex: 1; flex-direction: column; gap: 0; font-size: 12px; color: var(--muted); position: relative }
+.buy-app .tally > button + button:before { content: ''; position: absolute; left: 0; height: 70%; border-left: 1px dashed #e9d7ca }
+.buy-app .tally b { font: 600 21px/1.4 Arial,sans-serif; color: var(--tone,#59433b); margin-top: 1px }
+.buy-app .tally small { font-size: 10px; color: inherit }
+.buy-app .tally button[aria-pressed=true] span { font-weight: 700; color: var(--accent) }
+.buy-app .approve { --tone: #437963 }
+.buy-app .reject { --tone: #bc5049 }
+.buy-app .conditional { --tone: #ac6728 }
+.buy-app .title { margin: 18px 1px 10px }
+.buy-app .title button { font-size: 12px; color: var(--muted); min-height: 32px }
+.buy-app .filters { margin: 13px 0 10px }
+.buy-app .filters .who {
+  display: flex; position: relative; align-items: center; gap: 4px; max-width: 56%; min-width: 0; padding: 7px 10px;
+  font-size: 13px; font-weight: normal; background: #fffdf9; border: 1px solid var(--line); border-radius: 40px; margin: 0;
+}
+.buy-app .filters .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.buy-app .filters select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.buy-app .filters .who:nth-child(2), .buy-app .filters button { flex: none }
+.buy-app .filters button { min-height: 35px; padding-inline: 4px; font-size: 13px }
+.buy-app button[aria-pressed=true] { color: #ac5267 }
+.buy-app .entry { display: flex; width: 100%; gap: 12px; border-radius: 16px; padding: 12px; margin-bottom: 10px; text-align: left }
+.buy-app .info { flex: 1; min-width: 0 }
+.buy-app .info :is(b,em,span) { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.buy-app .info b { font-size: 15px }
+.buy-app .info span, .buy-app .info em { font-size: 12px; font-style: normal; margin-top: 4px; color: var(--muted) }
+.buy-app .info strong { font: 600 15px/1.4 Arial; color: #975538 }
+.buy-app .pic { flex: none; width: 63px; height: 63px; display: grid; place-items: center; background: #f3ebfc; border-radius: 13px; overflow: hidden }
+.buy-app .entry:nth-of-type(3n+2) .pic { background: #fff1dd }
+.buy-app .entry:nth-of-type(3n) .pic { background: #fbe9e1 }
+.buy-app .pic svg { width: 94%; height: auto }
+.buy-app .number { text-align: center; min-width: 52px; flex: none; color: var(--accent); font-weight: bold }
+.buy-app .number small { display: block }
+.buy-app .empty { border: 1px dashed #e6cebf; border-radius: 17px; padding: 32px 10px; text-align: center; color: var(--muted) }
+.buy-app .empty svg { margin: 0 auto 8px; color: #ac8bc6 }
+.buy-app .seal {
+  display: inline-flex; align-items: center; justify-content: center; width: 65px; height: 35px; position: relative;
+  transform: rotate(-7deg); border: 1.7px solid currentColor; border-radius: 6px; color: var(--tone); font-weight: 700;
+  letter-spacing: 1px; font-size: 13px; flex: none;
+}
+.buy-app .seal:after { content: ''; inset: 2px; position: absolute; border: 1px solid currentColor; opacity: .48; border-radius: 3px }
+.buy-app .seal.conditional { font-size: 10.5px; letter-spacing: 0 }
+.buy-app .block { border-radius: 18px; padding: 16px; margin-bottom: 14px }
+.buy-app .summary .row + .row { margin-top: 12px; color: var(--muted); font-size: 12px }
+.buy-app .summary span b { display: block; color: var(--ink); font-size: 16px; margin-top: 3px }
+.buy-app details { font-size: 13px; color: var(--muted); margin: 10px 0 0; line-height: 1.8 }
+.buy-app summary { font-size: 12px; cursor: pointer }
+.buy-app .ribbon {
+  height: 22px; width: 92px; transform: rotate(-4deg); position: absolute; top: -9px; left: calc(50% - 46px);
+  background: repeating-linear-gradient(45deg,#e4d3f2aa 0 7px,#f2e7faab 7px 13px); border: 1px solid #dec9ea66;
+}
+.buy-app .receipt { position: relative; margin: 10px 1px 17px; border-radius: 16px 16px 6px 6px; padding: 22px 18px 19px; box-shadow: 0 5px 12px #8059370c }
+.buy-app .receipt:after {
+  content: ''; height: 10px; left: 0; right: 0; bottom: -7px; position: absolute;
+  background: radial-gradient(circle at 50% 100%,transparent 4px,#ebdfd4 4.5px,#fffefa 5.5px) 0 0/15px 100%;
+}
+.buy-app .eyebrow { font: 11px/1.5 ui-monospace,monospace; letter-spacing: 1.2px; color: #967772 }
+.buy-app .heading { display: flex; gap: 12px; align-items: center; margin: 18px 0 }
+.buy-app .heading strong { font: 700 19px/1.6 Arial; color: #a46247 }
+.buy-app .heading h2 { font-size: 17px }
+.buy-app .dash { position: relative; border-top: 1px dashed #ddcbbf; margin: 16px 0 }
+.buy-app .dash:before, .buy-app .dash:after {
+  content: ''; width: 16px; height: 16px; position: absolute; border-radius: 50%; background: var(--paper); top: -9px; border: 1px solid var(--line);
+}
+.buy-app .dash:before { left: -28px; clip-path: inset(0 0 0 50%) }
+.buy-app .dash:after { right: -28px; clip-path: inset(0 50% 0 0) }
+.buy-app .motive { font-size: 14px; line-height: 1.8; margin-top: 3px; white-space: pre-wrap }
+.buy-app .votes { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 9px 11px; background: #fff1e2; font-size: 12px; border-radius: 9px; margin-top: 15px }
+.buy-app .judge { margin: 10px 0 4px; display: flex; align-items: center; gap: 10px }
+.buy-app .judge .seal { margin-left: auto; width: 87px; height: 47px; font-size: 18px; border-width: 2.5px; animation: buy-print .31s ease-out }
+.buy-app .judge .conditional { font-size: 14px }
+.buy-app .judge strong { font-size: 15px }
+.buy-app .judge small { display: block; margin-top: 2px }
+.buy-app .avatar { width: 42px; height: 42px; display: grid; place-items: center; background: #f7e6d4; border-radius: 50%; overflow: hidden; flex: none }
+.buy-app :is(.avatar,.pic,.photos) img { height: 100%; width: 100%; object-fit: cover }
+.buy-app .words {
+  background: #f4eefb; border-radius: 4px 14px 14px 14px; margin: 13px 0 4px; padding: 13px;
+  color: #5d455b; font-size: 15px; line-height: 1.8; white-space: pre-wrap;
+}
+.buy-app .actions, .buy-app .retry { margin-top: 10px }
+.buy-app .actions button { font-size: 13px; min-height: 36px }
+.buy-app .actions button:first-child { padding: 4px }
+.buy-app .closing { display: flex; align-items: center; gap: 8px; color: #8c7161; font-size: 12px; margin: 18px 0 7px }
+.buy-app .closing:before, .buy-app .closing:after { content: ''; height: 1px; background: #f2e3d9; flex: 1 }
+.buy-app .decide { display: flex; gap: 8px }
+.buy-app .decide button, .buy-app .soft { flex: 1; padding: 9px 5px; background: #fffefa; border: 1px solid var(--line); border-radius: 13px; font-size: 13px; min-height: 42px }
+.buy-app .decide button[aria-pressed=true] { background: #f0e8fa; color: var(--accent); border-color: #cdb6de; font-weight: bold }
+.buy-app .retry .soft { flex: none; padding-inline: 10px }
+.buy-app .erase { display: flex; color: var(--muted); font-size: 13px; min-height: 42px; margin: 0 auto }
+.buy-app .decide .danger { color: #b64646 }
+.buy-app .receipt button.note { min-height: 34px; font-size: 14px }
+.buy-app .paid button { min-width: 34px; height: 42px }
+
+.buy-app label { font-size: 14px; font-weight: bold; display: block; margin-bottom: 15px }
+.buy-app label:last-child { margin-bottom: 0 }
+.buy-app label small { float: right }
+.buy-app :is(input,textarea,select) {
+  display: block; width: 100%; font-weight: 400; padding: 10px 11px; border: 1px solid #eee1d4;
+  background: #fffbf6; border-radius: 12px; margin-top: 7px; font-size: 16px; min-width: 0; scroll-margin-block: 64px;
+}
+.buy-app textarea { resize: none }
+.buy-app .buy-scroll:has(:focus:is(input,textarea)) { padding-bottom: 95px }
+.buy-app .photos { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 10px 0 4px }
+.buy-app .photos > div { position: relative }
+.buy-app .photos button:not(.remove) { width: 100%; aspect-ratio: 1; border-radius: 12px; border: 1px dashed #d2b9a8; color: #967562; overflow: hidden }
+.buy-app .photos img { aspect-ratio: 1 }
+.buy-app .photos .remove { position: absolute; right: -6px; top: -6px; width: 25px; height: 25px; border-radius: 50%; background: #705572; color: white }
+.buy-app .switch { width: 45px; height: 26px; border-radius: 30px; padding: 3px; background: #e6dcd6; justify-content: flex-start }
+.buy-app .switch[aria-checked=true] { background: #b69bd6; justify-content: flex-end }
+.buy-app .switch span { width: 20px; height: 20px; background: white; border-radius: 50%; box-shadow: 0 1px 4px #664b4733 }
+.buy-app .reviewers { width: 100%; padding: 12px; background: #f4edf9; color: var(--plum); margin: 14px 0; border-radius: 12px; text-align: left }
+.buy-app .reviewers small { display: flex; align-items: center; gap: 3px; flex: none; color: var(--accent) }
+.buy-app .veil { position: absolute; inset: 0; background: #432f4166; display: flex; align-items: flex-end; justify-content: center; z-index: 4 }
+.buy-app .picker {
+  display: flex; flex-direction: column; width: min(100%,520px); max-height: calc(100% - var(--chrome-top,0px) - 12px); border-radius: 24px 24px 0 0;
+  background: var(--paper); padding: 16px 18px calc(var(--safe-bottom,0px) + 16px); box-shadow: 0 -8px 30px #44303d18;
+}
+.buy-app .picker > .row button:not(.primary) { min-height: 36px; min-width: 36px }
+.buy-app .search { position: relative; margin: 8px 0 }
+.buy-app .search input { background: #fffefa; padding-left: 35px; margin: 0 }
+.buy-app .search svg { position: absolute; top: 14px; left: 11px; color: var(--muted); font-size: 17px }
+.buy-app .people { overflow-y: auto; max-height: 45dvh; overscroll-behavior: contain; padding-bottom: 12px }
+.buy-app .people button { width: 100%; justify-content: flex-start; gap: 12px; padding: 7px; text-align: left }
+.buy-app .people i { display: grid; place-items: center; margin-left: auto; width: 23px; height: 23px; border-radius: 50%; border: 1px solid #d9c6b6; flex: none }
+.buy-app .people button[aria-pressed=true] { color: var(--plum); background: #f2eafa; border-radius: 15px }
+.buy-app .people button[aria-pressed=true] i { background: var(--lavender); border-color: transparent }
+.buy-app .photo-view { z-index: 6; align-items: center; padding: var(--chrome-top,0px) 8px var(--safe-bottom,0px); background: #352a30d9 }
+.buy-app .photo-view img { max-height: 100%; max-width: 100%; object-fit: contain }
+.buy-app .photo-view svg { position: absolute; right: 15px; top: calc(var(--chrome-top,0px) + 12px); color: white }
+@keyframes buy-print { 0% { transform: rotate(-18deg) scale(1.5); opacity: 0 } 80% { transform: rotate(-7deg) scale(.94) } }
+@media (prefers-reduced-motion: reduce) { .buy-app .judge .seal { animation: none } }
+@media (max-width: 350px) {
+  .buy-app .hero { padding: 18px 14px }
+  .buy-app .entry { gap: 7px; padding: 10px }
+  .buy-app .pic { width: 52px; height: 52px }
+  .buy-app .hero .primary { padding: 0 12px }
+  .buy-app .judge { gap: 6px }
+  .buy-app .judge .seal { width: 75px }
+  .buy-app .judge .conditional { font-size: 12px }
+  .buy-app .tally button { font-size: 11px }
+  .buy-app .filters .who { padding-inline: 6px }
+}

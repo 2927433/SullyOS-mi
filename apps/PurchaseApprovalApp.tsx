@@ -1,111 +1,186 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppID, type CharacterProfile } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { CaretLeft, GearSix, Plus, Receipt, ShoppingBag, X } from '@phosphor-icons/react';
+import { AppID } from '../types';
 import { useOS } from '../context/OSContext';
-import { DB } from '../utils/db';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import {
-    createPurchaseApprovalId,
-    deletePurchaseApproval,
-    evaluatePurchaseApproval,
-    listPurchaseApprovals,
-    resolvePurchaseApprovalApi,
-    savePurchaseApproval,
-    type PurchaseApproval,
-    type PurchaseApprovalResult,
+  createPurchaseApprovalId, deletePurchaseApproval, listPurchaseApprovals,
+  resolvePurchaseApprovalApi, updatePurchaseApproval, type PurchaseApproval,
 } from '../utils/purchaseApproval';
+import { pickReviewers, runningPurchaseId, runPurchaseReviews, watchPurchases } from '../utils/purchaseRun';
+import { reviewsOf, sharePurchaseReview } from '../utils/purchaseTicket';
+import { ApiChoice, PurchaseForm, type Application } from './PurchaseForm';
+import { PurchaseBook } from './PurchaseBook';
+import { PurchaseReceipt } from './PurchaseReceipt';
+import './PurchaseApprovalApp.css';
 
-const decisionLabel: Record<PurchaseApprovalResult['decision'], string> = {
-    approve: '同意', reject: '不建议', conditional: '有条件同意',
-};
-const decisionColor: Record<PurchaseApprovalResult['decision'], string> = {
-    approve: '#668b73', reject: '#b5797c', conditional: '#aa875d',
-};
+const tabs = [
+  { id: 'home', icon: ShoppingBag, name: '审批台' },
+  { id: 'archive', icon: Receipt, name: '小票夹' },
+  { id: 'settings', icon: GearSix, name: '设置' },
+] as const;
+type Tab = typeof tabs[number]['id'];
+const apiKey = 'sully:purchase-api';
+const withTicket = (items: PurchaseApproval[], ticket: PurchaseApproval) =>
+  [ticket, ...items.filter(t => t.id !== ticket.id)].sort((a, b) => b.createdAt - a.createdAt);
 
-const readImage = (file: File): Promise<string> => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error || new Error('图片读取失败'));
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.readAsDataURL(file);
-});
+export default function PurchaseApprovalApp() {
+  const { closeApp, openApp, characters, setActiveCharacterId, apiConfig, apiPresets, userProfile, addToast } = useOS();
+  const [tab, setTab] = useState<Tab>('home');
+  const [form, setForm] = useState(false);
+  const [items, setItems] = useState<PurchaseApproval[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [preview, setPreview] = useState('');
+  const [running, setRunning] = useState(runningPurchaseId);
+  const [writing, setWriting] = useState(false);
+  const [preset, setPreset] = useState(() => localStorage.getItem(apiKey) || '');
+  const submitting = useRef('');
+  const lock = useRef(false);
+  const ticket = items.find(t => t.id === selected);
+  const busy = !!running || writing;
+  const apiChoice = { preset, presets: apiPresets, systemModel: apiConfig.model, choose: (value: string) => {
+    setPreset(value);
+    localStorage.setItem(apiKey, value);
+  }};
+  const apiLabel = preset === 'system' ? apiConfig.model : apiPresets.find(p => p.id === preset)?.name || '先在设置里选择审批方案';
 
-const emptyDraft = (characterId: string): PurchaseApproval => ({
-    id: createPurchaseApprovalId(), characterId, item: '', price: 0, reason: '', alternative: '', images: [],
-    status: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
-});
+  useEffect(() => {
+    let live = true;
+    const unsubscribe = watchPurchases(saved => {
+      setRunning(runningPurchaseId());
+      if (!saved) return;
+      setItems(prev => withTicket(prev, saved));
+      if (submitting.current === saved.id) {
+        submitting.current = '';
+        setForm(false);
+        setSelected(saved.id);
+      }
+    });
+    void listPurchaseApprovals().then(list => {
+      if (live) setItems(prev => prev.length ? [...prev, ...list.filter(t => !prev.some(p => p.id === t.id))] : list);
+    }).catch(() => { if (live) setLoadFailed(true); });
+    return () => { live = false; unsubscribe(); };
+  }, []);
 
-const PurchaseApprovalApp: React.FC = () => {
-    const { closeApp, openApp, characters, activeCharacterId, setActiveCharacterId, apiConfig, apiPresets, userProfile, addToast } = useOS();
-    const [charId, setCharId] = useState(activeCharacterId || characters[0]?.id || '');
-    const [items, setItems] = useState<PurchaseApproval[]>([]);
-    const [draft, setDraft] = useState<PurchaseApproval | null>(null);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [apiPresetId, setApiPresetId] = useState('');
-    const fileRef = useRef<HTMLInputElement>(null);
-    const character = characters.find(item => item.id === charId);
-    const selected = useMemo(() => items.find(item => item.id === selectedId) || null, [items, selectedId]);
+  function back() {
+    if (preview) setPreview('');
+    else if (form && !submitting.current) setForm(false);
+    else if (ticket) setSelected('');
+    else if (tab !== 'home') setTab('home');
+    else closeApp();
+    return true;
+  }
+  useLocalBackHandler(back, 18, form || !!ticket || tab !== 'home');
+  useLocalBackHandler(back, 48, !!preview);
 
-    const load = async () => setItems(await listPurchaseApprovals(charId));
-    useEffect(() => { if (activeCharacterId) setCharId(activeCharacterId); }, [activeCharacterId]);
-    useEffect(() => { if (charId) void load(); }, [charId]);
+  function getApi() {
+    if (!preset) throw new Error('请先在「买吗」里选择审批方案');
+    return resolvePurchaseApprovalApi(apiConfig, apiPresets, preset === 'system' ? undefined : preset);
+  }
+  async function approve(input: Application) {
+    if (busy || submitting.current) return;
+    try {
+      const api = getApi();
+      const { ids, ...product } = input;
+      const people = pickReviewers(ids, characters);
+      const now = Date.now();
+      const id = createPurchaseApprovalId();
+      submitting.current = id;
+      await runPurchaseReviews({
+        ...product, id, createdAt: now, updatedAt: now, status: 'pending',
+        apiPresetId: preset, apiModel: api.model,
+        characterId: people[0].id, characterName: people[0].name,
+        reviews: people.map(c => ({ characterId: c.id, characterName: c.name, status: 'pending' })),
+      }, people, api, userProfile);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : '小票保存失败，请检查储存空间', 'error');
+    } finally { submitting.current = ''; }
+  }
+  async function retry(id: string) {
+    if (busy || !ticket) return;
+    try {
+      await runPurchaseReviews(ticket, characters, getApi(), userProfile, id);
+    } catch (err) { addToast(err instanceof Error ? err.message : '重试失败', 'error'); }
+  }
 
-    const start = () => {
-        if (!charId) return addToast('请先选择审批角色', 'info');
-        setSelectedId(null); setDraft(emptyDraft(charId));
-    };
-    const setDraftField = <K extends keyof PurchaseApproval>(key: K, value: PurchaseApproval[K]) => setDraft(prev => prev ? { ...prev, [key]: value } : prev);
-    const addImages = async (files: FileList | null) => {
-        if (!files || !draft) return;
-        const remaining = Math.max(0, 4 - (draft.images || []).length);
-        try {
-            const values = await Promise.all(Array.from(files).slice(0, remaining).map(readImage));
-            setDraft(prev => prev ? { ...prev, images: [...(prev.images || []), ...values] } : prev);
-        } catch { addToast('图片读取失败', 'error'); }
-    };
-    const run = async () => {
-        const reviewCharacter = draft ? characters.find(item => item.id === draft.characterId) || character : character;
-        if (!draft || !reviewCharacter || busy) return;
-        if (!draft.item.trim()) return addToast('请填写想买什么', 'info');
-        if (!draft.reason.trim()) return addToast('请写下购买理由', 'info');
-        const api = resolvePurchaseApprovalApi(apiConfig, apiPresets, apiPresetId || undefined);
-        if (!api.baseUrl || !api.model) return addToast('请先在系统设置里配置 API 预设', 'error');
-        setBusy(true);
-        const now = Date.now();
-        const pending = { ...draft, characterId: reviewCharacter.id, characterName: reviewCharacter.name, price: Number(draft.price) || 0, updatedAt: now, createdAt: draft.createdAt || now, apiPresetId: apiPresetId || undefined, apiModel: api.model };
-        try {
-            const result = await evaluatePurchaseApproval({ api, character: reviewCharacter, user: userProfile, item: pending.item, price: pending.price, reason: pending.reason, alternative: pending.alternative, images: pending.images });
-            const saved = await savePurchaseApproval({ ...pending, result, status: result.decision === 'approve' ? 'approved' : result.decision === 'reject' ? 'rejected' : 'conditional' });
-            setItems(prev => [saved, ...prev.filter(item => item.id !== saved.id)]); setDraft(null); setSelectedId(saved.id); addToast('审批完成', 'success');
-        } catch (error) { addToast(error instanceof Error ? error.message : '审批失败，请稍后重试', 'error'); }
-        finally { setBusy(false); }
-    };
-    const share = async (item: PurchaseApproval) => {
-        const shareCharacter = characters.find(entry => entry.id === item.characterId) || character;
-        if (!shareCharacter || !item.result) return;
-        setActiveCharacterId(shareCharacter.id);
-        if (item.sharedMessageId) { openApp(AppID.Chat); return; }
-        const result = item.result;
-        const content = `我想买「${item.item}」，价格 ¥${item.price.toFixed(2)}。${shareCharacter.name}的意见：${decisionLabel[result.decision]}（${result.score}分）\n${result.comment}`;
-        const card = { type: 'purchase_approval_card', item: item.item, price: item.price, reason: item.reason, alternative: item.alternative, characterName: shareCharacter.name, decision: result.decision, score: result.score, comment: result.comment, resultReason: result.reason, resultAlternative: result.alternative };
-        const id = await DB.saveMessage({ charId: shareCharacter.id, role: 'user', type: 'score_card', content, timestamp: Date.now(), metadata: { scoreCard: card, purchaseApproval: { ...item, senderRole: 'user', sharedBy: 'user' } } });
-        const saved = await savePurchaseApproval({ ...item, sharedMessageId: id });
-        setItems(prev => prev.map(row => row.id === saved.id ? saved : row));
-        addToast('已作为你的消息发送到私聊', 'success'); openApp(AppID.Chat);
-    };
-    const remove = async (item: PurchaseApproval) => { await deletePurchaseApproval(item.id); setItems(prev => prev.filter(row => row.id !== item.id)); setSelectedId(null); addToast('审批记录已删除', 'info'); };
+  async function write(action: (t: PurchaseApproval) => Promise<PurchaseApproval | void>) {
+    if (busy || lock.current || !ticket) return;
+    lock.current = true;
+    setWriting(true);
+    try {
+      const saved = await action(ticket);
+      if (saved) setItems(prev => withTicket(prev, saved));
+    } catch { addToast('小票更新失败，请稍后再试', 'error'); }
+    finally { lock.current = false; setWriting(false); }
+  }
+  function share(id: string) {
+    if (!characters.some(c => c.id === id)) return;
+    void write(async t => {
+      const saved = await sharePurchaseReview(t, id);
+      setActiveCharacterId(id);
+      openApp(AppID.Chat);
+      return saved;
+    });
+  }
+  function remove() {
+    void write(async t => {
+      await deletePurchaseApproval(t.id);
+      setItems(prev => prev.filter(row => row.id !== t.id));
+      setSelected('');
+    });
+  }
+  function edit(patch: Partial<PurchaseApproval>, favoriteId?: string) {
+    void write(t => updatePurchaseApproval(t.id, old => {
+      if (!old) throw new Error('小票已移除');
+      if (favoriteId) {
+        const reviews = reviewsOf(old).map(r => r.characterId === favoriteId ? { ...r, favorite: !r.favorite } : r);
+        return { ...old, reviews };
+      }
+      return { ...old, ...patch };
+    }));
+  }
 
-    return <div className="h-full overflow-y-auto bg-[#f6f2f7] text-[#4f4654]">
-        <header className="sticky top-0 z-20 border-b border-[#e7dce9] bg-[#fffaff]/95 px-5 pb-3 pt-[calc(var(--safe-top)+1rem)] backdrop-blur">
-            <div className="flex items-center justify-between"><button onClick={closeApp} className="rounded-full px-2 py-1 text-2xl text-[#88748d]">‹</button><div><div className="text-[10px] tracking-[.35em] text-[#ad99b2]">PURCHASE REVIEW</div><h1 className="text-xl font-bold">买吗</h1></div><button onClick={start} className="rounded-full bg-[#9284ba] px-4 py-2 text-sm font-bold text-white">＋ 发起审批</button></div>
-            <select value={charId} onChange={event => { setCharId(event.target.value); setActiveCharacterId(event.target.value); }} className="mt-3 w-full rounded-2xl border border-[#e4d9e7] bg-white/85 px-3 py-2.5 text-sm">{characters.map(item => <option key={item.id} value={item.id}>{item.name} 的审批</option>)}</select>
-        </header>
-        <main className="space-y-4 p-4 pb-24">
-            <section className="rounded-3xl bg-white/80 p-5 shadow-sm"><div className="flex items-center justify-between"><div><div className="text-[10px] tracking-[.25em] text-[#ad99b2]">ROLE REVIEW</div><h2 className="mt-1 text-lg font-bold">让 {character?.name || '角色'} 帮你看一眼</h2></div><span className="rounded-full bg-[#efe9f4] px-3 py-1 text-xs text-[#88749e]">独立评审</span></div><p className="mt-3 text-sm leading-6 text-[#8b7c8d]">审批会参考角色档案、关系印象和相关记忆，只保存到这里。不会自动写入聊天或记忆宫殿。</p><button onClick={start} className="mt-4 w-full rounded-2xl bg-[#9284ba] py-3 text-sm font-bold text-white">＋ 发起一笔消费审批</button></section>
-            {items.length > 0 && <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-bold">最近审批</h2><span className="text-xs text-[#a594a9]">共 {items.length} 笔</span></div>{items.map(item => <button key={item.id} onClick={() => setSelectedId(item.id)} className="w-full rounded-3xl border border-[#e9dfe9] bg-white/85 p-4 text-left shadow-sm"><div className="flex items-start justify-between gap-3"><div><div className="text-[10px] text-[#ad99b2]">{item.characterName || character?.name || '角色'} · {new Date(item.createdAt).toLocaleDateString()}</div><h3 className="mt-1 font-bold">{item.item}</h3></div>{item.result && <span className="rounded-full px-3 py-1 text-xs font-bold" style={{ color: decisionColor[item.result.decision], backgroundColor: `${decisionColor[item.result.decision]}18` }}>{decisionLabel[item.result.decision]}</span>}</div><div className="mt-2 text-sm text-[#887989]">¥{item.price.toFixed(2)} · {item.result ? `${item.result.score} 分` : '待评审'}</div><p className="mt-2 line-clamp-2 text-xs leading-5 text-[#9d8d9f]">{item.result?.comment || item.reason}</p></button>)}</section>}
-            {items.length === 0 && <section className="rounded-3xl bg-white/70 p-10 text-center text-sm text-[#a594a9]">还没有审批记录<br /><span className="text-xs">把想买的东西交给角色看一眼</span></section>}
-        </main>
-        {draft && <div className="fixed inset-0 z-50 flex items-end bg-black/30 sm:items-center sm:justify-center"><div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[#fffaff] p-5 sm:rounded-3xl"><div className="mb-4 flex items-center justify-between"><div><div className="text-[10px] tracking-[.25em] text-[#ad99b2]">NEW REQUEST</div><h2 className="text-lg font-bold">发起审批</h2></div><button onClick={() => setDraft(null)} className="text-xl text-[#a38ea7]">×</button></div><div className="space-y-3"><label className="block rounded-2xl bg-white p-3"><b className="text-sm">想买什么</b><input value={draft.item} onChange={event => setDraftField('item', event.target.value)} placeholder="降噪耳机、某双鞋、一次体检…" className="mt-2 w-full bg-transparent text-sm outline-none" /></label><label className="block rounded-2xl bg-white p-3"><b className="text-sm">价格</b><div className="mt-2 flex items-center gap-2 text-sm"><span>¥</span><input type="number" min="0" step="0.01" value={draft.price || ''} onChange={event => setDraftField('price', Number(event.target.value) || 0)} placeholder="0" className="w-full bg-transparent outline-none" /></div></label><label className="block rounded-2xl bg-white p-3"><div className="flex justify-between"><b className="text-sm">买与不买的理由</b><span className="text-xs text-[#b7a9b8]">{draft.reason.length}/300</span></div><textarea maxLength={300} rows={4} value={draft.reason} onChange={event => setDraftField('reason', event.target.value)} placeholder="现在缺什么、能用多久、这个月还买了什么…" className="mt-2 w-full resize-none bg-transparent text-sm leading-6 outline-none" /></label><label className="block rounded-2xl bg-white p-3"><div className="flex justify-between"><b className="text-sm">便宜替代品（可选）</b><span className="text-xs text-[#b7a9b8]">{(draft.alternative || '').length}/300</span></div><textarea maxLength={300} rows={3} value={draft.alternative || ''} onChange={event => setDraftField('alternative', event.target.value)} placeholder="同款二手、平替型号、等折扣…" className="mt-2 w-full resize-none bg-transparent text-sm leading-6 outline-none" /></label><section className="rounded-2xl bg-white p-3"><div className="flex items-center justify-between"><b className="text-sm">图片（可选）</b><span className="text-xs text-[#b7a9b8]">{(draft.images || []).length}/4</span></div><div className="mt-2 flex gap-2 overflow-x-auto">{(draft.images || []).map((image, index) => <button key={`${image.slice(0, 12)}-${index}`} type="button" onClick={() => setDraft(prev => prev ? { ...prev, images: (prev.images || []).filter((_, i) => i !== index) } : prev)} className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl"><img src={image} alt="申请图片" className="h-full w-full object-cover" /><span className="absolute right-1 top-1 rounded-full bg-black/55 px-1.5 text-xs text-white">×</span></button>)}{(draft.images || []).length < 4 && <button type="button" onClick={() => fileRef.current?.click()} className="h-20 w-20 shrink-0 rounded-xl border border-dashed border-[#d9ccdf] text-2xl text-[#b7a9b8]">＋</button>}</div><input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={event => { void addImages(event.target.files); event.target.value = ''; }} /><p className="mt-2 text-[11px] text-[#a594a9]">图片会随本次评审发送给支持视觉的模型。</p></section><label className="block rounded-2xl bg-white p-3"><b className="text-sm">审批角色</b><select value={draft.characterId} onChange={event => { setDraftField('characterId', event.target.value); setCharId(event.target.value); }} className="mt-2 w-full bg-transparent text-sm outline-none">{characters.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label className="block rounded-2xl bg-white p-3"><b className="text-sm">审批 API</b><select value={apiPresetId} onChange={event => setApiPresetId(event.target.value)} className="mt-2 w-full bg-transparent text-sm outline-none"><option value="">跟随系统默认 · {apiConfig.model || '未配置'}</option>{apiPresets.map(preset => <option key={preset.id} value={preset.id}>{preset.name} · {preset.config.model || '未设置模型'}</option>)}</select></label><button disabled={busy} onClick={() => void run()} className="w-full rounded-2xl bg-[#9284ba] py-3 font-bold text-white disabled:opacity-50">{busy ? '角色评审中…' : '提交审批'}</button></div></div></div>}
-        {selected && selected.result && <div className="fixed inset-0 z-50 flex items-end bg-black/30 sm:items-center sm:justify-center" onClick={() => setSelectedId(null)}><div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[#fffaff] p-5 sm:rounded-3xl" onClick={event => event.stopPropagation()}><div className="flex items-start justify-between"><div><div className="text-[10px] tracking-[.25em] text-[#ad99b2]">REVIEW RESULT</div><h2 className="mt-1 text-xl font-bold">{selected.characterName || character?.name} 的意见</h2></div><button onClick={() => setSelectedId(null)} className="text-xl text-[#a38ea7]">×</button></div><div className="mt-4 rounded-3xl p-4 text-center" style={{ color: decisionColor[selected.result.decision], backgroundColor: `${decisionColor[selected.result.decision]}16` }}><div className="text-2xl font-bold">{decisionLabel[selected.result.decision]}</div><div className="mt-1 text-sm">{selected.item} · ¥{selected.price.toFixed(2)}</div><div className="mt-3 text-4xl font-black">{selected.result.score}<span className="text-sm font-normal"> / 100</span></div></div><p className="mt-4 rounded-2xl bg-white p-4 text-sm leading-6">{selected.result.comment}</p>{selected.result.reason && <div className="mt-3 rounded-2xl bg-white p-4 text-sm leading-6"><b>主要理由</b><p className="mt-1 text-[#887989]">{selected.result.reason}</p></div>}{selected.result.alternative && <div className="mt-3 rounded-2xl bg-white p-4 text-sm leading-6"><b>替代建议</b><p className="mt-1 text-[#887989]">{selected.result.alternative}</p></div>}<div className="mt-4 grid grid-cols-2 gap-2"><button onClick={() => void share(selected)} className="rounded-2xl bg-[#9284ba] py-3 text-sm font-bold text-white">{selected.sharedMessageId ? '打开私聊' : '发送到私聊'}</button><button onClick={() => void remove(selected)} className="rounded-2xl border border-[#e6d9e7] py-3 text-sm text-[#a57880]">删除记录</button></div></div></div>}
-    </div>;
-};
-
-export default PurchaseApprovalApp;
+  const start = () => setForm(true);
+  const top = !form && !ticket;
+  const title = form ? '发起审批' : ticket ? '审批小票' : tab === 'home' ? '买吗' : tab === 'archive' ? '小票夹' : '审批设置';
+  return <div className="buy-app">
+    <header>
+      <button aria-label="返回" onClick={back}><CaretLeft size={22}/></button>
+      <h1>{title}</h1>
+      {top && tab === 'archive' && <button aria-label="发起审批" disabled={busy} onClick={start}><Plus size={22}/></button>}
+    </header>
+    <main className="buy-scroll" hidden={!top || tab === 'settings'} key={tab}>
+      {loadFailed ? <p className="empty">小票夹暂时无法读取，请稍后再打开。</p> :
+        <PurchaseBook items={items} archive={tab === 'archive'} start={start} history={() => setTab('archive')}
+          open={setSelected} running={running}/>}
+    </main>
+    {top && tab === 'settings' && <main className="buy-scroll">
+      <section className="block">
+        <ApiChoice {...apiChoice}/>
+        <p className="note">这里的选择只用于「买吗」。方案来自系统设置，提交时每位审批人单独调用一次。带照片请选支持看图的模型。</p>
+      </section>
+      <section className="block">
+        <h2>谁来盖章？</h2>
+        <p className="note">每次由你选人。想多听几份意见，就在申请里打开「多人审批」。</p>
+        <h2>小票留在哪里？</h2>
+        <p className="note">审批人只参考各自可见的记忆。买吃的时，还会参考你在「吃咩」里对 TA 可见的相关记录。审批结果保存在这台设备，只有点「发送到私聊」才会发出那一份批注。</p>
+      </section>
+    </main>}
+    {form && <main className="buy-scroll editor">
+      <PurchaseForm characters={characters} api={apiChoice} submit={approve} busy={busy} preview={setPreview}/>
+    </main>}
+    {ticket && <main className="buy-scroll" key={ticket.id}>
+      <PurchaseReceipt ticket={ticket} characters={characters} edit={edit} remove={remove}
+        busy={busy} running={running === ticket.id} share={share} retry={retry} preview={setPreview}
+        favorite={id => edit({}, id)} apiLabel={apiLabel}/>
+    </main>}
+    {top && <nav>{tabs.map(({ id, icon: Icon, name }) =>
+      <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+        <span><Icon size={20}/></span>{name}
+      </button>)}</nav>}
+    {preview && <button className="veil photo-view" aria-label="关闭大图" onClick={() => setPreview('')}>
+      <img src={preview} alt="商品大图"/><X size={24}/>
+    </button>}
+  </div>;
+}

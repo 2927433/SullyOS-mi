@@ -7,7 +7,7 @@ import { AppID } from '../types';
 export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.Meals,
     AppID.Agreement,
-    AppID.Monitor,
+    AppID.Monitor, AppID.PurchaseApproval,
     AppID.Launcher,
     AppID.VRWorld,
     AppID.Chat,
