@@ -22,6 +22,7 @@ export type MealProposal = {
 export type MealInput = {
     char: CharacterProfile; user: UserProfile; date: string; time: string;
     previous: Meal[]; userSummary: string; prefs: MealPreferences;
+    historical?: boolean;
 };
 
 export const MEAL_EVENT = 'sully:meals-changed';
@@ -160,6 +161,26 @@ async function accessMeals<T>(mode: IDBTransactionMode, months: (book: MealBook)
 // Chat and background generation only need the recent book.
 export function updateMealBook<T>(change: (book: MealBook, store: IDBObjectStore) => T): Promise<T> {
     return accessMeals('readwrite', () => [], change);
+}
+
+// A past day may straddle the recent book and its archive during migration.
+// Read both and insert into the right place under the same write lock.
+export function updateMealDay<T>(date: string, today: string,
+    change: (book: MealBook, rows: Meal[], insert: (meal: Meal) => void) => T): Promise<T> {
+    const month = date.slice(0, 7);
+    const archived = date <= addLocalDays(today, -30);
+    return accessMeals('readwrite', book => archived || (date < today && book.archives?.[month]) ? [month] : [],
+        (book, store, bins) => {
+            const rows = book.entries.filter(m => m.date === date);
+            const bin = bins.get(month);
+            if (bin) rows.push(...bin.filter(m => m.date === date));
+            return change(book, rows, meal => {
+                if (meal.date !== date) throw new Error('餐点日期不一致');
+                if (archived) bin!.unshift(prepareMeal(store, meal));
+                else storeMeal(book, store, meal);
+                rows.push(meal);
+            });
+        });
 }
 
 export const newMealId = () => 'meal-' + Date.now() + '-' + Math.random().toString(36).slice(2);

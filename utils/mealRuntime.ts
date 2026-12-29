@@ -1,8 +1,9 @@
 import type { ApiPreset, CharacterProfile, UserProfile } from '../types';
 import { DB } from './db';
+import { parseLocalDateKey } from './localDate';
 import {
-    getMealPreferences, getMealPresetId, findMeal, loadMealPhoto, MEAL_EVENT, mealChatContext, mealClock,
-    mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, storeMeal, updateMealBook,
+    getMealPreferences, getMealPresetId, findMeal, loadMealPhoto, MEAL_EVENT, MEAL_LIBRARY_EVENT, mealChatContext, mealClock,
+    mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, storeMeal, updateMealBook, updateMealDay,
     type Meal, type MealBook, type MealInput, type MealPreferences, type MealProposal,
 } from './meals';
 import { isMealTimeValid, parseMealProposal } from './mealPrompt';
@@ -18,11 +19,15 @@ const isQuiet = (p: MealPreferences, time: string) => p.quietStart <= p.quietEnd
     ? time >= p.quietStart && time < p.quietEnd
     : time >= p.quietStart || time < p.quietEnd;
 
-function inputFor(char: CharacterProfile, user: UserProfile, entries: Meal[], now: Date): MealInput {
+function inputFor(char: CharacterProfile, user: UserProfile, entries: Meal[], now: Date, pastDay?: string): MealInput {
     const prefs = getMealPreferences(char.id);
-    const { date, time } = mealClock(char, now);
+    const { date, time } = pastDay ? { date: pastDay, time: '23:59' } : mealClock(char, now);
     const previous = entries.filter(m => m.charId === char.id && (m.date < date || (m.date === date && m.time <= time)))
         .sort((a,b) => (b.date+b.time).localeCompare(a.date+a.time)).slice(0, 16).map(({ photo, ...rest }) => rest);
+    if (pastDay) return {
+        char, user, date, time, historical: true, previous, userSummary: '',
+        prefs: { ...prefs, visible: false, care: false, share: false, images: false },
+    };
     return { char, user, date, time, previous, userSummary: prefs.visible ? myMealSummary(entries, now) : '',
         prefs: { ...prefs, care: prefs.care && prefs.visible } };
 }
@@ -76,7 +81,7 @@ async function applyProposal(char: CharacterProfile, slot: string, cutoff: strin
     if (date > clock.date || (date === clock.date && cutoff > clock.time)) return 0;
     const prefs = getMealPreferences(char.id);
     if (!modeMatches(prefs, trigger)) return 0;
-    const result = await updateMealBook((book, store) => {
+    const result = await updateMealDay(date, clock.date, (book, rows, insert) => {
         if (reservation !== undefined && book.slots[key]?.at !== reservation) return;
         if (reservation === undefined && book.slots[key]?.state === 'done') return;
         book.slots[key] = { at: now.getTime(), state: 'done' };
@@ -84,13 +89,13 @@ async function applyProposal(char: CharacterProfile, slot: string, cutoff: strin
         let card: { meal: Meal; text: string; prompt?: string } | undefined;
         for (const item of proposal.meals) {
             if (!isMealTimeValid(item.kind, item.time, cutoff) || !item.food.trim()) continue;
-            const duplicate = book.entries.some(m => m.charId === char.id && m.date === date &&
+            const duplicate = rows.some(m => m.charId === char.id &&
                 (m.time === item.time && m.kind === item.kind || m.kind === item.kind &&
                     (['早餐','午餐','晚餐'].includes(m.kind) || m.food === item.food)));
             if (duplicate) continue;
             const meal: Meal = { id: newMealId(), charId: char.id, date, time: item.time,
                 kind: item.kind, food: item.food.trim(), note: item.note };
-            storeMeal(book, store, meal);
+            insert(meal);
             count++;
             if (item.shareText?.trim() && minutes(clock.time) - minutes(item.time) <= 90 && (!card || item.time >= card.meal.time)) {
                 card = { meal, text: item.shareText.trim(), prompt: item.imagePrompt };
@@ -101,7 +106,8 @@ async function applyProposal(char: CharacterProfile, slot: string, cutoff: strin
         return { count, contact, care, card };
     });
     if (!result) return 0;
-    window.dispatchEvent(new Event(MEAL_EVENT));
+    // A historical save refreshes the diary without waking the autonomous meal scheduler.
+    window.dispatchEvent(new Event(date < clock.date ? MEAL_LIBRARY_EVENT : MEAL_EVENT));
     const { count, contact, care, card } = result;
     if (!contact) return count;
     // Images are optional. A failed image must never discard a valid diary entry.
@@ -127,20 +133,27 @@ async function applyProposal(char: CharacterProfile, slot: string, cutoff: strin
     return count;
 }
 
-export async function requestMeals(char: CharacterProfile, user: UserProfile, presets: ApiPreset[], trigger: Trigger): Promise<number> {
+export async function requestMeals(char: CharacterProfile, user: UserProfile, presets: ApiPreset[], trigger: Trigger, pastDay?: string): Promise<number> {
     const now = new Date();
-    const slot = mealSlotKey(char, now);
+    const today = mealClock(char, now).date;
+    if (pastDay !== undefined && (trigger !== 'manual' || !parseLocalDateKey(pastDay) || pastDay >= today)) {
+        throw new Error('只能手动补记 TA 当地今天之前的餐点');
+    }
+    const slot = pastDay ? pastDay + '@history' : mealSlotKey(char, now);
     const key = slotId(char.id, slot);
     const at = now.getTime();
     if (!modeMatches(getMealPreferences(char.id), trigger) || (trigger === 'auto' && slot.endsWith('@00'))) return 0;
     const presetId = getMealPresetId();
     const api = resolveMealApi(presets, presetId);
-    const input = await updateMealBook(book => {
+    const reserve = (book: MealBook, rows: Meal[]) => {
         if (!canRequest(book, key, at, trigger === 'manual')) return;
         for (const k of Object.keys(book.slots)) if (at - book.slots[k].at > 7 * 86400000) delete book.slots[k];
         book.slots[key] = { at, state: 'pending' };
-        return inputFor(char, user, book.entries, now);
-    });
+        return inputFor(char, user, rows, now, pastDay);
+    };
+    const input = pastDay
+        ? await updateMealDay(pastDay, today, reserve)
+        : await updateMealBook(book => reserve(book, book.entries));
     if (!input) return 0;
     try {
         const proposal = await generateMeals(input, api);

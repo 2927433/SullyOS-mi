@@ -99,6 +99,69 @@ describe('吃咩的独立调用', () => {
         expect(fetch).toHaveBeenCalledTimes(1);
     });
 
+    it('凌晨补记上一个角色当地日，只读当天可见对话和日程，隔离今日背景与互动', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-31T15:02:00Z'));
+        const date = '2026-12-31';
+        const input: MealInput = { ...sample('meal-history'), date, time: '23:59', historical: true };
+        const { char } = input;
+        const charId = char.id;
+        const yesterday = Date.parse('2026-12-31T14:59:59.900Z');
+        expect(mealClock(char)).toEqual({ date: '2027-01-01', time: '00:02' });
+        char.scheduleFeatureEnabled = true;
+        char.memoryPalaceEnabled = true;
+        char.roomPlatesInjection = '今天变化的门牌';
+        char.memoryPalaceInjection = '今天的记忆宫殿';
+        char.mountedWorldbooks = [{ id: 'tea', category: '偏好', title: '茶', content: '只喝冷泡茶',
+            key: ['乌龙'], constant: false, position: 4, depth: 1, role: 1 }];
+        char.activeMemoryMonths = ['2026-12', '2027-01'];
+        char.memories = [
+            { id: 'one', date, summary: '喜欢米粉' },
+            { id: 'two', date: '2027-01-01', summary: '将来的早餐' },
+        ];
+        char.refinedMemories = { '2026-11': '不吃葱', '2027-01': '将来的月度小结' };
+        await DB.saveMessage({ charId, timestamp: yesterday, role: 'assistant', type: 'text', content: '喝了乌龙' });
+        await DB.saveMessage({ charId, timestamp: yesterday, role: 'user', type: 'meal_card', content: '分享的鸡蛋' });
+        await DB.saveMessage({ charId, timestamp: yesterday - 86400000, role: 'assistant', type: 'text', content: '前天吃面' });
+        for (let i = 0; i < 62; i++) {
+            await DB.saveMessage({ charId, timestamp: yesterday + 100 + i, role: 'assistant', type: 'text', content: '跨年后喝茶' });
+        }
+        await DB.saveDailySchedule({ id: charId + '_' + date, charId, date, generatedAt: yesterday,
+            slots: [{ startTime: '12:00', activity: '在食堂排队' }] });
+        await DB.saveDailySchedule({ id: charId + '_2027-01-01', charId, date: '2027-01-01', generatedAt: Date.now(),
+            slots: [{ startTime: '12:00', activity: '新年宴会' }] });
+        await DB.saveAgreement({ id: 'new-plan', charId, title: '新年计划', kind: 'plan', progress: 40, status: 'active',
+            createdAt: Date.now(), updatedAt: Date.now() });
+        input.previous = [
+            { id: '1', date, time: '08:30', kind: '早餐', food: '牛角包', charId },
+            { id: '2', date, time: '09:00', kind: '早餐', food: '隔壁早餐', charId: 'other' },
+            { id: '3', date: '2027-01-01', time: '00:00', kind: '夜宵', food: '跨年夜宵', charId },
+        ];
+        const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+            choices: [{ message: { content: JSON.stringify({
+                careText: '怎么还不睡？',
+                meals: [
+                    { date, time: '12:00', kind: '午餐', food: '番茄面', shareText: '排到了', imagePrompt: 'noodles' },
+                    { date: '2027-01-01', time: '08:00', kind: '早餐', food: '明天的面' },
+                ],
+            }) } }],
+        }));
+        const proposal = await generateMeals(input, resolveMealApi([preset], 'food'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const [url, request] = fetch.mock.calls[0];
+        expect(url).toBe('https://meals.example/v1/chat/completions');
+        const body = String(request?.body);
+        expect(JSON.parse(body).messages.at(-1).content).toContain(date + ' 00:00 至 23:59');
+        for (const item of ['花生过敏', '喜欢米粉', '不吃葱', '喝了乌龙', '只喝冷泡茶', '食堂排队', '牛角包']) {
+            expect(body).toContain(item);
+        }
+        expect(body).not.toMatch(/新年|跨年|门牌|宫殿|将来|分享的鸡蛋|前天吃面|油条|隔壁早餐|careText|shareText|imagePrompt/);
+        expect(proposal).toStrictEqual({ meals: [{ time: '12:00', kind: '午餐', food: '番茄面', note: undefined }] });
+
+        char.contextLimit = 10;
+        expect(await buildMealBackground(input)).not.toMatch(/喝了乌龙|只喝冷泡茶/);
+    });
+
     it('独立服务失败后不重试，也不转到聊天模型', async () => {
         const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(
             { error: { message: 'unavailable' } }, { status: 503 },

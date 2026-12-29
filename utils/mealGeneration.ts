@@ -1,16 +1,18 @@
 import type { APIConfig, ApiPreset, CharacterProfile } from '../types';
 import { normalizeApiConfig } from './apiConfigNormalize';
 import { renderCharacterScheduleAgreements } from './agreementContext';
-import { ContextBuilder } from './context';
+import { ContextBuilder, type ContextMessage } from './context';
+import { readableContextMemories } from './contextMemories';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { getDailyScheduleForChar } from './dailySchedule';
 import { DB } from './db';
+import { addLocalDays } from './localDate';
 import { mealMessages, parseMealProposal } from './mealPrompt';
 import { mealClock, mealLabel, type MealInput, type MealProposal } from './meals';
 import { normalizeMessageContent } from './messageFormat';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isScheduleFeatureOn } from './scheduleFeature';
-import { nowInTimeZone, resolveCharTimeZone } from './timezone';
+import { nowInTimeZone, resolveCharTimeZone, wallClockToTimestamp } from './timezone';
 
 function checkedApi(value: APIConfig): APIConfig {
     const config = normalizeApiConfig(value);
@@ -44,32 +46,39 @@ function compact(value: string, max: number): string {
     return value.slice(0, head) + '\n…\n' + (food || rest).slice(0, max - head - 3);
 }
 
-async function recentConversation({ char, user, date, time, prefs }: MealInput) {
-    const rows = (await loadCharacterContextMessages(char)).slice(-60)
+async function recentConversation({ char, user, date, time, prefs, historical }: MealInput) {
+    const visible = await loadCharacterContextMessages(char);
+    // Filter inside the permitted chat range before taking the tail. Midnight
+    // messages must not crowd yesterday's conversation out of the sample.
+    const zone = resolveCharTimeZone(char);
+    const start = historical ? wallClockToTimestamp(date + ' 00:00:00', zone) : 0;
+    const end = historical ? wallClockToTimestamp(addLocalDays(date, 1) + ' 00:00:00', zone) : 0;
+    const source = historical ? visible.filter(m => m.timestamp >= start && m.timestamp < end) : visible;
+    const rows = source.slice(-60)
         .filter(m => m.charId === char.id && !m.groupId && m.role !== 'system'
-            && (m.type === 'text' || m.type === 'voice' || (m.type === 'meal_card' && (prefs.visible || m.role === 'assistant'))))
+            && (m.type === 'text' || m.type === 'voice' || (m.type === 'meal_card' && ((!historical && prefs.visible) || m.role === 'assistant'))))
         .map(m => ({
             role: m.role, ...mealClock(char, new Date(m.timestamp)),
             text: normalizeMessageContent(m, char.name, user.name),
         }))
-        .filter(m => m.text && (m.date < date || (m.date === date && m.time <= time)));
+        .filter(m => m.text && ((!historical && m.date < date) || (m.date === date && m.time <= time)));
     return rows.filter((m, i) => i >= rows.length - 3 || foodWords.test(m.text)).slice(-8)
         .map(m => ({ role: m.role, content: '[' + m.date + ' ' + m.time + '] ' + compact(m.text, 180) }));
 }
 
-async function mealSchedule({ char, date }: MealInput): Promise<string> {
+async function mealSchedule({ char, date, historical }: MealInput): Promise<string> {
     if (!isScheduleFeatureOn(char)) return '';
-    const now = new Date();
+    const now = historical ? new Date(wallClockToTimestamp(date + ' 12:00:00', resolveCharTimeZone(char))) : new Date();
     if (mealClock(char, now).date !== date) return '';
     const [schedule, plans] = await Promise.all([
         getDailyScheduleForChar(char, now),
-        DB.getAgreementsByCharId(char.id),
+        historical ? [] : DB.getAgreementsByCharId(char.id),
     ]);
     // Date-stamped slots remain usable for later ticks. Don't freeze a "right now"
     // label at sync time or interpret the last slot as the current one at dawn.
     const rows = (schedule?.slots || []).map(s =>
         [s.startTime, s.activity, s.location, s.description].filter(Boolean).join(' ').slice(0, 110));
-    const appointments = renderCharacterScheduleAgreements(plans, char.id, nowInTimeZone(resolveCharTimeZone(char), now));
+    const appointments = historical ? '' : renderCharacterScheduleAgreements(plans, char.id, nowInTimeZone(resolveCharTimeZone(char), now));
     return compact([date + ' 的安排，仅当日期一致时参考', ...rows, appointments].filter(Boolean).join('\n'), 1450);
 }
 
@@ -88,7 +97,35 @@ function mealRules({ prefs }: MealInput): string {
     return rules.length ? rules.join('\n') : '只记自己的饮食，不发消息。';
 }
 
+// The normal character context also reads live tasks, plans and volatile memory.
+// A past table can only use static settings and material available on that date.
+async function historicalBackground(input: MealInput) {
+    const { char, user, previous, date } = input;
+    const [conversation, schedule] = await Promise.all([recentConversation(input), mealSchedule(input)]);
+    const memories = readableContextMemories(char);
+    const notes = [
+        ...memories.monthly.filter(m => /^\d{4}-\d{2}$/.test(m.date) && m.date < date.slice(0, 7)).slice(-2),
+        ...memories.daily.flatMap(m => m.entries).filter(m => /^\d{4}-\d{2}-\d{2}$/.test(m.date) && m.date <= date).slice(-8),
+    ].map(m => m.date + ' ' + compact(m.summary, 160));
+    const messages = ContextBuilder.buildWorldbookRequest<ContextMessage>({
+        books: char.mountedWorldbooks || [], charName: char.name, userName: user.name, history: conversation,
+        render: ({ before, after }, history) => [{
+            role: 'system', content: [
+                before, '你是' + char.name, compact(char.systemPrompt || '', 2400), compact(char.worldview || '', 800),
+                after, '对话对象是' + user.name, ...notes,
+            ].filter(Boolean).join('\n'),
+        }, ...history],
+    });
+    const eaten = previous.filter(m => m.charId === char.id && m.date === date && m.time <= input.time)
+        .slice(0, 16).map(m => mealLabel(m).slice(0, 80)).join('\n');
+    return packBackground(messages, [
+        schedule, date + ' 自己已记录的餐点，保留原样，只补缺漏\n' + (eaten || '暂无'),
+        '本轮只回顾 ' + date + '，所有“今天”均指该日。只记自己的饮食，不发私聊、不问候、不配图。',
+    ].filter(Boolean).join('\n'));
+}
+
 export async function buildMealBackground(input: MealInput): Promise<string> {
+    if (input.historical) return historicalBackground(input);
     const { char, user, previous, prefs, userSummary, date, time } = input;
     const [conversation, schedule, plates] = await Promise.all([
         recentConversation(input),
@@ -124,6 +161,10 @@ export async function buildMealBackground(input: MealInput): Promise<string> {
         mealRules(input),
     ].filter(Boolean).join('\n');
 
+    return packBackground(messages, records);
+}
+
+function packBackground(messages: ContextMessage[], records: string) {
     // Keep each role and all worldbook depth placements. Truncate content, never
     // the serialized JSON, to fit the same bounded payload locally and on Worker.
     const history = messages.map(({ role, content }) => ({ role, content: String(content) }));
@@ -142,14 +183,20 @@ export async function generateMeals(input: MealInput, api: APIConfig): Promise<M
     const config = checkedApi(api);
     const background = await buildMealBackground(input);
     const messages = mealMessages(background, input.date, input.time);
+    if (input.historical) {
+        messages[messages.length - 1].content = '补记你当地 ' + input.date + ' 00:00 至 ' + input.time
+            + ' 的饮食。该日已结束，结合当天的聊天和安排补齐漏掉的餐点。只输出 meals，条目只含 time、kind、food 和可选 note。';
+    }
     const result = await safeFetchJson(config.baseUrl + '/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.apiKey },
         body: JSON.stringify({ model: config.model, messages, temperature: config.temperature, stream: config.stream }),
     }, 0, 60000, {
-        appName: '吃咩', charId: input.char.id, charName: input.char.name, purpose: '记录饮食与惦记',
+        appName: '吃咩', charId: input.char.id, charName: input.char.name, purpose: input.historical ? '补记往日饮食' : '记录饮食与惦记',
     });
-    return parseMealProposal(extractContent(result), input.time, input.date);
+    const proposal = parseMealProposal(extractContent(result), input.time, input.date);
+    if (!input.historical) return proposal;
+    return { meals: proposal.meals.map(({ time, kind, food, note }) => ({ time, kind, food, note })) };
 }
 
 export async function generateMealImage(char: CharacterProfile, prompt: string, provider: 'nai' | 'gpt'): Promise<string> {

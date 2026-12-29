@@ -197,6 +197,21 @@
 .meal-picker img { width:36px; height:36px; border-radius:50%; object-fit:cover }
 .meal-picker select { appearance:none; background:transparent; border:none; font-size:16px; font-weight:650; text-overflow:ellipsis; flex:1; height:40px }
 .meal-picker svg { color:var(--apricot) }
+.meal-day-switch {
+  display:grid;
+  grid-template-columns:1fr 1fr 1.2fr;
+  gap:4px;
+  background:#f5ebdb;
+  border-radius:19px;
+  padding:4px;
+}
+.meal-app .meal-day-switch button { color:var(--muted); font-size:14px; border-radius:15px }
+.meal-app .meal-day-switch button[aria-pressed=true] {
+  background:var(--paper);
+  color:var(--apricot);
+  box-shadow:0 1px 4px #8a4f2814;
+}
+.meal-app .meal-heading h2 { font-size:clamp(15px,4.6vw,18px) }
 .meal-month { padding:12px }
 .meal-month .meal-row { gap:0 }
 .meal-month h2 { flex:1; font-size:16px; padding-left:4px }

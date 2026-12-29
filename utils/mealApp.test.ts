@@ -6,7 +6,7 @@ import { AppID } from '../types';
 import MealApp from '../apps/MealApp';
 import { addLocalDays } from './localDate';
 import { handleLocalBack } from './localBackHandlers';
-import { getMealPreferences, getMealPresetId, mealClock, MEAL_EVENT, type Meal } from './meals';
+import { getMealPreferences, getMealPresetId, setMealPresetId, setMealPreferences, mealClock, MEAL_EVENT, MEAL_LIBRARY_EVENT, type Meal } from './meals';
 
 const fixtures = vi.hoisted(() => ({
   entries: [] as Meal[],
@@ -184,5 +184,57 @@ describe('吃咩餐桌', () => {
     expect(control('查看谁的日历').value).toBe('bb');
     await act(async () => { fixtures.entries = []; window.dispatchEvent(new Event(MEAL_EVENT)); });
     expect(host.textContent).not.toContain('烤吐司');
+  });
+});
+
+describe('吃咩 · 往日补记入口', () => {
+  it('昨天先展示已存记录，明确点击才补记，然后选日期保留当前角色和昨天', async () => {
+    const yesterday = addLocalDays(today, -1);
+    setMealPresetId('saved');
+    setMealPreferences('aa', { ...getMealPreferences('aa'), mode: 'C' });
+    const old: Meal = { id: 'old', charId: 'aa', date: yesterday, time: '08:00', kind: '早餐', food: '栗子包' };
+    fixtures.entries = [old, { ...old, id: 'current', date: today, food: '今天的豆浆' }];
+    await render();
+    await click('TA 的餐桌');
+    expect(host.textContent).toContain('今天的豆浆');
+    await click('昨天');
+    expect(host.textContent).toContain('栗子包');
+    expect(host.textContent).not.toContain('今天的豆浆');
+    expect(fixtures.request).not.toHaveBeenCalled();
+    fixtures.request.mockImplementationOnce(async () => {
+      fixtures.entries.push({ ...old, id: 'late', time: '18:00', kind: '晚餐', food: '炖鱼' });
+      window.dispatchEvent(new Event(MEAL_LIBRARY_EVENT));
+      return 1;
+    });
+    await click('请 TA 补记昨天');
+    expect(fixtures.request).toHaveBeenCalledWith(fixtures.os.characters[0], fixtures.os.userProfile,
+      fixtures.os.apiPresets, 'manual', yesterday);
+    expect(host.textContent).toContain('炖鱼');
+    await click('选日期');
+    expect(control('查看谁的日历').value).toBe('aa');
+    expect(host.textContent).toContain('炖鱼');
+    await click('上个月');
+    expect(fixtures.request).toHaveBeenCalledTimes(1);
+    await click('请 TA 补记');
+    expect(fixtures.request).toHaveBeenLastCalledWith(fixtures.os.characters[0], fixtures.os.userProfile,
+      fixtures.os.apiPresets, 'manual', addLocalDays(yesterday.slice(0, 7) + '-01', -1));
+    await change(control('查看谁的日历'), '');
+    expect(host.textContent).not.toContain('请 TA 补记');
+    expect(fixtures.share).not.toHaveBeenCalled();
+  });
+
+  it('从日历切换角色后，补记使用日历所选角色，独立方案缺失只进设置', async () => {
+    await render();
+    await click('饮食日历');
+    await change(control('查看谁的日历'), 'bb');
+    await click('上个月');
+    await click('设置独立 API');
+    expect(fixtures.request).not.toHaveBeenCalled();
+    expect(control('选择角色').value).toBe('bb');
+    await change(host.querySelector<HTMLSelectElement>('.meal-paper select')!, 'saved');
+    await click('完成');
+    await click('请 TA 补记');
+    expect(fixtures.request).toHaveBeenCalledWith(fixtures.os.characters[1], fixtures.os.userProfile,
+      fixtures.os.apiPresets, 'manual', addLocalDays(today.slice(0, 7) + '-01', -1));
   });
 });

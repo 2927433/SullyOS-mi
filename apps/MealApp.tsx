@@ -442,6 +442,7 @@ export default function MealApp() {
   const [charId, setCharId] = useState(focus?.charId || activeCharacterId);
   const [owner, setOwner] = useState(focus?.charId || '');
   const [historyDay, setHistoryDay] = useState(focus?.date);
+  const [showYesterday, setShowYesterday] = useState(false);
   const [settings, setSettings] = useState(false);
   const [library, setLibrary] = useState<keyof typeof libraryTitles | null>(null);
   const [month, setMonth] = useState('');
@@ -461,9 +462,13 @@ export default function MealApp() {
   const theirs = tab === 'theirs';
   const calendar = tab === 'calendar';
   const currentOwner = theirs ? character?.id : calendar ? owner || undefined : undefined;
-  const timezone = resolveCharTimeZone(characters.find(c => c.id === currentOwner));
+  const tableChar = characters.find(c => c.id === currentOwner);
+  const timezone = resolveCharTimeZone(tableChar);
   const today = useLocalDateKey(timezone);
-  const day = calendar && historyDay && historyDay <= today ? historyDay : today;
+  const yesterday = addLocalDays(today, -1);
+  const day = theirs && showYesterday ? yesterday : calendar && historyDay && historyDay <= today ? historyDay : today;
+  const past = day < today;
+  const dateTitle = (day.slice(0, 4) !== today.slice(0, 4) ? day.slice(0, 4) + ' 年 ' : '') + dateLabel(day);
   const shownMonth = library === 'monthly' ? month : day.slice(0, 7);
   const weekFrom = !library && tab === 'mine' && today.slice(-2) < '07' ? addLocalDays(today, -6) : undefined;
   const rows = useMemo(() => entries?.filter(m => m.charId === currentOwner) || [], [entries, currentOwner]);
@@ -530,7 +535,9 @@ export default function MealApp() {
   function navigate(next: Tab) {
     if (next === 'calendar' && tab !== next) {
       setOwner(currentOwner || '');
-      setHistoryDay(undefined);
+      setHistoryDay(theirs && past ? day : undefined);
+    } else if (next === 'theirs' && !theirs) {
+      setShowYesterday(false);
     }
     setTab(next);
   }
@@ -544,12 +551,15 @@ export default function MealApp() {
   }
 
   async function checkMeals() {
-    if (!character || checking) return;
-    if (!ready) { setSettings(true); return; }
-    setChecking(character.id);
+    if (!tableChar || checking) return;
+    if (!ready) { otherSettings(); return; }
+    setChecking(tableChar.id + '/' + day);
     try {
-      const count = await requestMeals(character, userProfile, apiPresets, 'manual');
-      addToast(count ? character.name + ' 记下了 ' + count + ' 笔' : '这会儿还没有新餐点。', 'info');
+      const count = past
+        ? await requestMeals(tableChar, userProfile, apiPresets, 'manual', day)
+        : await requestMeals(tableChar, userProfile, apiPresets, 'manual');
+      const label = past ? dateTitle + ' · ' + tableChar.name : tableChar.name;
+      addToast(count ? label + ' 记下了 ' + count + ' 笔' : past ? label + ' 没有更多餐点了。' : '这会儿还没有新餐点。', 'info');
     } catch (e) {
       addToast(e instanceof Error ? e.message : '暂时没能更新餐桌。', 'error');
     } finally { setChecking(''); }
@@ -580,6 +590,12 @@ export default function MealApp() {
     setSettings(true);
     if (currentOwner) setCharId(currentOwner);
   };
+
+  const backfill = tableChar && past && <button className={calendar ? 'meal-link' : 'meal-primary'}
+    disabled={!!checking || !entries} onClick={checkMeals}>
+    {!ready ? '设置独立 API' : checking === tableChar.id + '/' + day ? '正在补记…'
+      : theirs ? '请 TA 补记昨天' : '请 TA 补记'}
+  </button>;
 
   return <div className="meal-app">
     <header className="meal-header">
@@ -626,17 +642,22 @@ export default function MealApp() {
             </section>
           </>}
           {theirs && (character ? <>
-            <CharacterPicker selected={character} onSelect={setCharId}/>
+            <CharacterPicker selected={character} onSelect={id => { setCharId(id); setShowYesterday(false); }}/>
+            <div role="group" aria-label="查看 TA 的餐桌日期" className="meal-day-switch">
+              <button aria-pressed={!past} onClick={() => setShowYesterday(false)}>今天</button>
+              <button aria-pressed={past} onClick={() => setShowYesterday(true)}>昨天</button>
+              <button onClick={() => navigate('calendar')}><CalendarDots size={17}/>选日期</button>
+            </div>
             <section className="meal-hero">
               <div>
-                <p>{dateLabel(today)}{timezone ? ' · ' + tzShortLabel(timezone) : ''}</p>
+                <p>{dateTitle}{timezone ? ' · ' + tzShortLabel(timezone) : ''}</p>
                 <h2>{modes[prefs.mode][0]}</h2>
                 <button className="meal-link" onClick={otherSettings}>调整习惯<CaretRight/></button>
               </div>
               <Lamb/>
             </section>
-            {!ready || prefs.mode === 'A' ? <button className="meal-primary" disabled={!!checking} onClick={checkMeals}>
-              {!ready ? '设置独立 API' : checking ? '正在看看…' : '看看 TA 吃了什么'}
+            {past ? backfill : !ready || prefs.mode === 'A' ? <button className="meal-primary" disabled={!!checking} onClick={checkMeals}>
+              {!ready ? '设置独立 API' : checking === character.id + '/' + day ? '正在看看…' : '看看 TA 吃了什么'}
             </button> : <p className="meal-hint">{modes[prefs.mode][1]}</p>}
           </> : <p className="meal-empty">等添加了角色，再来看看 TA 吃了什么吧。</p>)}
           {calendar && <>
@@ -651,12 +672,12 @@ export default function MealApp() {
           </div>}
           {(!theirs || character) && <section>
             <div className="meal-row meal-heading">
-              <h2>{calendar ? dateLabel(day) : '今天的餐桌'}</h2>
-              {calendar ? !owner && <button className="meal-link" onClick={() => compose()}><Plus size={16}/>补记</button>
-                : <button className="meal-link" onClick={() => navigate('calendar')}>往日记录<CaretRight size={14}/></button>}
+              <h2>{calendar ? dateTitle : past ? '昨天的餐桌' : '今天的餐桌'}</h2>
+              {calendar && (owner ? backfill : <button className="meal-link" onClick={() => compose()}><Plus size={16}/>补记</button>)}
+              {tab === 'mine' && <button className="meal-link" onClick={() => navigate('calendar')}>往日记录<CaretRight size={14}/></button>}
             </div>
             <MealList rows={daily} onOpen={id => setPanel({ page: 'detail', id })} onZoom={setPreview}
-              empty={!entries ? '正在翻开餐桌…' : calendar ? '这一天没有记录。' : theirs ? 'TA 今天还没记下餐点。' : '第一口好味道，留在这里吧。'} />
+              empty={!entries ? '正在翻开餐桌…' : past && tableChar ? 'TA 这一天还没留下餐点。' : calendar ? '这一天没有记录。' : theirs ? 'TA 今天还没记下餐点。' : '第一口好味道，留在这里吧。'} />
           </section>}
         </>}
       </div>

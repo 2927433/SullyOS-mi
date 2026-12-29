@@ -3,7 +3,7 @@ import type { ApiPreset, CharacterProfile, UserProfile } from '../types';
 import { DB } from './db';
 import {
     deleteMeal, getMealPreferences, loadMeals, mealClock, mealSlotKey, removeCharacterMeals, saveMyMeal, setMealPreferences,
-    setMealPresetId, teaStats, updateMealBook, type MealPreferences,
+    MEAL_EVENT, MEAL_LIBRARY_EVENT, readMealBook, setMealFavorite, setMealPresetId, teaStats, updateMealBook, type MealPreferences,
 } from './meals';
 import { mealsForChat, receiveCloudMeal, requestMeals, shareMyMeal, syncMeals } from './mealRuntime';
 import { generateMeals, generateMealImage } from './mealGeneration';
@@ -45,7 +45,12 @@ beforeEach(async () => {
     other = first();
     localStorage.clear();
     setMealPresetId('food');
-    await updateMealBook(book => { book.entries = []; book.slots = {}; book.contacts = []; });
+    await updateMealBook((book, store) => {
+        for (const month of Object.keys(book.archives || {})) store.delete('meal_archive:' + month);
+        book.archives = {};
+        book.favoriteMonths = [];
+        book.entries = []; book.slots = {}; book.contacts = [];
+    });
     propose.mockResolvedValue({ meals: [lunch] });
     vi.mocked(syncMealCloud).mockResolvedValue([]);
     vi.mocked(trackedMealCloudIds).mockReturnValue([]);
@@ -204,5 +209,83 @@ describe('吃咩 · 惦记与分享', () => {
         expect((await messages())[0]).toMatchObject({role:'assistant',type:'meal_card',metadata:{shareText:'酸酸甜甜的！'}});
         const [saved] = await loadMeals();
         await expect(shareMyMeal(saved,other)).rejects.toThrow();
+    });
+});
+
+describe('吃咩 · TA 的往日餐桌', () => {
+    const recall = (date: string) => requestMeals(char, user, presets, 'manual', date);
+    const dinner = { kind: '晚餐' as const, food: '红烧鱼', time: '19:18' };
+
+    it('跨年刚过零点，按当地昨天补一整天，不能把晚餐放到今天，补记不发卡、不惦记、不唤醒后台', async () => {
+        vi.setSystemTime(new Date('2026-12-31T16:01:00Z'));
+        char = { ...char, customTimezoneEnabled: true, customTimezone: 'Asia/Shanghai' };
+        prefs({ mode: 'C', share: true, images: true, care: true, quietStart: '01:00', quietEnd: '02:00' });
+        const wake = vi.fn(), refresh = vi.fn();
+        window.addEventListener(MEAL_EVENT, wake);
+        window.addEventListener(MEAL_LIBRARY_EVENT, refresh);
+        propose.mockResolvedValue({ meals: [lunch, { ...dinner, shareText: '尝尝鱼', imagePrompt: 'fish' }], careText: '想你' });
+        expect(await recall('2026-12-31')).toBe(2);
+        expect(propose).toHaveBeenCalledTimes(1);
+        expect(propose).toHaveBeenCalledWith(expect.objectContaining({
+            date: '2026-12-31', time: '23:59', historical: true, userSummary: '',
+            prefs: expect.objectContaining({ visible: false, care: false, share: false, images: false }),
+        }), { model: 'meal-model' });
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(wake).not.toHaveBeenCalled();
+        expect(await messages()).toHaveLength(0);
+        expect(await mealsForChat(char, user, presets, false)).toBe('');
+        expect(generateMealImage).not.toHaveBeenCalled();
+        expect((await readMealBook()).contacts).toHaveLength(0);
+        expect(await ask()).toBe(0);
+        expect(await loadMeals(false, '2027-01')).toHaveLength(0);
+        expect(await loadMeals(false, '2026-12')).toHaveLength(2);
+    });
+
+    it('目标日期按角色时区校验，拒绝今天、未来、无效日期及非主动请求，未配置不回退', async () => {
+        vi.setSystemTime(new Date('2026-12-31T16:01:00Z'));
+        char = { ...char, customTimezoneEnabled: true, customTimezone: 'America/New_York' };
+        for (const date of ['2026-12-31', '2027-01-01', '2026-02-29', '', '2026-11-31']) {
+            await expect(recall(date)).rejects.toThrow('当地');
+        }
+        await expect(requestMeals(char, user, presets, 'auto', '2026-12-30')).rejects.toThrow('手动');
+        setMealPresetId('');
+        await expect(recall('2026-12-30')).rejects.toThrow('独立');
+        expect(propose).not.toHaveBeenCalled();
+    });
+
+    it('补记已归档的旧日只填空缺，保留原记录与收藏，排除本人和其他角色的记录', async () => {
+        const date = '2025-11-19';
+        await saveMyMeal({ ...lunch, date, food: '我的面' });
+        await requestMeals(other, user, presets, 'manual', date);
+        expect(await recall(date)).toBe(1);
+        const original = (await loadMeals(false, '2025-11')).find(m => m.charId === char.id)!;
+        await setMealFavorite(original.id, true);
+        propose.mockResolvedValue({ meals: [{ ...lunch, time: '12:30', food: '换掉午餐' }, dinner, dinner] });
+        expect(await recall(date)).toBe(1);
+        expect(propose.mock.calls.at(-1)?.[0].previous.map(m => m.food)).toEqual(['番茄面']);
+        expect((await readMealBook()).entries).toHaveLength(0);
+        const records = await loadMeals(false, '2025-11');
+        expect(records).toHaveLength(4);
+        expect(records.find(m => m.id === original.id)).toMatchObject({ favorite: true, food: '番茄面' });
+        expect(records.filter(m => m.kind === '晚餐')).toHaveLength(1);
+    });
+
+    it('同一角色同一天的请求合并拦截，独立方案变化会丢弃迟到的响应，失败可重试', async () => {
+        const date = '2026-12-28';
+        prefs({ mode: 'B' });
+        let release!: (proposal: { meals: (typeof lunch)[] }) => void;
+        propose.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        const firstRequest = recall(date);
+        await vi.waitFor(() => expect(propose).toHaveBeenCalledTimes(1));
+        expect(await recall(date)).toBe(0);
+        expect(propose).toHaveBeenCalledTimes(1);
+        setMealPresetId('changed');
+        release({ meals: [lunch] });
+        expect(await firstRequest).toBe(0);
+        expect(await loadMeals(false)).toHaveLength(0);
+        setMealPresetId('food');
+        propose.mockRejectedValueOnce(new Error('超时'));
+        await expect(recall(date)).rejects.toThrow('超时');
+        expect(await recall(date)).toBe(1);
     });
 });
