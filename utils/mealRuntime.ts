@@ -6,7 +6,7 @@ import {
     mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, readMealWindows, storeMeal, updateMealBook, updateMealDay,
     type Meal, type MealBook, type MealInput, type MealPreferences, type MealProposal,
 } from './meals';
-import { mealLookup, mealRecallContext } from './mealRecall';
+import { asksAboutMealHabits, mealLookup, mealRecallContext } from './mealRecall';
 import { isMealTimeValid, parseMealProposal } from './mealPrompt';
 import { buildMealBackground, generateMealImage, generateMeals, resolveMealApi } from './mealGeneration';
 
@@ -182,24 +182,28 @@ export async function receiveCloudMeal(charId: string, slotKey: string, time: st
 }
 
 export async function mealsForChat(char: CharacterProfile, user: UserProfile, presets: ApiPreset[], trigger: boolean, question = '') {
-    const now = new Date();
-    const lookup = mealLookup(question, char, now);
-    if (lookup) {
-        // A question about the past must never trigger generation, even in mode B.
-        const visible = getMealPreferences(char.id).visible;
-        const entries = await readMealWindows(lookup.windows.filter(w => w.owner || visible));
-        const history = mealRecallContext(entries, lookup, visible && getMealPreferences(char.id).visible);
-        return [mealChatContext(entries, char, now), history].filter(Boolean).join('\n');
-    }
-    if (trigger && getMealPreferences(char.id).mode === 'B' && getMealPresetId() &&
+    let now = new Date();
+    const asked = asksAboutMealHabits(question);
+    const lookup = asked ? null : mealLookup(question, char, now);
+    if (trigger && !lookup && !asked && getMealPreferences(char.id).mode === 'B' && getMealPresetId() &&
         canRequest(await readMealBook(), slotId(char.id, mealSlotKey(char)), Date.now(), false)) {
         // Keep chat responsive even if the independent service is unavailable.
         const task = requestMeals(char, user, presets, 'chat').catch(() => 0);
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([task, new Promise(resolve => { timer = setTimeout(resolve, 2200); })]);
         clearTimeout(timer);
+        now = new Date();
     }
-    return mealChatContext((await readMealBook()).entries, char);
+    const visible = getMealPreferences(char.id).visible;
+    const windows: { from: string; to: string }[] = lookup?.windows.filter(w => w.owner || visible) || [];
+    // On the 31st, the first day's meals can already be archived. Weekly and
+    // seven-day totals use the recent book, even across a month boundary.
+    const today = mealClock(undefined, now).date;
+    if (visible) windows.push({ from: today.slice(0, 7) + '-01', to: today });
+    const entries = await readMealWindows(windows);
+    const canSee = visible && getMealPreferences(char.id).visible;
+    const history = lookup ? mealRecallContext(entries, lookup, canSee) : '';
+    return [mealChatContext(entries, char, now, { visible: canSee, asked }), history].filter(Boolean).join('\n');
 }
 
 /** Only mode C can enqueue work. Offline users still get a local check on return. */

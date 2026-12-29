@@ -1,6 +1,7 @@
 import type { CharacterProfile, Message } from '../types';
 import { addLocalDays, parseLocalDateKey } from './localDate';
 import { mealClock, type Meal } from './meals';
+import { isTea } from './mealMonthly';
 
 // Only the pending private turn can ask for a lookup. A continuation, quoted
 // card or proactive message must not replay an old question.
@@ -27,6 +28,21 @@ const period = /前几天|这几天|最近一周|近一周|(?:这|近)[一二两
 const exact = /(?:(\d{4})[-/年])?(\d{1,2})[-/月](\d{1,2})(?:日|号)?/;
 const diet = /吃|喝|饮食|早[饭餐点]|午[饭餐]|晚[饭餐]|夜宵|宵夜|早午餐|三餐|奶茶|咖啡|饮[料品]|水果|西瓜|甜[点品]|零食|轻食|沙拉|加餐|外卖/;
 const question = /[?？]|吗|么|呢|啥|哪|多少|几[点杯顿次回]|有没有|是不是|记得|记不记|想想|回忆|告诉|说说|查一查|查看|查下|总[是吃喝]|老[是吃喝]|都[吃喝]|来着/;
+
+// Month totals come from the diary, not the 16 most recent matches.
+// Recognize these questions even with visibility off or no records, before mode B.
+export function asksAboutMealHabits(input: string) {
+    const text = input.replace(/\s/g, '');
+    if (!diet.test(text)) return false;
+    // Keep searches for particular dates and previous weeks on the history path.
+    if (relative.test(text) || exact.test(text) || /上周|上星期|前几天|(?:近|这)[一二两三四五六1-6]天/.test(text)) return false;
+    const habits = /饮食习惯|吃饭习惯|按时吃|(?:饮食|吃饭).{0,5}(?:规律|准时|太晚)|午[饭餐].{0,6}(?:晚|三点|15点)/.test(text);
+    const month = /本月|这个?月|(?:一|1|每)个月|月度|每月/.test(text);
+    const counts = /几[次杯回顿]|多少|最爱|最常|最多|偏爱|统计|频率/.test(text);
+    if (habits || month) return counts || question.test(text) || /习惯/.test(text);
+    if (period.test(text)) return false;
+    return /奶茶|水果/.test(text) && (counts || /常[喝吃]|爱[喝吃]|喜欢[喝吃]/.test(text) && question.test(text));
+}
 
 function dateRange(text: string, today: string) {
     const one = (date: string) => ({ from: date, to: date });
@@ -60,7 +76,7 @@ function mealFilter(text: string): Lookup['filter'] {
     if (repeated && !/什么|啥|饭|东西|奶茶|水果|甜品|轻食|零食|早餐|午餐|晚餐/.test(repeated)) {
         return m => m.food.includes(repeated);
     }
-    if (/奶茶/.test(text)) return m => m.milkTea ?? (m.kind === '饮品' && m.food.includes('奶茶'));
+    if (/奶茶/.test(text)) return isTea;
     if (/水果捞|果捞/.test(text)) return m => /水果捞|果捞/.test(m.food);
     if (/咖啡/.test(text)) return m => /咖啡|拿铁|美式|卡布奇诺/.test(m.food);
     if (/夜宵|宵夜/.test(text)) return m => m.kind === '夜宵';

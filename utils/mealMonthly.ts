@@ -13,7 +13,7 @@ export function shiftMealMonth(month: string, by: number) {
 }
 
 const normalizedFood = (m: Meal) => m.food.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-const isTea = (m: Meal) => m.milkTea ?? (m.kind === '饮品' && normalizedFood(m).includes('奶茶'));
+export const isTea = (m: Meal) => m.milkTea ?? (m.kind === '饮品' && normalizedFood(m).includes('奶茶'));
 const isMeal = (m: Meal) => ['早餐', '午餐', '晚餐', '夜宵', '轻食'].includes(m.kind);
 const newest = (a: Meal, b: Meal) => (b.date + b.time).localeCompare(a.date + a.time);
 
@@ -41,19 +41,28 @@ const cups = (meal: Meal) => meal.cups || 1;
 // 过了午夜的夜宵比晚饭更迟，仍保留原来的日期和月份。
 const mealTime = (m: Meal) => m.kind === '夜宵' && m.time < '06:00' ? '1' + m.time : '0' + m.time;
 
-export function summarizeMealMonth(rows: Meal[]) {
-    const meals = rows.filter(isMeal);
+// Share the monthly diary's counting and tie-breaking rules with private chat.
+export function monthlyTreats(rows: Meal[]) {
     const tea = rows.filter(isTea);
     const fruit = rows.filter(m => m.kind === '水果');
+    return {
+        cups: tea.reduce((sum, m) => sum + cups(m), 0),
+        teaCount: tea.length,
+        favoriteTea: favorites(tea, cups),
+        fruitCount: fruit.length,
+        favoriteFruit: favorites(fruit, () => 1),
+    };
+}
+
+export function summarizeMealMonth(rows: Meal[]) {
+    const meals = rows.filter(isMeal);
+    const { cups, favoriteTea, fruitCount, favoriteFruit } = monthlyTreats(rows);
     const latest = meals.reduce<Meal | undefined>((last, m) =>
         !last || mealTime(m) > mealTime(last) ? m : last, undefined);
     return {
         total: rows.length,
         days: new Set(rows.map(m => m.date)).size,
-        cups: tea.reduce((sum, m) => sum + cups(m), 0),
-        favoriteTea: favorites(tea, cups),
-        fruitCount: fruit.length,
-        favoriteFruit: favorites(fruit, () => 1),
+        cups, favoriteTea, fruitCount, favoriteFruit,
         favoriteMeal: favorites(meals, () => 1),
         latest,
     };

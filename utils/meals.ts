@@ -1,6 +1,7 @@
 import type { CharacterProfile, UserProfile } from '../types';
 import { DB, openDB, transactionDone } from './db';
 import { addLocalDays, parseLocalDateKey } from './localDate';
+import { isTea, monthlyRows, monthlyTreats } from './mealMonthly';
 import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 export type Meal = {
@@ -65,22 +66,15 @@ export function mealSlotKey(char: CharacterProfile, now = new Date()) {
     const { date, time } = mealClock(char, now);
     return date + '@' + two(MEAL_HOURS.filter(h => h <= Number(time.slice(0, 2))).pop() || 0);
 }
+function weeklyCups(meals: Meal[], day: string) {
+    const start = addLocalDays(day, -((parseLocalDateKey(day)!.getDay() + 6) % 7));
+    return meals.reduce((sum, m) =>
+        m.date >= start && m.date <= day && isTea(m) ? sum + (m.cups || 1) : sum, 0);
+}
 export function teaStats(meals: Meal[], day: string) {
-    const monday = new Date(day + 'T12:00:00');
-    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
-    const start = mealClock(undefined, monday).date;
-    let week = 0, month = 0;
-    const counts = new Map<string, number>();
-    for (const m of meals) {
-        if (!m.milkTea || m.date > day) continue;
-        const n = m.cups || 1;
-        if (m.date >= start) week += n;
-        if (m.date.slice(0, 7) === day.slice(0, 7)) {
-            month += n;
-            counts.set(m.food, (counts.get(m.food) || 0) + n);
-        }
-    }
-    return { week, month, favorite: [...counts].sort((a,b) => b[1] - a[1])[0]?.[0] || '' };
+    const rows = monthlyRows(meals, day.slice(0, 7), '', { date: day, time: '23:59' });
+    const { cups, favoriteTea } = monthlyTreats(rows);
+    return { week: weeklyCups(meals, day), month: cups, favorite: favoriteTea?.sample.food || '' };
 }
 
 export type MealBook = {
@@ -158,7 +152,7 @@ async function accessMeals<T>(mode: IDBTransactionMode, months: (book: MealBook)
     return result;
 }
 
-// Chat and background generation only need the recent book.
+// Regular writes and background generation only need the recent book.
 export function updateMealBook<T>(change: (book: MealBook, store: IDBObjectStore) => T): Promise<T> {
     return accessMeals('readwrite', () => [], change);
 }
@@ -208,7 +202,7 @@ export async function loadMealPhoto(key: string): Promise<string | undefined> {
     return key.startsWith(PHOTO) ? await DB.getAssetRaw(key) || undefined : key;
 }
 
-// Match the local hot list plus only the archive months the question overlaps.
+// Read recent entries plus only the months needed for habits or a specific question.
 export function readMealWindows(windows: { from: string; to: string }[]) {
     return accessMeals('readonly', book => allMonths(book).filter(month =>
         windows.some(w => w.from.slice(0, 7) <= month && month <= w.to.slice(0, 7))),
@@ -368,22 +362,47 @@ export function mealLabel(m: Meal) {
     return [m.time, m.kind, m.food, ...(m.milkTea ? [m.size, m.sugar, m.ice, (m.cups || 1) + '杯'] : []), m.note]
         .filter(Boolean).join(' ').slice(0, 140);
 }
-export function myMealSummary(entries: Meal[], now = new Date()) {
+
+// Only the aggregate belongs in chat. Leave old notes and photos on the device.
+function habitLine(mine: Meal[], clock: ReturnType<typeof mealClock>, week: number, asked: boolean) {
+    const month = monthlyRows(mine, clock.date.slice(0, 7), '', clock);
+    const { cups, teaCount, favoriteTea, fruitCount, favoriteFruit } = monthlyTreats(month);
+    const since = addLocalDays(clock.date, -6);
+    const lunches = mine.filter(m => m.kind === '午餐' && m.date >= since);
+    const late = lunches.filter(m => m.time > '15:00').length;
+    const top = (item: typeof favoriteTea, records: number) => {
+        if (!item) return '';
+        const name = Array.from(item.sample.food.replace(/\s+|\\[nr]/g, ' ').trim());
+        const short = name.slice(0, 14).join('') + (name.length > 14 ? '…' : '');
+        return '（' + short + (records > 1 && item.count > 1 ? '最多' : '') + '）';
+    };
+    const parts = [
+        (cups || asked) && '本月奶茶 ' + cups + ' 杯' + (cups !== teaCount || asked && teaCount ? '、' + teaCount + ' 次' : '') + top(favoriteTea, teaCount),
+        (week || asked) && '本周奶茶 ' + week + ' 杯',
+        (fruitCount || asked) && '本月水果 ' + fruitCount + ' 次' + top(favoriteFruit, fruitCount),
+        lunches.length ? '近7天午餐' + lunches.length + '次，' + late + '次晚于15:00' : asked && '近7天未记午餐',
+    ].filter(Boolean);
+    return parts.length ? '对方饮食习惯（按记录） ' + parts.join('；') : '';
+}
+
+export function myMealSummary(entries: Meal[], now = new Date(), chat?: { asked: boolean }) {
     const { date, time } = mealClock(undefined, now);
     const mine = entries.filter(m => !m.charId && (m.date < date || (m.date === date && m.time <= time)));
     const today = mine.filter(m => m.date === date).sort((a,b) => a.time.localeCompare(b.time));
-    const cups = teaStats(mine, date).week;
+    const cups = weeklyCups(mine, date);
+    const daily = '对方当地 ' + date + ' ' + time + ' 饮食记录：' + today.slice(-10).map(mealLabel).join('；');
+    if (chat) return [today.length && daily, habitLine(mine, { date, time }, cups, chat.asked)].filter(Boolean).join('\n');
     if (!today.length && !cups) return '';
-    return '对方当地 ' + date + ' ' + time + ' 饮食记录：' + today.slice(-10).map(mealLabel).join('；')
-        + (cups ? '（本周奶茶 ' + cups + ' 杯）' : '');
+    return daily + (cups ? '（本周奶茶 ' + cups + ' 杯）' : '');
 }
-export function mealChatContext(entries: Meal[], char: CharacterProfile, now = new Date()) {
+export function mealChatContext(entries: Meal[], char: CharacterProfile, now = new Date(),
+    { visible = getMealPreferences(char.id).visible, asked = false } = {}) {
     const { date, time } = mealClock(char, now);
     const mine = entries.filter(m => m.charId === char.id && m.date === date && m.time <= time)
         .sort((a,b) => a.time.localeCompare(b.time)).slice(-8).map(mealLabel);
-    const other = getMealPreferences(char.id).visible ? myMealSummary(entries, now) : '';
+    const other = visible ? myMealSummary(entries, now, { asked }) : '';
     return !mine.length && !other ? '' : [
-        '【今日饮食】只作生活背景，没记录不代表没吃。话题合适再聊，不必提醒、复述或评价。',
+        '【今日饮食】没记录不代表没吃。按人设和话题决定是否提及，不必报数、催促或说教。',
         mine.length ? '你自己吃过：' + mine.join('；') : '', other,
     ].filter(Boolean).join('\n');
 }

@@ -318,7 +318,7 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
 
 type ToggleField = 'visible' | 'images' | 'share' | 'care';
 const toggleOptions: { key: ToggleField; title: string; tip: string; limit?: 'shareLimit' | 'imageLimit' | 'careLimit' }[] = [
-  { key: 'visible', title: '看见我的餐桌', tip: '私聊时能看到我今天的餐点，问起往日饮食时也能回看相关记录。' },
+  { key: 'visible', title: '看见我的餐桌', tip: '私聊时能看到我今天的餐点、奶茶和水果统计、近七天午餐时间概况，也能按需回看往日记录。' },
   { key: 'care', title: '惦记我', tip: '依照性格和近况，想起时才问问我吃得怎么样。', limit: 'careLimit' },
   { key: 'share', title: '分享自己的餐点', tip: '想分享时，可以给我发一张餐点卡。', limit: 'shareLimit' },
   { key: 'images', title: '给分享的餐点配图', tip: '发餐点卡时，可用系统里的生图服务配图。', limit: 'imageLimit' },

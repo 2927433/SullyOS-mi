@@ -70,6 +70,7 @@ describe('吃咩 · 记录与私聊隔离', () => {
         expect(ctx).toContain('12:00 饮品 芋泥奶茶');
         expect(ctx).toContain('三分糖');
         expect(ctx).toContain('本周奶茶 2 杯');
+        expect(ctx).toContain('本月奶茶 2 杯、1 次（芋泥奶茶）');
         expect(ctx).toContain('番茄面');
         expect(ctx).not.toContain('data:');
         const otherCtx = await mealsForChat(other, user, presets, true);
@@ -102,6 +103,116 @@ describe('吃咩 · 记录与私聊隔离', () => {
         expect(mealClock(local,utc)).toEqual({date:'2026-12-30',time:'00:28'});
         expect(mealSlotKey(local,utc)).toBe('2026-12-30@00');
         expect(mealSlotKey({...local,customTimezone:'America/New_York'},utc)).toBe('2026-12-29@11');
+    });
+});
+
+describe('吃咩 · 私聊里的饮食习惯', () => {
+    const chat = (text = '在吗', who = char) => mealsForChat(who, user, presets, true, text);
+    const tea = { kind: '饮品' as const, milkTea: true, food: '芋泥奶茶', time: '10:30' };
+    const fruit = { kind: '水果' as const, food: '西瓜', time: '16:30' };
+
+    it('31 号仍包含已归档的 1 号，杯数与次数分开，按用户当地日期记，历史问题也只加一行', async () => {
+        vi.setSystemTime(new Date(2026, 11, 31, 0, 15));
+        char = { ...char, customTimezoneEnabled: true, customTimezone: 'America/Los_Angeles' };
+        await saveMyMeal({ ...tea, date: '2026-12-01', cups: 3, note: '不带旧备注', photo: 'data:image/png;base64,123' });
+        await saveMyMeal({ ...fruit, date: '2026-12-01' });
+        await saveMyMeal({ ...tea, date: '2026-12-30', food: '抹茶', cups: 2 });
+        await saveMyMeal({ ...fruit, date: '2026-12-30' });
+        await saveMyMeal({ ...fruit, kind: '甜品', date: '2026-12-30', food: '水果捞' });
+        await saveMyMeal({ ...fruit, date: '2026-11-01', food: '旧苹果' });
+        await saveMyMeal({ ...tea, date: '2026-12-28', milkTea: false, food: '奶茶味苏打' });
+        expect((await readMealBook()).archives?.['2026-12']).toHaveLength(2);
+        for (const q of ['在吗', '我这个月喝了几杯奶茶？', '我昨天吃了什么水果？', '我11月1日吃了什么？']) {
+            const text = await chat(q);
+            expect(text.match(/对方饮食习惯/g)).toHaveLength(1);
+            expect(text).toContain('本月奶茶 5 杯、2 次（芋泥奶茶最多）');
+            expect(text).toContain('本周奶茶 2 杯');
+            expect(text).toContain('本月水果 2 次（西瓜最多）');
+            expect(text).not.toMatch(/不带旧备注|data:|meal_photo|水果捞|奶茶味苏打/);
+            expect(text.includes('旧苹果')).toBe(q.includes('11月1日'));
+        }
+        expect(propose).not.toHaveBeenCalled();
+    });
+
+    it('跨年周一重置杯数，午餐看近七个当地日，只计晚于15:00的记录，不臆测漏餐', async () => {
+        vi.setSystemTime(new Date(2027, 0, 1, 16, 10));
+        await saveMyMeal({ ...tea, date: '2026-12-31', cups: 2 });
+        await saveMyMeal({ ...lunch, date: '2026-12-25', time: '15:30' });
+        await saveMyMeal({ ...lunch, date: '2026-12-26', time: '15:01' });
+        await saveMyMeal({ ...lunch, date: '2026-12-29', time: '15:00' });
+        await saveMyMeal({ ...lunch, date: '2027-01-01', time: '15:02' });
+        const text = await chat();
+        expect(text).toContain('本周奶茶 2 杯');
+        expect(text).not.toContain('本月奶茶');
+        expect(text).toContain('近7天午餐3次，2次晚于15:00');
+        expect(text).toContain('15:02 午餐 番茄面');
+        expect(text).toContain('没记录不代表没吃');
+        vi.setSystemTime(new Date(2027, 0, 4, 10, 0));
+        expect(await chat()).not.toContain('本周奶茶');
+    });
+
+    it('B 模式问习惯即使无记录或禁止查看也不调用独立 API，不写计划槽或私聊', async () => {
+        prefs({ mode: 'B', care: true });
+        prefs({ mode: 'B', visible: false }, other);
+        const empty = await chat('这个月我吃了几次水果？');
+        expect(empty).toContain('本月水果 0 次');
+        expect(empty).toContain('没记录不代表没吃');
+        await saveMyMeal({ ...fruit, date: '2026-12-27' });
+        const before = await readMealBook();
+        for (const q of ['我的饮食习惯怎么样？', '我本月最爱什么水果？', '一个月喝了几次奶茶', '最近一个月吃了多少次水果？', '我有没有按时吃饭？', '我最近的饮食习惯怎么样？', '我平时爱吃什么水果？']) {
+            const text = await chat(q);
+            expect(text).toContain('本月水果 1 次（西瓜）');
+            expect(text).not.toContain('【饮食回忆】');
+            expect(await chat(q, other)).toBe('');
+        }
+        expect(await readMealBook()).toEqual(before);
+        expect(await messages()).toHaveLength(0);
+        expect(propose).not.toHaveBeenCalled();
+        expect(generateMealImage).not.toHaveBeenCalled();
+        expect(syncMealCloud).not.toHaveBeenCalled();
+        expect(await chat('今天过得怎么样？')).toContain('对方饮食习惯');
+        expect(propose).toHaveBeenCalledTimes(1);
+        expect(propose.mock.calls[0][0].userSummary).not.toContain('西瓜');
+    });
+
+    it('提问不会把整月明细加进私聊，统计不受回忆条数上限影响', async () => {
+        await updateMealBook(book => {
+            book.entries = Array.from({ length: 25 }, (_, i) => ({
+                ...tea, id: String(i), date: '2026-12-' + String(i + 1).padStart(2, '0'),
+                food: i % 2 ? '乌龙奶茶' : '芋泥奶茶', note: '自己的笔记',
+            }));
+        });
+        const summary = await chat('我这个月喝了多少杯奶茶？');
+        expect(summary).toContain('本月奶茶 25 杯、25 次（芋泥奶茶最多）');
+        expect(summary).not.toMatch(/自己的笔记|乌龙奶茶|饮食回忆/);
+        expect(summary.split('\n')).toHaveLength(2);
+        const one = await chat('我12月2日喝了几杯奶茶？');
+        expect(one).toContain('2026-12-02：10:30 饮品 乌龙奶茶');
+    });
+
+    it('只跟随当前可见记录，跨角色、未来、删除、改名和超长食物不会污染摘要', async () => {
+        await updateMealBook(book => {
+            book.entries = [
+                { ...fruit, id: 'other', date: '2026-12-28', charId: other.id, food: '别人的苹果' },
+                { ...fruit, id: 'char', date: '2026-12-28', charId: char.id, food: '角色的桃' },
+                { ...fruit, id: 'future', date: '2026-12-29', food: '未来的梨' },
+                { ...fruit, id: 'later', date: '2026-12-30', food: '明天的桃' },
+                { ...fruit, id: 'me', date: '2026-12-28', food: '草莓\n' + '大'.repeat(100) },
+            ];
+        });
+        const text = await chat();
+        expect(text).not.toMatch(/别人的苹果|角色的桃|未来的梨|明天的桃/);
+        const line = text.split('\n').find(s => s.startsWith('对方饮食习惯'))!;
+        expect(line).toContain('本月水果 1 次（草莓 大');
+        expect(line).toContain('…）');
+        expect(line.length).toBeLessThan(120);
+        await saveMyMeal({ ...fruit, id: 'me', date: '2026-12-28', food: '杨梅' });
+        expect(await chat()).toContain('杨梅');
+        prefs({ visible: false });
+        expect(await chat()).toBe('');
+        prefs({ visible: true });
+        await deleteMeal('me');
+        expect(await chat()).toBe('');
     });
 });
 
