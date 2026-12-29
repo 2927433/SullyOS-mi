@@ -1,0 +1,184 @@
+.mon-app {
+  --ink: #563d32;
+  --soft: #886c58;
+  --accent: #a74d2e;
+  --line: #edddc9;
+  --sage: #586f50;
+  --paper: #fffdf8;
+  --shadow: 0 3px 7px #815b3009, 0 1px 2px #99541908;
+  --gutter: clamp(14px, 4.6vw, 24px);
+  height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  color: var(--ink); background: #fff9ef; text-align: left;
+  font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums;
+  color-scheme: light; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent;
+}
+.mon-app *, .mon-app *::before, .mon-app *::after { box-sizing: border-box }
+.mon-app :where(h1,h2,h3,p) { margin: 0 }
+.mon-app :where(button,select,input) { color: inherit; font: inherit; min-width: 0; margin: 0 }
+.mon-app :where(button,select) { border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation }
+.mon-app :where(select) { appearance: none; -webkit-appearance: none; text-overflow: ellipsis }
+.mon-app :where(button:active) { filter: brightness(.95) }
+.mon-app :where(button:disabled) { opacity: .48; cursor: default }
+.mon-app :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.mon-app :where(small) { font-size: 12px; color: var(--soft); font-weight: 400 }
+.mon-app svg { flex-shrink: 0 }
+.mon-app h2, .mon-row, .mon-row > button, .mon-room-line, .mon-top, .mon-icon, .mon-welcome span,
+.mon-nav, .mon-nav button, .mon-nav span, .mon-soft, .mon-primary, .mon-delete, .mon-empty, .mon-actions,
+.mon-filter-line, .mon-filters button, .mon-thumb-title, .mon-star, .mon-caption h3, .mon-caption small, .mon-batch button,
+.mon-check, .mon-day h3, .mon-stamp, .mon-toggle, .mon-room-setting, .mon-missing { display: flex; align-items: center; justify-content: center }
+.mon-top {
+  display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  margin: 0 auto; padding: calc(var(--chrome-top,var(--safe-top,0px)) + 7px) var(--gutter) 8px;
+  width: min(100%,620px); flex: none;
+}
+.mon-top h1 { font-size: 21px; letter-spacing: .12em; font-weight: 750 }
+.mon-icon { width: 42px; height: 42px; border-radius: 50%; flex: none }
+.mon-top .mon-icon { margin-left: -10px }
+.mon-switch { position: relative; justify-self: end; max-width: 95%; color: #734e36 }
+.mon-switch select {
+  display: block; border-radius: 28px; border: 1px solid var(--line); background: var(--paper);
+  max-width: 100%; height: 34px; padding: 0 26px 0 12px; font-size: 13px; font-weight: 600;
+}
+.mon-switch svg, .mon-select svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none }
+.mon-scroll, .mon-panel-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch }
+.mon-scroll { flex: 1 }
+.mon-scroll main { width: min(100%,620px); padding: 4px var(--gutter) 30px; margin: 0 auto }
+.mon-nav {
+  flex: none; background: var(--paper); border-top: 1px solid var(--line);
+  padding: 4px max(0px,calc(50% - 310px)) calc(var(--safe-bottom,0px) + 5px); box-shadow: 0 -4px 16px #8d632207;
+}
+.mon-nav button { flex: 1; flex-direction: column; gap: 1px; color: var(--soft); font-size: 12px; min-height: 55px }
+.mon-nav button[aria-current] { color: var(--accent); font-weight: 700 }
+.mon-nav span { width: 46px; height: 30px; border-radius: 24px }
+.mon-nav [aria-current] span { background: #fce3ce }
+.mon-hero {
+  position: relative; isolation: isolate; border: 1px solid #efd5b8; border-radius: 23px; overflow: hidden;
+  background: linear-gradient(100deg,#fff0d9 0%,#ffe8c3 65%,#ffedcf); box-shadow: var(--shadow);
+  min-height: clamp(145px,43vw,192px); display:flex; align-items:center;
+}
+.mon-hero::before { content:''; position:absolute; inset:0; z-index:-2; background-image: linear-gradient(#dfa46618 1px,transparent 1px),linear-gradient(90deg,#dfa46618 1px,transparent 1px); background-size: 17px 17px }
+.mon-hero::after { content:''; pointer-events:none; position:absolute; inset:6px; border: 1px dashed #d5a47285; border-radius: 17px }
+.mon-cat { position: absolute; z-index:-1; width: 50%; max-width: 228px; right: 0; bottom: 5%; overflow: visible }
+.mon-welcome { width: 56%; min-width: 143px; padding: 19px 0 20px clamp(15px,5vw,29px) }
+.mon-welcome span { color: #725641; justify-content: start; font-size: 12px; gap: 7px; font-weight: 600; letter-spacing: .06em }
+.mon-welcome i, .mon-stamp i { width: 7px; height: 7px; border-radius: 50%; background: #7b965c; box-shadow: 0 0 0 3px #8d9a5524 }
+.mon-app h2 { font-weight: 750; font-size: 17px; justify-content: start; gap: 7px }
+.mon-app h2 svg { color: var(--accent); font-size: 20px }
+.mon-welcome h2 {
+  margin: 7px 0 14px; display: block; font-size: clamp(20px,6.2vw,29px); line-height: 1.32;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.mon-primary, .mon-soft, .mon-delete { gap: 6px; border-radius: 26px; min-height: 40px; padding: 0 16px; font-size: 14px; font-weight: 650 }
+.mon-primary { color: #fffdf8; background: #af5432; box-shadow: inset 0 -2px #88381740,0 3px 6px #924b2412 }
+.mon-soft { color: var(--accent); background: #fae5d5 }
+.mon-row, .mon-room-line, .mon-day h3, .mon-toggle, .mon-room-setting { justify-content: space-between; gap: 8px }
+.mon-row { margin: 12px 1px 7px; min-height: 36px }
+.mon-row > button { font-size: 13px; color: var(--soft); gap: 4px; min-height: 36px }
+.mon-grid { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.mon-room, .mon-card, .mon-thumb, .mon-settings section {
+  display: block; background: var(--paper); border-radius: 17px; box-shadow:var(--shadow);
+  border: 1px solid var(--line); overflow:hidden;
+}
+.mon-room:disabled { opacity: 1 }
+.mon-room[aria-pressed=true], .mon-thumb[data-selected=true] { border-color: #bc6036; box-shadow: 0 0 0 1.5px #bc6036 }
+.mon-room-scene, .mon-photo { position:relative; display:block; width:100%; overflow:hidden; background:#f4e7d6; aspect-ratio: 168/92 }
+.mon-room-scene > svg, .mon-room-scene > img, .mon-photo > img { width:100%; height:100%; object-fit:cover; display:block }
+.mon-cam { position:absolute; top:6px; left:7px; background:#fffdf4e0; border-radius:6px; font: 10px/1.55 ui-monospace,monospace; padding: 0 6px; color:#7d5740 }
+.mon-room-line, .mon-thumb-title { padding: 8px 12px; min-height: 37px; font-size: 14px; width: 100% }
+.mon-room-line b,.mon-thumb-title b { text-align: left; overflow: hidden; text-overflow:ellipsis; white-space:nowrap }
+.mon-room-line small { font-size: 11px; flex:none }
+.mon-room[aria-pressed=true] small { color:var(--accent); font-weight:700 }
+.mon-empty, .mon-missing { flex-direction: column; gap: 10px; color: var(--soft); text-align:center; font-size: 14px }
+.mon-empty { padding: 29px 8px; border-radius: 20px; border: 1px dashed #e4c8aa; background: #fffbf4 }
+.mon-empty > svg { color: #c98a58 }
+.mon-image,.mon-thumb { position:relative }
+.mon-photo { aspect-ratio: 16/10 }
+.mon-thumb .mon-photo { aspect-ratio: 4/3 }
+.mon-focus, .mon-focus i, .mon-stamp, .mon-star, .mon-missing, .mon-check { position:absolute }
+.mon-focus { inset: 12px; filter: drop-shadow(0 1px 2px #301f122e); pointer-events: none }
+.mon-focus i { width: 16px; height: 16px; border: 2px solid #fffcf3d9 }
+.mon-focus i:nth-child(1) { left:0; top:0; border-width: 2px 0 0 2px; border-top-left-radius: 4px }
+.mon-focus i:nth-child(2) { right:0; top:0; border-width: 2px 2px 0 0; border-top-right-radius: 4px }
+.mon-focus i:nth-child(3) { left:0; bottom:0; border-width: 0 0 2px 2px; border-bottom-left-radius: 4px }
+.mon-focus i:nth-child(4) { right:0; bottom:0; border-width: 0 2px 2px 0; border-bottom-right-radius: 4px }
+.mon-missing { inset:0; font-size:12px; gap: 2px }
+.mon-stamp { bottom:20px; left:20px; gap: 7px; background:#36221895; color:white; border-radius: 5px; font: 11px/1.6 ui-monospace,monospace; padding:1px 7px }
+.mon-stamp i { width:6px; height:6px; background:#ff9171; box-shadow:none }
+.mon-star, .mon-check { top: 17px; right:17px; width:34px; height:34px; border-radius: 50%; color:var(--accent); background:#fffaf0ef; box-shadow: var(--shadow) }
+.mon-thumb .mon-star,.mon-check { right: 6px; top: 6px; width:32px; height:32px }
+.mon-check { pointer-events:none }
+.mon-thumb .mon-focus { display: none }
+.mon-thumb .mon-stamp { bottom: 7px; left: 7px; font-size:10px }
+.mon-caption { padding: 13px 15px }
+.mon-caption h3 { justify-content: space-between; gap: 7px; font-weight:700; font-size:17px }
+.mon-caption small { flex:none; gap:5px; background: #edf1df; padding:3px 9px; border-radius: 14px; color:var(--sage) }
+.mon-caption p { margin:7px 0 0; font-size: 14px; line-height: 1.8; color:#695044 }
+.mon-actions { gap: 8px; justify-content: space-between; margin-top: 12px }
+.mon-actions button { font-size: 13px; min-height: 35px }
+.mon-actions .mon-soft { margin-left: auto }
+.mon-delete { padding: 0 4px; color: #955139; font-weight: 500 }
+
+.mon-album-top { margin-top: 0 }
+.mon-filters { display: grid; grid-template-columns: 1fr 1fr 1.2fr; padding:4px; border-radius:18px; background:#f7ebd9 }
+.mon-filters button { border-radius: 14px; padding:8px 0; gap:4px; color:#84634c; font-size:13px }
+.mon-filters [aria-pressed=true] { background:var(--paper); box-shadow:var(--shadow); font-weight:700; color:var(--accent) }
+.mon-filter-line,.mon-batch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:10px 0 18px }
+.mon-select { position:relative; display:block; font-size:13px; min-width:0; color:var(--soft); font-weight:500 }
+.mon-select select,.mon-settings form input { display:block; width:100%; background:var(--paper); border:1px solid var(--line); border-radius:14px; padding:9px 30px 9px 12px }
+.mon-day h3 { font-weight: 650; margin:16px 1px 9px }
+.mon-more { margin: 18px auto 0 }
+.mon-thumb-title { justify-content: space-between; gap:4px }
+.mon-thumb-title svg { color:var(--sage) }
+.mon-thumb[data-selected=true] .mon-check { color:white; background:var(--accent) }
+.mon-selection { position:sticky; top:0; z-index:1; background:#fff9ef; border-bottom:1px solid var(--line); padding: 1px 0 10px }
+.mon-selection .mon-row { margin:0; font-size:14px }
+.mon-batch { margin: 2px 0 6px }
+.mon-batch button { background:#e9eedb; color:var(--sage); padding:9px 0; border-radius:14px; font-size:14px; gap:6px; font-weight:600 }
+.mon-batch button:last-child { color:#994b38; background:#f9e2d7 }
+.mon-settings h2 { margin: 6px 0 12px }
+.mon-settings section { margin-bottom:20px; padding: 0 16px; border-radius:20px }
+.mon-settings section > label { display:block; font-size:14px; font-weight:600; padding:15px 0 }
+.mon-settings section > :not(:first-child) { border-top:1px solid #f3e8d9 }
+.mon-settings section > .mon-toggle { display:flex; gap: 18px }
+.mon-settings label small { display:block; margin-top:5px; line-height:1.6 }
+.mon-settings .mon-select { margin-top:9px }
+.mon-settings select { background:#fcf6eb }
+.mon-toggle input { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:42px; height:25px; border-radius:24px; background:#ddcbb9; border:0; cursor:pointer }
+.mon-toggle input:checked { background:#748c60 }
+.mon-toggle input::after { content:''; position:absolute; inset:3px auto auto 3px; width:19px; height:19px; background:white; border-radius:50% }
+.mon-toggle input:checked::after { left:20px }
+.mon-room-setting { font-size:14px; padding: 4px 0 }
+.mon-room-setting small { margin-left:8px }
+.mon-room-setting .mon-icon { margin-right:-8px; color:var(--accent) }
+.mon-settings form { padding:14px 0; display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+.mon-settings form input { font-size:16px; padding-right:10px; scroll-margin-block: 60px 100px }
+.mon-panel {
+  position:fixed; inset:0; margin:auto; max-width:none; width:min(92%,420px); padding:0; border:0; background:transparent; color:var(--ink);
+  overflow:visible; max-height:none;
+}
+.mon-panel::backdrop { background:#3c2b2591 }
+.mon-window { max-height: calc(94dvh - var(--safe-top,0px) - var(--safe-bottom,0px)); border-radius:24px; background: #fff9ef; display:flex; flex-direction:column; padding: 6px 13px 14px }
+.mon-window .mon-row { flex:none; margin:0 0 5px 4px }
+.mon-window .mon-icon { margin-right:-6px }
+.mon-panel-body { border-radius:17px }
+.mon-choice { margin-top:12px; flex:none; display:grid; grid-template-columns:1fr 1.25fr; gap:10px }
+.mon-choice button { min-height:44px }
+.mon-zoom { width:min(98%,760px) }
+.mon-zoom::backdrop { background: #211711bd }
+.mon-zoom .mon-window { background:none; padding:0 }
+.mon-zoom .mon-row, .mon-zoom .mon-row button { color:white; margin:0 5px }
+.mon-zoom img { max-height:calc(90dvh - 80px - var(--safe-top,0px) - var(--safe-bottom,0px)); max-width:100%; object-fit:contain; margin:auto }
+@media (max-width: 350px) {
+  .mon-grid { gap: 9px }
+  .mon-welcome h2 { font-size:19px }
+  .mon-welcome button { padding: 0 12px }
+  .mon-filters button { font-size:12px; gap:3px }
+  .mon-room-line { padding:7px 10px }
+  .mon-caption { padding:11px }
+}
+@media (max-height: 470px) {
+  .mon-top { padding-block: 0 }
+  .mon-nav button { min-height: 32px; flex-direction:row }
+  .mon-scroll { scroll-padding-bottom: 65px }
+  .mon-settings form { padding-bottom: 80px }
+}

@@ -1,3 +1,10 @@
+import type { CharacterProfile, DailySchedule, Message } from '../types';
+import { selectCharacterContextMessages } from './chatContextRange';
+import { isChatPreviewMessage } from './chatMessageVisibility';
+import { getLocalDateKey } from './localDate';
+import { isScheduleFeatureOn } from './scheduleFeature';
+import { getScheduleWallClock } from './scheduleTime';
+
 /** Character-scoped monitor room books. Kept separate from chat and memory data. */
 export interface MonitorRoom {
   id: string;
@@ -63,10 +70,11 @@ export const getMonitorRoomsForCharacter = (character: any): MonitorRoom[] => {
     ? character.monitorConfig.rooms.map((item: any) => normalizeRoom(item, 'saved')).filter(Boolean) as MonitorRoom[]
     : [];
   const saved = [...profileSaved, ...localSaved];
+  const hidden = new Set(profileSaved.filter(item => !item.enabled).map(item => item.id));
   const home = Array.isArray(character?.home3D?.rooms) ? character.home3D.rooms.map((room: any) => normalizeRoom({ id: room.id, name: room.name, keywords: [room.name], cameraPrompt: `${room.name}室内固定监控镜头` }, 'home')).filter(Boolean) as MonitorRoom[] : [];
   const merged: MonitorRoom[] = [];
   for (const item of [...saved, ...home]) {
-    if (!item.enabled || merged.some(existing => existing.id === item.id || existing.name === item.name)) continue;
+    if (!item.enabled || hidden.has(item.id) || merged.some(existing => existing.id === item.id || existing.name === item.name)) continue;
     merged.push(item);
   }
   return merged.length ? merged : LEGACY_MONITOR_ROOMS.map(item => ({ ...item, keywords: [...item.keywords] }));
@@ -80,19 +88,27 @@ const scheduleMinutes = (value: unknown): number | null => {
   return hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60 ? hours * 60 + minutes : null;
 };
 
-/** 当前日程上下文。未来的第一项日程不会被提前当成当前活动。 */
-export const getMonitorScheduleContext = (schedule: { slots?: any[] } | null | undefined, at: Date = new Date()) => {
-  const slots = (Array.isArray(schedule?.slots) ? schedule!.slots : [])
+/** Use one capture instant for the character's clock, schedule, meals and plans. */
+export const getMonitorScheduleContext = (schedule: Partial<DailySchedule> | null | undefined,
+  at: Date = new Date(), character?: CharacterProfile) => {
+  const local = getScheduleWallClock(character, at);
+  const date = getLocalDateKey(local);
+  const valid = (!character || isScheduleFeatureOn(character))
+    && (!schedule?.charId || !character || schedule.charId === character.id)
+    && (!schedule?.date || schedule.date === date)
+    && (schedule?.generatedAt == null || (schedule.generatedAt <= at.getTime()
+      && getLocalDateKey(getScheduleWallClock(character, new Date(schedule.generatedAt))) === date));
+  const slots = (valid && Array.isArray(schedule?.slots) ? schedule.slots : [])
     .map(slot => ({ slot, minutes: scheduleMinutes(slot?.startTime) }))
     .filter(item => item.minutes !== null)
     .sort((a, b) => (a.minutes as number) - (b.minutes as number));
-  const nowMinutes = at.getHours() * 60 + at.getMinutes();
+  const nowMinutes = local.getHours() * 60 + local.getMinutes();
   const first = slots[0];
   const current = slots.filter(item => (item.minutes as number) <= nowMinutes).at(-1);
   const beforeFirst = Boolean(first && nowMinutes < (first.minutes as number));
-  const currentActivity = `${current?.slot?.activity || ''} ${current?.slot?.description || ''}`;
-  const explicitAwakeAtNight = /起床|早起|出门|夜班|值班|通宵|赶工|工作/.test(currentActivity);
+  const explicitAwakeAtNight = current && !/睡|梦乡|就寝|休息|熟眠|补眠|bedtime|sleep/i.test(current.slot.activity);
   return {
+    date, time: local.toTimeString().slice(0, 5),
     currentSlot: current?.slot,
     firstSlot: first?.slot,
     isBeforeFirstSlot: beforeFirst,
@@ -101,28 +117,46 @@ export const getMonitorScheduleContext = (schedule: { slots?: any[] } | null | u
   };
 };
 
-export const inferMonitorRoom = (schedule: { slots?: any[] } | null, messages: Array<{ content?: string }>, rooms: MonitorRoom[]): { room: MonitorRoom; reason: string } => {
-  const now = new Date();
-  const context = getMonitorScheduleContext(schedule, now);
+/** Limit room hints and the actual request to the same visible private dialogue. */
+export const monitorConversation = (character: CharacterProfile, messages: Message[], now: number, hwm?: number) =>
+  selectCharacterContextMessages(messages.filter(m => m.charId === character.id), character, hwm)
+    .filter(m => isChatPreviewMessage(m) && (m.type === 'text' || m.type === 'voice')
+      && !m.metadata?.hidden && !m.metadata?.shijiOrder && m.metadata?.source !== 'story_theater'
+      && m.timestamp <= now && !/blobref:|data:|blob:|\[\[|<think\b/i.test(m.content)).slice(-12);
+
+export const inferMonitorRoom = (schedule: Partial<DailySchedule> | null | undefined, messages: Message[], rooms: MonitorRoom[],
+  { character, now = Date.now() }: { character?: CharacterProfile; now?: number } = {}): { room: MonitorRoom; reason: string } => {
+  const context = getMonitorScheduleContext(schedule, new Date(now), character);
+  const dialogue = character ? monitorConversation(character, messages, now) : messages.slice(-12);
+  return matchMonitorRoom(context, dialogue, rooms, now);
+};
+
+export const matchMonitorRoom = (context: ReturnType<typeof getMonitorScheduleContext>, dialogue: Message[],
+  rooms: MonitorRoom[], now: number) => {
   const slot = context.currentSlot;
+  const slotRoomId = slot?.homePosition?.kind === 'home' ? slot.homePosition.roomId : undefined;
+  const exact = rooms.find(item => item.id === slotRoomId) || rooms.find(item => item.name === slot?.location);
+  if (exact) return { room: exact, reason: '当前日程所在房间' };
   if (context.isNightRest) {
-    const restRoom = rooms.find(item => item.keywords.some(keyword => /卧室|睡|床|休息|bedroom|sleep/i.test(keyword)));
+    // 「客厅」也可能含有「休息」这个别名，不能因此遮住卧室。
+    const restRoom = rooms.find(item => /卧室|主卧|寝室|寝房|bedroom/i.test(item.name))
+      || rooms.find(item => item.keywords.some(keyword => /卧室|睡|床|bedroom|sleep/i.test(keyword)));
     return {
       room: restRoom || rooms[0] || LEGACY_MONITOR_ROOMS[2],
       reason: context.isBeforeFirstSlot ? '当前时间早于今日第一项日程，按夜间休息处理' : '当前处于凌晨时段，默认按夜间休息处理',
     };
   }
-  const slotRoomId = slot?.homePosition?.kind === 'home' ? String(slot.homePosition.roomId || '') : '';
-  const byId = rooms.find(item => item.id === slotRoomId);
-  if (byId) return { room: byId, reason: `当前日程：${slot.activity || '在家活动'}` };
-  const text = [slot?.activity, slot?.description, slot?.location, ...messages.slice(-12).map(item => item.content)].filter(Boolean).join(' ');
+  const text = dialogue.filter(m => m.role === 'assistant' && now - m.timestamp < 3_600_000)
+    .map(m => m.content).join(' ');
+  const activity = [slot?.activity, slot?.description, slot?.location].filter(Boolean).join(' ');
   let best = rooms[0];
   let score = 0;
   for (const item of rooms) {
-    const next = item.keywords.reduce((count, keyword) => count + (text.includes(keyword) ? 1 : 0), 0);
+    const scheduled = item.keywords.some(keyword => activity.includes(keyword));
+    const next = (scheduled ? 2 : 0) + (item.keywords.some(keyword => text.includes(keyword)) ? 1 : 0);
     if (next > score) { best = item; score = next; }
   }
-  return { room: best || LEGACY_MONITOR_ROOMS[0], reason: score ? `根据最近聊天关键词推断 · 命中 ${score} 项` : '没有明确线索，使用角色房间册中的默认房间' };
+  return { room: best || LEGACY_MONITOR_ROOMS[0], reason: score ? '近期房间线索' : '角色房间册中的默认房间' };
 };
 
 export const monitorRoomLabel = (room: MonitorRoom | string | undefined) => typeof room === 'object' ? room.name : String(room || '家中');

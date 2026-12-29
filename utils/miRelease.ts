@@ -1,11 +1,12 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.64';
+export const MI_RELEASE_ID='km1.65';
 // A new deployment can share the product version, so receipt follows the actual build.
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_plan_goals_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.64 · TA 想做的下一件事';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_monitor_cat_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.65 · 小猫守着的窗台';
 export const MI_RELEASE_ITEMS=[
- ['让 TA 自己写下目标','在「计划」里选好角色，点「自主生活」→「后台自主推进」，就能打开「允许自主制定计划」。每个角色单独设置，默认关闭。'],
- ['有了打算才动笔','TA 会结合自己的设定、已过的日程、近期可见的私聊和记忆来想一想。可以为你准备惊喜，也可以暂时没有新目标。'],
- ['从第一步开始','有明确的长期目标才会写进手帐，每次最多一项，从 0% 开始。有进展再打卡，原有聊天和日程联动照常。'],
- ['共用一次回顾','开启后，手帐空着也会回顾。新目标和旧计划进展共用所选独立 API，每位角色每天最多一次。重开小手机最多补看昨天，也算当天一次。'],
+ ['小猫值班中','打开「监控」，每个房间都放着最近保留的画面。还没拍到的房间，先放一幅家居小画。'],
+ ['留住这一秒','取景框会标出 TA 当地的抓拍时刻。点开看大图，喜欢再保留，想分享时再发到聊天。'],
+ ['翻翻回放相册','按日期、房间、收藏或察觉状态找照片，也能批量收藏和删除。已收藏、已分享的画面会保留。'],
+ ['看见 TA 的日常','镜头会参考当下日程、「计划」里的目标和「吃咩」最近一餐。TA 会不会察觉、察觉后怎么反应，会随性格和当时的状态而变。'],
+ ['仍用原来的调用次数','选房、描述、生图提示词和察觉反应共用一次文字请求，再沿用你的生图方案。翻回放、管理收藏都不调用模型。'],
 ] as const;
