@@ -1,11 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
 export const MI_RELEASE_ID='km1.57';
 // A new deployment can share the product version, so receipt follows the actual build.
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_purchase_approval_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.57 · 买吗消费审批';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_character_plan_progress_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.57 · 角色计划进度修正';
 export const MI_RELEASE_ITEMS=[
- ['发起审批','新增【买吗】，填写商品、价格、购买理由、替代品和最多 4 张图片。'],
- ['角色评审','使用独立 API 读取角色档案、用户印象、相关记忆和记忆宫殿的只读召回，返回同意、不建议或有条件同意。'],
- ['本地保存','审批结果只保存在【买吗】的本机记录里，不自动进入聊天或记忆。'],
- ['主动分享','点击发送到私聊后，审批卡片会作为用户消息发出。'],
+ ['进度归属','移除计划页面的“打卡 +10%”快捷按钮，避免用户替角色推进计划。'],
+ ['只读查看','计划卡片继续显示进度百分比、进度条和最近一次角色打卡记录。'],
+ ['聊天更新','进度只能由角色在聊天中根据真实进展调用计划工具更新。'],
 ] as const;
