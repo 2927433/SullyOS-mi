@@ -953,8 +953,9 @@ export const useChatAI = ({
             });
 
             const mealContext = await replyStep(async () => import('../utils/mealRuntime')
-                .then(({ mealsForChat }) => mealsForChat(charForGen, userProfile, apiPresets,
-                    !skipEmotionInjection && currentMsgs[currentMsgs.length - 1]?.role === 'user'))
+                .then(({ mealsForChat, mealQuestion }) => mealsForChat(charForGen, userProfile, apiPresets,
+                    !skipEmotionInjection && currentMsgs[currentMsgs.length - 1]?.role === 'user',
+                    mealQuestion(contextMsgs, char.id, hasUnansweredUserTurn(currentMsgs, contextMsgs))))
                 .catch(() => ''));
             const payload = await replyStep(async () => stageT('payload', buildChatRequestPayload({
                 mealContext,

@@ -133,6 +133,23 @@ describe('吃咩餐桌', () => {
     expect(fixtures.request).not.toHaveBeenCalled();
   });
 
+  it.each([['水果', '西瓜'], ['甜品', '水果捞'], ['轻食', '蔬菜沙拉']])('新分类 %s 可以记录，只有水果进水果篮', async (kind, food) => {
+    await render();
+    await click('记一笔');
+    await click(kind);
+    await change(host.querySelector('input[placeholder]')!, food);
+    await click('保存记录');
+    expect(fixtures.entries[0]).toMatchObject({ kind, food });
+    await click('月度食记');
+    const basket = host.querySelector('.food-story-basket');
+    expect(basket?.textContent).toContain(kind === '水果' ? '吃了 1 次水果，最爱 西瓜' : '小羊在等第一颗水果');
+    if (kind === '水果') {
+      await act(async () => basket!.querySelector('button')!.click());
+      expect(host.querySelector('dialog')?.textContent).toContain(food);
+    }
+    expect(fixtures.request).not.toHaveBeenCalled();
+  });
+
   it('手填奶茶、阻止未来时间，分享至所选角色，编辑和删除不调用生成', async () => {
     await render();
     await click('记一杯');

@@ -3,11 +3,14 @@ import { DB } from './db';
 import { parseLocalDateKey } from './localDate';
 import {
     getMealPreferences, getMealPresetId, findMeal, loadMealPhoto, MEAL_EVENT, MEAL_LIBRARY_EVENT, mealChatContext, mealClock,
-    mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, storeMeal, updateMealBook, updateMealDay,
+    mealLabel, mealSlotKey, myMealSummary, newMealId, readMealBook, readMealWindows, storeMeal, updateMealBook, updateMealDay,
     type Meal, type MealBook, type MealInput, type MealPreferences, type MealProposal,
 } from './meals';
+import { mealLookup, mealRecallContext } from './mealRecall';
 import { isMealTimeValid, parseMealProposal } from './mealPrompt';
 import { buildMealBackground, generateMealImage, generateMeals, resolveMealApi } from './mealGeneration';
+
+export { mealQuestion } from './mealRecall';
 
 type Trigger = 'manual' | 'chat' | 'auto';
 const MINUTE = 60000;
@@ -178,7 +181,16 @@ export async function receiveCloudMeal(charId: string, slotKey: string, time: st
     await applyProposal(char, slotKey, time, parseMealProposal(rawText, time, slotKey.slice(0,10)), 'auto');
 }
 
-export async function mealsForChat(char: CharacterProfile, user: UserProfile, presets: ApiPreset[], trigger: boolean) {
+export async function mealsForChat(char: CharacterProfile, user: UserProfile, presets: ApiPreset[], trigger: boolean, question = '') {
+    const now = new Date();
+    const lookup = mealLookup(question, char, now);
+    if (lookup) {
+        // A question about the past must never trigger generation, even in mode B.
+        const visible = getMealPreferences(char.id).visible;
+        const entries = await readMealWindows(lookup.windows.filter(w => w.owner || visible));
+        const history = mealRecallContext(entries, lookup, visible && getMealPreferences(char.id).visible);
+        return [mealChatContext(entries, char, now), history].filter(Boolean).join('\n');
+    }
     if (trigger && getMealPreferences(char.id).mode === 'B' && getMealPresetId() &&
         canRequest(await readMealBook(), slotId(char.id, mealSlotKey(char)), Date.now(), false)) {
         // Keep chat responsive even if the independent service is unavailable.

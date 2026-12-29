@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BowlFood, Bread, CalendarDots, Camera, CaretDown, CaretLeft, CaretRight, Check,
   Coffee, Cookie, ForkKnife, GearSix, MoonStars, PaperPlaneTilt, PencilSimple,
-  Basket, Heart, Notebook, Plus, Trash, Users, X,
+  Basket, Cake, Heart, Leaf, OrangeSlice, Tag, Notebook, Plus, Trash, Users, X,
 } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
 import TokenImg from '../components/os/TokenImg';
@@ -21,13 +21,15 @@ import { requestMeals, shareMyMeal } from '../utils/mealRuntime';
 import './MealApp.css';
 import MealMonthly from './MealMonthly';
 import MealPantry from './MealPantry';
+import MealReclassify from './MealReclassify';
 
 const tabs = [
   { id: 'mine', title: '我的餐桌', Icon: BowlFood },
   { id: 'theirs', title: 'TA 的餐桌', Icon: Users },
   { id: 'calendar', title: '饮食日历', Icon: CalendarDots },
 ] as const;
-const kinds = { 早餐: Bread, 午餐: BowlFood, 晚餐: ForkKnife, 夜宵: MoonStars, 零食: Cookie, 饮品: Coffee };
+const kinds = { 早餐: Bread, 午餐: BowlFood, 晚餐: ForkKnife, 夜宵: MoonStars, 零食: Cookie, 饮品: Coffee, 水果: OrangeSlice, 甜品: Cake, 轻食: Leaf } satisfies Record<Meal['kind'], unknown>;
+const examples: Partial<Record<Meal['kind'], string>> = { 饮品: '茉莉鲜奶茶', 水果: '冰镇西瓜', 甜品: '芒果水果捞', 轻食: '鸡胸肉沙拉' };
 const modes = {
   A: ['手动记录', '只有点「看看 TA 吃了什么」才会记录。'],
   B: ['聊天时记录', '私聊时顺手记下已经吃过的餐点。'],
@@ -132,7 +134,7 @@ function MonthGrid({ day, today, rows, select }: {
   </section>;
 }
 
-const libraryTitles = { favorites: '美味收藏', monthly: '月度食记', pantry: '小羊的储藏室' };
+const libraryTitles = { favorites: '美味收藏', monthly: '月度食记', pantry: '小羊的储藏室', reclassify: '整理旧分类' };
 
 function MealHeart({ meal }: { meal: Meal }) {
   const { addToast } = useOS();
@@ -269,7 +271,7 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
     })}</div>
     <label>{drink ? '喝了什么' : '吃了什么'}
       <input required maxLength={120} value={value.food} onChange={e => change({ food: e.target.value })}
-        placeholder={drink ? '比如，茉莉鲜奶茶' : '比如，番茄鸡蛋面'} />
+        placeholder={'比如，' + (examples[value.kind] || '番茄鸡蛋面')} />
     </label>
     <div className="meal-two">
       <label>日期<input required type="date" value={value.date} max={today} onChange={e => change({ date: e.target.value })}/></label>
@@ -316,7 +318,7 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
 
 type ToggleField = 'visible' | 'images' | 'share' | 'care';
 const toggleOptions: { key: ToggleField; title: string; tip: string; limit?: 'shareLimit' | 'imageLimit' | 'careLimit' }[] = [
-  { key: 'visible', title: '看见我的餐桌', tip: '私聊时可以看到我今天记下的时间和餐点。' },
+  { key: 'visible', title: '看见我的餐桌', tip: '私聊时能看到我今天的餐点，问起往日饮食时也能回看相关记录。' },
   { key: 'care', title: '惦记我', tip: '依照性格和近况，想起时才问问我吃得怎么样。', limit: 'careLimit' },
   { key: 'share', title: '分享自己的餐点', tip: '想分享时，可以给我发一张餐点卡。', limit: 'shareLimit' },
   { key: 'images', title: '给分享的餐点配图', tip: '发餐点卡时，可用系统里的生图服务配图。', limit: 'imageLimit' },
@@ -608,7 +610,7 @@ export default function MealApp() {
     </header>
     <main ref={content} className="meal-scroll">
       <div className="meal-page">
-        {library === 'pantry' ? <MealPantry characters={characters}/> : library === 'monthly' ?
+        {library === 'pantry' ? <MealPantry characters={characters}/> : library === 'reclassify' ? <MealReclassify/> : library === 'monthly' ?
           <MealMonthly entries={entries || []} month={month} owner={storyOwner} characters={characters}
             onMonth={setMonth} onOwner={setStoryOwner} onOpen={id => setPanel({ page: 'detail', id })}/>
           : library === 'favorites' ? <MealFavorites entries={entries} initialOwner={currentOwner}
@@ -616,6 +618,9 @@ export default function MealApp() {
           : settings ? <>
           <button className="meal-pantry-link" onClick={() => setLibrary('pantry')}>
             <Basket weight="duotone" size={26}/><b>小羊的储藏室</b><small>归档 · 清理 · 导出</small><CaretRight size={15}/>
+          </button>
+          <button className="meal-pantry-link" onClick={() => setLibrary('reclassify')}>
+            <Tag weight="duotone" size={26}/><b>整理旧分类</b><small>从零食里找水果捞</small><CaretRight size={15}/>
           </button>
           <Settings character={character} select={setCharId} preset={preset} onPresetChange={id => {
           try { setMealPresetId(id); setPreset(id); }

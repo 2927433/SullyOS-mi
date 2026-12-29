@@ -44,6 +44,28 @@ function LambJournal() {
     </svg>;
 }
 
+function FruitBasket({ filled }: { filled: boolean }) {
+    return <svg className="food-story-fruit" aria-hidden="true" viewBox="0 0 80 68" fill="none"
+        stroke="#814e34" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+        <ellipse cx="40" cy="61" rx="31" ry="4" fill="#e0a673" opacity=".26" stroke="none"/>
+        <path d="M7 21v7m-3.5-3.5h7M71 10v8m-4-4h8" stroke="#eba148"/>
+        <path d="M16 35C16-5 64-5 64 35" strokeWidth="6"/>
+        <path d="M16 35C16-5 64-5 64 35" stroke="#f8cb84"/>
+        {filled ? <>
+            <circle cx="26" cy="31" r="13" fill="#ffb958"/>
+            <path d="M26 18q-1-11-12-8 1 9 12 8Z" fill="#a8c575"/>
+            <path d="M31 29 53 10 68 34Q46 50 31 29Z" fill="#9fbe7d"/>
+            <path d="M35 26 53 10 65 30Q47 42 35 26Z" fill="#ff9382" stroke="#fff4c8" strokeWidth="2.5"/>
+            <path d="m44 27 1-1m6 3v-1m6-2-1-1"/>
+        </> : <path d="M40 22c-6-9-16 1 0 9 16-8 6-18 0-9Z" fill="#ee946c" stroke="none"/>}
+        <path d="M12 38 18 56Q20 61 25 61H55Q60 61 62 56L68 38Z" fill="#ffcf8b"/>
+        <rect x="9" y="33" width="62" height="7" rx="3.5" fill="#f5ad68"/>
+        <path d="M29 48v1m22-1v1" strokeWidth="3.5"/>
+        <path d="M36 50q2 4 4 0 2 4 4 0"/>
+        <path d="M24 53h4m24 0h4" stroke="#ef9775" strokeWidth="3.5"/>
+    </svg>;
+}
+
 export default function MealMonthly({ entries, month, owner, characters, onMonth, onOwner, onOpen }: Props) {
     const [friend, setFriend] = useState('');
     const selected = characters.find(c => c.id === (owner || friend)) || (!owner ? characters[0] : undefined);
@@ -53,7 +75,8 @@ export default function MealMonthly({ entries, month, owner, characters, onMonth
     const now = new Date();
     const mine = monthlyRows(entries, month, '', mealClock(undefined, now));
     const theirs = selected ? monthlyRows(entries, month, selected.id, mealClock(selected, now)) : [];
-    const { total, days, cups, favoriteMeal, favoriteTea, latest } = summarizeMealMonth(owner ? theirs : mine);
+    const { total, days, cups, favoriteMeal, favoriteTea, latest, fruitCount, favoriteFruit } =
+        summarizeMealMonth(owner ? theirs : mine);
     const matches = matchMealDays(mine, theirs);
     const highlights = [
         {
@@ -123,6 +146,17 @@ export default function MealMonthly({ entries, month, owner, characters, onMonth
             <footer>{!days ? '记下第一口好味道，小羊就来写食记。'
                 : matches.length ? '隔着两张餐桌，也有一样的好味道。'
                 : days === 1 ? '第一天的好味道，小羊收好啦。' : '小羊把这个月的味道收好啦。'}</footer>
+        </section>
+
+        <section className="meal-paper food-story-basket">
+            <FruitBasket filled={fruitCount > 0}/>
+            <div>
+                <h3>这个月的水果篮</h3>
+                {favoriteFruit ? <button onClick={() => onOpen(favoriteFruit.sample.id)}>
+                    <span>吃了 {fruitCount} 次水果，最爱 <b>{favoriteFruit.sample.food}</b></span>
+                    <CaretRight size={13}/>
+                </button> : <p>小羊在等第一颗水果。</p>}
+            </div>
         </section>
 
         {selected && <section className="meal-paper food-story-pair">

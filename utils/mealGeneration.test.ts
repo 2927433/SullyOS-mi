@@ -184,6 +184,17 @@ describe('吃咩的独立调用', () => {
         expect(messages.at(-2)?.content).toContain('已吃饺子');
     });
 
+    it('角色可选择水果、甜品、轻食，仍然不能提前记录', () => {
+        const meals = [
+            { kind: '水果', food: '西瓜', time: '09:20' }, { kind: '甜品', food: '水果捞', time: '10:02' },
+            { kind: '轻食', food: '鸡蛋沙拉', time: '11:30' },
+        ];
+        expect(mealMessages('', '2026-11-29', '11:30').at(-2)?.content).toContain('水果|甜品|轻食');
+        expect(parseMealProposal(JSON.stringify({ meals }), '11:30').meals).toMatchObject(meals);
+        expect(parseMealProposal(JSON.stringify({ meals }), '09:10').meals).toEqual([]);
+        expect(isMealTimeValid('未知' as never, '09:00', '09:01')).toBe(false);
+    });
+
     it('只接收合法的已发生餐次，允许什么都没吃，也允许仅发一句关心', () => {
         expect(isMealTimeValid('夜宵', '05:59', '05:59')).toBe(true);
         expect(isMealTimeValid('早餐', '05:59', '05:59')).toBe(false);

@@ -23,11 +23,13 @@ async function fixture() {
 describe('吃咩后台任务', () => {
   it('按真实当地时间填写上下文，静默回传已吃的餐次，下一餐能看到上一条记录', async () => {
     const { state, ctx } = await fixture();
-    expect(JSON.stringify(await amsgHooks.onBeforeFire(ctx))).toContain('2026-12-29 06:31');
+    const prompt = JSON.stringify(await amsgHooks.onBeforeFire(ctx));
+    expect(prompt).toContain('2026-12-29 06:31');
+    expect(prompt).toContain('水果|甜品|轻食');
     expect(await amsgHooks.onBeforeFire(ctx)).toEqual({ skip: true });
     const emitResult = vi.fn(async () => ({ messageId: 'm', pushed: false }));
     const llmOutputText = JSON.stringify({ meals: [
-      { kind: '早餐', time: '06:22', food: '豆浆' }, { kind: '晚餐', time: '19:00', food: '火锅' },
+      { kind: '早餐', time: '06:22', food: '豆浆' }, { kind: '水果', time: '06:30', food: '西瓜' }, { kind: '晚餐', time: '19:00', food: '火锅' },
     ] });
     const decision = await amsgHooks.onLLMOutput({
       ...ctx, sessionId: 's', contactName: 'c', metadata: {}, llmResponse: {}, llmOutputText, emitResult,
@@ -36,6 +38,7 @@ describe('吃咩后台任务', () => {
     expect(emitResult).toHaveBeenCalledWith(expect.objectContaining({
       slotKey: '2026-12-29@06', rawText: expect.stringContaining('豆浆'), notification: { show: false },
     }));
+    expect(JSON.stringify(emitResult.mock.calls)).toContain('西瓜');
     expect(JSON.stringify(emitResult.mock.calls)).not.toContain('火锅');
     ctx.now = new Date('2026-12-29T03:31:00Z');
     ctx.task.metadata.amsgJobId = 'epoch/2026-12-29@11';

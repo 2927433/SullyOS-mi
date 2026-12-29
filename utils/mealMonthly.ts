@@ -14,7 +14,7 @@ export function shiftMealMonth(month: string, by: number) {
 
 const normalizedFood = (m: Meal) => m.food.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 const isTea = (m: Meal) => m.milkTea ?? (m.kind === '饮品' && normalizedFood(m).includes('奶茶'));
-const isMeal = (m: Meal) => m.kind !== '饮品' && m.kind !== '零食';
+const isMeal = (m: Meal) => ['早餐', '午餐', '晚餐', '夜宵', '轻食'].includes(m.kind);
 const newest = (a: Meal, b: Meal) => (b.date + b.time).localeCompare(a.date + a.time);
 
 // 已存日期就是这张餐桌的当地日历日，不再转时区。只比较双方都已有的记录。
@@ -44,6 +44,7 @@ const mealTime = (m: Meal) => m.kind === '夜宵' && m.time < '06:00' ? '1' + m.
 export function summarizeMealMonth(rows: Meal[]) {
     const meals = rows.filter(isMeal);
     const tea = rows.filter(isTea);
+    const fruit = rows.filter(m => m.kind === '水果');
     const latest = meals.reduce<Meal | undefined>((last, m) =>
         !last || mealTime(m) > mealTime(last) ? m : last, undefined);
     return {
@@ -51,6 +52,8 @@ export function summarizeMealMonth(rows: Meal[]) {
         days: new Set(rows.map(m => m.date)).size,
         cups: tea.reduce((sum, m) => sum + cups(m), 0),
         favoriteTea: favorites(tea, cups),
+        fruitCount: fruit.length,
+        favoriteFruit: favorites(fruit, () => 1),
         favoriteMeal: favorites(meals, () => 1),
         latest,
     };

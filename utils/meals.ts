@@ -5,7 +5,7 @@ import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 export type Meal = {
     id: string; charId?: string; date: string; time: string;
-    kind: '早餐' | '午餐' | '晚餐' | '夜宵' | '零食' | '饮品';
+    kind: '早餐' | '午餐' | '晚餐' | '夜宵' | '零食' | '饮品' | '水果' | '甜品' | '轻食';
     food: string; note?: string; photo?: string;
     favorite?: boolean; photoRevision?: string; photoCompressed?: boolean;
     milkTea?: boolean; sugar?: string; ice?: string; size?: string; cups?: number;
@@ -208,6 +208,13 @@ export async function loadMealPhoto(key: string): Promise<string | undefined> {
     return key.startsWith(PHOTO) ? await DB.getAssetRaw(key) || undefined : key;
 }
 
+// Match the local hot list plus only the archive months the question overlaps.
+export function readMealWindows(windows: { from: string; to: string }[]) {
+    return accessMeals('readonly', book => allMonths(book).filter(month =>
+        windows.some(w => w.from.slice(0, 7) <= month && month <= w.to.slice(0, 7))),
+        (book, _, bins) => [...book.entries, ...[...bins.values()].flat()]);
+}
+
 export async function loadMeals(resolvePhotos = true, month?: string, includeWeekFrom?: string): Promise<Meal[]> {
     const entries = await accessMeals('readonly', book => allMonths(book).filter(k => !month || k === month),
         (book, _, bins) => [...book.entries.filter(m => !month || m.date.startsWith(month + '-')
@@ -260,6 +267,18 @@ export async function mutateMeal(id: string, change: (m: Meal, store: IDBObjectS
 export async function setMealFavorite(id: string, favorite: boolean) {
     if (!await changeMeals([id], row => ({ ...row, favorite }), true)) throw new Error('记录已不存在');
     window.dispatchEvent(new Event(MEAL_LIBRARY_EVENT));
+}
+
+/** A preview is a snapshot. Only change untouched personal snacks, including starred ones. */
+export async function reclassifySnacks(selected: Meal[], target: '甜品' | '水果' | '轻食'): Promise<number> {
+    if (!['甜品', '水果', '轻食'].includes(target)) throw new Error('请选择新的分类');
+    const preview = new Map(selected.map(row => [row.id, JSON.stringify(row)]));
+    const count = await changeMeals([...preview.keys()], row => {
+        if (row.charId || row.kind !== '零食' || preview.get(row.id) !== JSON.stringify(row)) return;
+        return { ...row, kind: target };
+    }, true);
+    if (count) window.dispatchEvent(new Event(MEAL_LIBRARY_EVENT));
+    return count;
 }
 
 export async function archiveMealHistory(characters: CharacterProfile[], now = new Date()) {

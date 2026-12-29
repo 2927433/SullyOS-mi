@@ -1,0 +1,27 @@
+.meal-reclassify .reclass-search { position:relative; display:block }
+.meal-reclassify .meal-paper .reclass-search input:not([type=checkbox]) { padding-right:46px }
+.meal-reclassify .reclass-search .meal-icon {
+  position:absolute;
+  inset-block:0;
+  margin-block:auto;
+  right:2px;
+  color:var(--muted);
+}
+.meal-reclassify .reclass-row {
+  padding:12px 0;
+  cursor:pointer;
+  border-top:1px dashed var(--stroke);
+  content-visibility:auto;
+  contain-intrinsic-block-size:auto 74px;
+}
+.meal-reclassify .reclass-row > span { flex:1; min-width:0 }
+.meal-reclassify .reclass-row > svg { color:var(--apricot) }
+.meal-reclassify .reclass-row:last-child { padding-bottom:0 }
+.meal-reclassify .reclass-action {
+  position:sticky;
+  bottom:calc(10px + var(--safe-bottom,0px));
+  gap:6px;
+  background:var(--cream);
+  border-radius:17px;
+}
+.meal-reclassify .reclass-action button { width:100% }

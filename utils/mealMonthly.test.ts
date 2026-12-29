@@ -30,7 +30,7 @@ describe('月度食记', () => {
         expect(rows.map(m => m.id)).toEqual(['leap', 'day1']);
         expect(summarizeMealMonth(rows)).toMatchObject({ total: 2, days: 2, cups: 0 });
         expect(summarizeMealMonth([])).toEqual({ total: 0, days: 0, cups: 0,
-            favoriteMeal: undefined, favoriteTea: undefined, latest: undefined });
+            fruitCount: 0, favoriteFruit: undefined, favoriteMeal: undefined, favoriteTea: undefined, latest: undefined });
     });
 
     it('在月界按每个角色自己当地的日期和时刻截取', () => {
@@ -68,6 +68,21 @@ describe('月度食记', () => {
         expect(teaOnly).toMatchObject({ cups: 1, favoriteMeal: undefined, latest: undefined });
     });
 
+    it('水果篮只统计标为水果的记录，同款可追溯到最近一笔，轻食计入正餐', () => {
+        const entries = [
+            meal('first', { kind: '水果', food: '水果捞' }),
+            meal('light', { kind: '轻食', food: '金枪鱼沙拉', time: '12:00' }),
+            meal('melon', { kind: '水果', food: '西瓜', time: '13:00' }),
+            meal('last', { kind: '水果', food: '水果 捞', time: '15:00' }),
+            meal('dessert', { kind: '甜品', food: '水果捞', time: '17:00' }),
+            meal('snack', { kind: '零食', food: '水果捞', time: '20:00' }),
+        ];
+        expect(summarizeMealMonth(monthlyRows(entries, '2024-02', '', through))).toMatchObject({
+            total: 6, fruitCount: 3, favoriteFruit: { count: 2, sample: { id: 'last' } },
+            favoriteMeal: { count: 1, sample: { id: 'light' } }, latest: { id: 'light' },
+        });
+    });
+
     it('只匹配同一天同款，忽略空格和全角，去重并保留双方最近一笔', () => {
         const entries = [
             meal('old', { food: 'Matcha' }), meal('new', { time: '20:00', food: 'Ｍatcha' }),
@@ -86,7 +101,10 @@ describe('月度食记', () => {
         vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
         vi.stubGlobal('fetch', request);
         const props = {
-            entries: [meal('me'), meal('them', { charId: 'b', time: '11:00' })],
+            entries: [
+                meal('me'), meal('them', { charId: 'b', time: '11:00' }),
+                meal('fruit', { charId: 'b', kind: '水果', food: '桃子', time: '14:00' }),
+            ],
             month: '2024-02', owner: '', onMonth, onOwner, onOpen,
             characters: [character('a', 'Asia/Tokyo'), character('b', 'Europe/London')],
         };
@@ -99,6 +117,8 @@ describe('月度食记', () => {
         try {
             await act(async () => { root.render(React.createElement(MealMonthly, props)); });
             expect(host.textContent).toContain('还没有吃到同款');
+            expect(host.querySelector('.food-story-basket')?.textContent).toContain('小羊在等第一颗水果');
+            expect(host.querySelector('.food-story-basket button')).toBeNull();
             await click('[aria-label="上个月"]');
             expect(onMonth).toHaveBeenCalledWith('2024-01');
             await choose('对照哪位角色的餐桌');
@@ -112,6 +132,9 @@ describe('月度食记', () => {
             expect(host.querySelector('[aria-label="对照哪位角色的餐桌"]')).toBeNull();
             await click('button.food-story-line');
             expect(onOpen).toHaveBeenLastCalledWith('them');
+            expect(host.querySelector('.food-story-basket')?.textContent).toContain('吃了 1 次水果，最爱 桃子');
+            await click('.food-story-basket button');
+            expect(onOpen).toHaveBeenLastCalledWith('fruit');
             expect(request).not.toHaveBeenCalled();
         } finally {
             await act(async () => root.unmount());

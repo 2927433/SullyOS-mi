@@ -241,6 +241,38 @@ describe('吃咩 · TA 的往日餐桌', () => {
         expect(await loadMeals(false, '2026-12')).toHaveLength(2);
     });
 
+    it('聊天问补记的晚饭只查本地，B 模式不生成、不占用当前餐次，下次正常聊天仍可生成', async () => {
+        prefs({ mode: 'B', share: true, care: true });
+        propose.mockResolvedValueOnce({ meals: [lunch, dinner] });
+        expect(await recall('2026-12-28')).toBe(2);
+        propose.mockClear();
+        const old = await readMealBook();
+        const answer = await mealsForChat(char, user, presets, true, '昨晚吃什么了？');
+        expect(answer).toContain('2026-12-28：19:18 晚餐 红烧鱼');
+        expect(answer).not.toContain('番茄面');
+        expect(await mealsForChat(char, user, presets, true, '前天午饭吃的什么？')).toContain('没有对应记录');
+        prefs({ mode: 'B', visible: false });
+        expect(await mealsForChat(char, user, presets, true, '我昨晚吃什么了？')).toBe('');
+        expect(await readMealBook()).toEqual(old);
+        expect(propose).not.toHaveBeenCalled();
+        expect(generateMealImage).not.toHaveBeenCalled();
+        expect(await messages()).toHaveLength(0);
+        const ordinary = await mealsForChat(char, user, presets, true, '今天忙吗？');
+        expect(ordinary).not.toContain('红烧鱼');
+        expect(propose).toHaveBeenCalledTimes(1);
+    });
+
+    it('归档记录按明确日期查，未选独立 API 也能回忆，查找不依赖模型', async () => {
+        const date = '2025-11-19';
+        propose.mockResolvedValueOnce({ meals: [dinner] });
+        expect(await recall(date)).toBe(1);
+        setMealPresetId('');
+        expect((await readMealBook()).entries).toHaveLength(0);
+        expect(await mealsForChat(char, user, [], true, '2025年11月19日你晚餐吃了什么？')).toContain('红烧鱼');
+        expect(await mealsForChat(other, user, [], true, '2025年11月19日你晚餐吃了什么？')).not.toContain('红烧鱼');
+        expect(propose).toHaveBeenCalledTimes(1);
+    });
+
     it('目标日期按角色时区校验，拒绝今天、未来、无效日期及非主动请求，未配置不回退', async () => {
         vi.setSystemTime(new Date('2026-12-31T16:01:00Z'));
         char = { ...char, customTimezoneEnabled: true, customTimezone: 'America/New_York' };

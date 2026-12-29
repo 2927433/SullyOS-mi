@@ -39,6 +39,20 @@
   text-align:center; border-top:1px dashed #ead1b8;
   padding:15px 0; font-size:13px; color:#855a3f;
 }
+.food-story .food-story-basket {
+  position:relative; display:grid; grid-template-columns:24% minmax(0,1fr);
+  gap:12px; align-items:center; padding:15px 18px;
+  background:linear-gradient(110deg,#ffece1,#fffaf3); border-color:#f4d3bf;
+}
+.food-story-fruit { width:100%; max-width:82px; justify-self:center }
+.food-story-basket button, .food-story .food-story-basket p {
+  text-align:left; color:#855a3f; font-weight:500; font-size:14px; margin-top:4px;
+}
+.food-story .food-story-basket button { width:100%; justify-content:space-between; min-height:0 }
+.food-story .food-story-basket button:active:not(:disabled) { transform:none; filter:none; color:var(--apricot) }
+.food-story-basket button::after { content:""; position:absolute; inset:0; border-radius:23px }
+.food-story-basket button svg { flex-shrink:0 }
+.food-story-basket b { color:var(--apricot) }
 .food-story-pair h3 { display:flex; gap:6px; align-items:center }
 .food-story-pair h3 svg { color:#c96255 }
 .food-story-pair .meal-row b { font-size:16px; color:var(--apricot) }

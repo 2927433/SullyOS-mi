@@ -35,7 +35,7 @@ export function resolveMealApi(presets: ApiPreset[], id: string): APIConfig {
     return checkedApi(preset.config);
 }
 
-const foodWords = /吃|喝|餐|饭|食|茶|咖啡|牛奶|面包|过敏|忌口|口味|甜|辣|饿|饱|剩菜|breakfast|lunch|dinner|snack|allerg/i;
+const foodWords = /吃|喝|餐|饭|食|茶|咖啡|牛奶|面包|水果|果捞|西瓜|沙拉|蛋糕|过敏|忌口|口味|甜|辣|饿|饱|剩菜|breakfast|lunch|dinner|snack|allerg/i;
 
 // Keep identity and dietary details when large worldbooks or diaries are mounted.
 function compact(value: string, max: number): string {
