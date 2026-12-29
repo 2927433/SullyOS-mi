@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Archive, ArrowCounterClockwise, BookOpen, CalendarDots, CaretDown, CaretLeft, CaretRight,
-  Check, Clock, Flower, Image as ImageIcon, Leaf, Notebook, PencilSimple, Plus, Star,
+  Check, Clock, Flower, Image as ImageIcon, Leaf, Notebook, PencilSimple, Plus,
   Trash, UserCircle, X,
 } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
@@ -13,11 +13,11 @@ import { DB } from '../utils/db';
 import { getCalendarDayDifference, getLocalDateKey, parseLocalDateKey } from '../utils/localDate';
 import { nowInTimeZone, resolveCharTimeZone } from '../utils/timezone';
 import { fitEditorViewport } from '../utils/fitEditorViewport';
-import { JournalBear, PlanIllustration } from './PlanIllustrations';
+import { JournalBear } from './PlanIllustrations';
+import { colors, coverStyle, Cover, dateLabel, Progress } from '../components/plan/PlanVisuals';
 import PlanCalendar from './PlanCalendar';
 import './AgreementApp.css';
 
-const colors = ['#f5dddb', '#dfeaec', '#fae2c4', '#e3ecd5', '#f8eabe', '#e9e1f2'];
 const changedEvent = 'sully:agreements-changed';
 const tabs = [
   ['book', '手帐', BookOpen], ['calendar', '日历', CalendarDots], ['archive', '归档', Archive],
@@ -53,37 +53,6 @@ const emptyDraft = (charId: string, kind: Agreement['kind'], today: string): Agr
   id: '', charId, title: '', description: '', kind, date: kind === 'schedule' ? today : '', plannedTime: '',
   progress: 0, status: 'active', checkins: [], createdAt: 0, updatedAt: 0,
 });
-
-function dateLabel(day?: string, full = false) {
-  const date = day && parseLocalDateKey(day);
-  if (!date) return day;
-  return (full ? date.getFullYear() + '年' : '') + (date.getMonth() + 1) + '月' + date.getDate() + '日';
-}
-
-function coverStyle(item: Agreement) {
-  // Stable across sorting, filtering and reloads, including plans created in chat.
-  const seed = Array.from(item.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
-  return { '--tint': item.color || colors[seed % colors.length] } as React.CSSProperties;
-}
-
-function Cover({ item }: { item: Agreement }) {
-  const [failed, setFailed] = useState<string>();
-  return <span className="plan-photo" style={coverStyle(item)}>
-    {item.cover && item.cover !== failed
-      ? <TokenImg value={item.cover} alt="" loading="lazy" onError={() => setFailed(item.cover)} />
-      : <PlanIllustration item={item} />}
-  </span>;
-}
-
-function Progress({ item }: { item: Agreement }) {
-  const progress = Math.min(100, Math.max(0, item.progress || 0));
-  return <span className="plan-progress">
-    <span className="plan-track" role="progressbar" aria-label="计划进度" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
-      <span style={{ width: progress + '%' }}><Star size={16} weight="fill" /></span>
-    </span>
-    <b>{progress}%</b>
-  </span>;
-}
 
 function Hero({ today, count, total, picker }: {
   today: string; count: number; total: number; picker: React.ReactNode;

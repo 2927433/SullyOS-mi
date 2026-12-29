@@ -1,0 +1,15 @@
+.plan-photo {
+  display: block; position: relative; background: var(--tint); border: 5px solid white;
+  box-shadow: 0 0 1px #84624670, 1px 3px 6px #86532320; border-radius: 5px; transform: rotate(-3deg);
+  aspect-ratio: 1.07; width: 100%; border-bottom-width: 9px;
+}
+.plan-photo::before {
+  content: ''; width: 46%; height: 15px; position: absolute; left: 27%; top: -12px; z-index: 1; transform: rotate(6deg);
+  background: repeating-linear-gradient(-45deg,#f6d49691 0 4px,#f6dbadc2 4px 8px);
+}
+.plan-photo > :is(svg,img) { display: block; width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover }
+.plan-photo > svg { padding: 3% }
+.plan-progress { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--sage) }
+.plan-track { display: block; margin-left: 3px; flex: 1; height: 6px; border-radius: 8px; background: #ede9db }
+.plan-track > span { display: block; position: relative; height: 100%; border-radius: inherit; background: #90aa7d }
+.plan-track svg { position: absolute; right: -8px; top: -5px; color: #f3bb58; stroke: #bf8234; stroke-width: 16px }

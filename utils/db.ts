@@ -2148,6 +2148,17 @@ export const DB = {
       });
   },
 
+  // Chat cards need one record, without loading every character's cover images.
+  getAgreementById: async (id: string, charId: string): Promise<Agreement | null> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_AGREEMENTS)) return null;
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_AGREEMENTS, 'readonly').objectStore(STORE_AGREEMENTS).get(id);
+          request.onsuccess = () => resolve(request.result?.charId === charId ? request.result : null);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   getAgreementsByCharId: async (charId: string): Promise<Agreement[]> => {
       const rows = await DB.getAllAgreements();
       return rows.filter(row => row.charId === charId);

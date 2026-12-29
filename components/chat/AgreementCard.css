@@ -1,0 +1,55 @@
+.plan-chat-note {
+  --sage: #60794c;
+  display: block;
+  width: min(296px, 68vw);
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  color: #573d32;
+  background: #fffdf7;
+  border: 1px solid #ecdcc3;
+  border-radius: 19px;
+  box-shadow: 0 3px 9px #69331510;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  cursor: pointer;
+}
+.plan-chat-note[aria-disabled="true"] { cursor: default }
+.plan-chat-note:focus-visible { outline: 2px solid #b95735; outline-offset: 2px }
+.plan-chat-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30%;
+  gap: 7px;
+  align-items: center;
+  padding: 10px 14px 9px;
+  background:
+    linear-gradient(#db9b4e12 1px, transparent 1px) 3px 3px / 15px 15px,
+    linear-gradient(90deg, #db9b4e12 1px, transparent 1px) 3px 3px / 15px 15px,
+    linear-gradient(105deg, #fff0da, #ffedc7);
+  border-bottom: 1px dashed #e8c596;
+}
+.plan-chat-meta { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; min-width: 0 }
+.plan-chat-kind, .plan-chat-status { white-space: nowrap; font-size: 12px; font-weight: 600 }
+.plan-chat-kind { color: #994327; border-radius: 8px; background: #f9d8b7; padding: 2px 7px }
+.plan-chat-status { color: #775442 }
+.plan-chat-date { display: flex; width: 100%; align-items: center; gap: 4px; font-size: 12px; color: #805333; font-variant-numeric: tabular-nums }
+.plan-chat-date svg { flex: none }
+.plan-chat-bear svg { display: block; width: 100%; height: auto }
+.plan-chat-banner .plan-photo { margin-block: 3px; border-width: 3px 3px 6px }
+.plan-chat-banner .plan-photo::before { height: 10px; top: -7px }
+.plan-chat-copy { display: grid; min-width: 0; gap: 7px; padding: 12px 14px 13px }
+.plan-chat-copy strong { font-size: 15px; font-weight: 700; line-height: 1.52; text-wrap: balance }
+.plan-chat-about { color: #755744; line-height: 1.7; white-space: pre-wrap; font-size: 13px }
+.plan-chat-note .plan-progress { margin-top: 3px; font-size: 12px }
+.plan-chat-tail, .plan-chat-tail > span { display: flex; gap: 3px; align-items: center }
+.plan-chat-tail { justify-content: space-between; margin: 0 14px; padding: 8px 0 10px; border-top: 1px dashed #eadbc6; color: #856752; font-size: 12px }
+.plan-chat-tail > span { font-weight: 600; color: #a54f2d }
+@media (max-width: 360px) {
+  .plan-chat-banner { padding-inline: 10px; grid-template-columns: minmax(0, 1fr) 27% }
+  .plan-chat-date { font-size: 11px }
+  .plan-chat-date svg { display: none }
+}
