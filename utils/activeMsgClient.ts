@@ -480,7 +480,7 @@ const ensureWorkerReady = async () => {
  * 「这台 worker 认不认识后台任务」的探测结果（见 probeBackgroundJobSupport）。
  * 只在内存里存，换 workerUrl 自然作废——用户中途换后端时不该拿旧结论当数。
  */
-let backgroundJobProbe: { workerUrl: string; supported: boolean; at: number } | null = null;
+let backgroundJobProbe: { workerUrl: string; backgroundJobs: boolean; mealJobs: boolean; at: number } | null = null;
 
 /**
  * 存量答案是「不支持」时，最多隔这么久就再问一遍。
@@ -2639,7 +2639,7 @@ export const ActiveMsgClient = {
    *
    * 缓存本身只为省掉「一轮里连着提交好几个 job」时的重复请求——这类任务几十轮才跑一次。
    */
-  async probeBackgroundJobSupportDetailed(): Promise<BackgroundJobProbeOutcome> {
+  async probeBackgroundJobSupportDetailed(feature: 'backgroundJobs' | 'mealJobs' = 'backgroundJobs'): Promise<BackgroundJobProbeOutcome> {
     let config: ActiveMsg2GlobalConfig;
     try {
       config = await ensureWorkerReady();
@@ -2651,9 +2651,9 @@ export const ActiveMsgClient = {
       cached?.workerUrl === config.workerUrl
       // 「不支持」只当阶段性结论：worker 可能在这个会话里被别的路径换掉了
       // （见 BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS）。
-      && (cached.supported || Date.now() - cached.at < BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS)
+      && (cached[feature] || Date.now() - cached.at < BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS)
     ) {
-      return cached.supported ? 'supported' : 'unsupported';
+      return cached[feature] ? 'supported' : 'unsupported';
     }
     try {
       const { status, body } = await fetchWithAuthRaw(
@@ -2663,9 +2663,10 @@ export const ActiveMsgClient = {
         console.warn(`${ACTIVE_MSG_RUNTIME_HEADER} 后台任务能力问不到（HTTP ${status}），不记缓存`);
         return 'unknown';
       }
-      const supported = body?.data?.backgroundJobs === true;
-      backgroundJobProbe = { workerUrl: config.workerUrl, supported, at: Date.now() };
-      return supported ? 'supported' : 'unsupported';
+      const backgroundJobs = body?.data?.backgroundJobs === true;
+      const mealJobs = backgroundJobs && body?.data?.mealJobs === true;
+      backgroundJobProbe = { workerUrl: config.workerUrl, backgroundJobs, mealJobs, at: Date.now() };
+      return backgroundJobProbe[feature] ? 'supported' : 'unsupported';
     } catch (error) {
       console.warn(`${ACTIVE_MSG_RUNTIME_HEADER} 后台任务能力探测没发出去，不记缓存`, error);
       return 'unknown';
@@ -2675,6 +2676,20 @@ export const ActiveMsgClient = {
   /** 只问「能不能交」的那一版：问不到当不能交。要区分「问不到」用上面那个。 */
   async probeBackgroundJobSupport(): Promise<boolean> {
     return (await this.probeBackgroundJobSupportDetailed()) === 'supported';
+  },
+
+  /** 多个定时任务共用一份背景。更新或撤回时只操作本角色的输入。 */
+  async syncBackgroundJobInputs(charId: string, entries: Array<{ key: string; input: unknown }>): Promise<void> {
+    const check = captureCloudWriteCheck([charId]);
+    const client = await initializeClient(await ensureWorkerReady());
+    const updatedAt = stampStateUpdatedAt();
+    const rows = await Promise.all(entries.map(async ({ key, input }) => ({
+      namespace: AMSG_JOB_NAMESPACE, key, updatedAt,
+      owner: { type: 'character', id: charId },
+      value: input === null ? null : await packStateValue(JSON.stringify(input)),
+    })));
+    check();
+    await putClientStateOrThrow(client, rows, '同步后台任务输入');
   },
 
   /**
@@ -2705,8 +2720,10 @@ export const ActiveMsgClient = {
     jobKey: string;
     /** 任务 metadata 上带的 job 编号，worker 靠它去抽屉里取输入 */
     jobId: string;
-    /** 一次性输入本体（会被 JSON 序列化 + 压缩后上传） */
-    jobInput: unknown;
+    /** 一次性输入。定时任务已通过 syncBackgroundJobInputs 共用背景时省略。 */
+    jobInput?: unknown;
+    /** 已按角色当地时间换算的 UTC ISO。立即执行的任务不填。 */
+    firstSendTime?: string;
     /** 这条任务该用哪一行凭据。行不在云端时这里负责补传 */
     credRow: LlmCredentialRow;
     /**
@@ -2726,14 +2743,16 @@ export const ActiveMsgClient = {
       throw new Error('这台 Worker 还不支持凭据存表，后台任务跑不了（去设置页重新部署一次）。');
     }
 
-    const now = stampStateUpdatedAt();
-    await putClientStateOrThrow(client, [{
-      namespace: AMSG_JOB_NAMESPACE,
-      key: params.jobKey,
-      owner: { type: 'character', id: params.charId, label: params.charName },
-      value: await packStateValue(JSON.stringify(params.jobInput)),
-      updatedAt: now,
-    }], '上传后台任务输入');
+    if (params.jobInput !== undefined) {
+      const now = stampStateUpdatedAt();
+      await putClientStateOrThrow(client, [{
+        namespace: AMSG_JOB_NAMESPACE,
+        key: params.jobKey,
+        owner: { type: 'character', id: params.charId, label: params.charName },
+        value: await packStateValue(JSON.stringify(params.jobInput)),
+        updatedAt: now,
+      }], '上传后台任务输入');
+    }
 
     await putLlmCredentialRows([params.credRow], { client });
 
@@ -2742,11 +2761,8 @@ export const ActiveMsgClient = {
       messageType: 'auto',
       // 任务清单跟远端对账时靠它把这些行挡在外面（见 amsg2Tasks 的 reconcileTasksWithRemote）。
       messageSubtype: AMSG_BACKGROUND_JOB_SUBTYPE,
-      // 立刻可跑：到期时间由服务端自己盖，下一跳 cron（最多一分钟）就会捞起来。
-      // 不能改成客户端算一个 firstSendTime——那个时刻在上传输入、传凭据、加密、
-      // 发请求这一路上早就过去了，服务端一律打回「时间必须在未来」，整条云端路
-      // 每次都退回本地跑。即时对话那条路同样只用 immediate。
-      immediate: true,
+      // 立即执行的任务由服务端盖时间，避免上传时刻已过而被拒绝。
+      ...(params.firstSendTime ? { firstSendTime: params.firstSendTime } : { immediate: true }),
       recurrenceType: 'none',
       metadata: {
         charId: params.charId,

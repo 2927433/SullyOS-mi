@@ -17,6 +17,8 @@
 import { readTaskKind } from '../../../utils/amsgTaskKinds';
 import { PLATE_CONSOLIDATE_KIND } from '../../../utils/amsgPlateJob';
 import { plateConsolidateHandler } from './plateFire';
+import { MEAL_JOB_KIND } from '../../../utils/amsgMealJob';
+import { mealHandler } from './mealFire';
 
 /** client_state 的写入口（value 传 null 即删除该 key）。 */
 export type KindWriteState = (
@@ -35,6 +37,7 @@ export interface KindFireCtx {
     id?: string | number | null;
     uuid?: string | null;
     metadata?: Record<string, unknown>;
+    credRefs?: Record<string, unknown> | null;
   };
   readState: (namespace: string) => Promise<Array<{ key: string; value: string }>>;
   writeState?: KindWriteState;
@@ -107,7 +110,7 @@ export interface FireKindHandler {
  */
 export const FIRE_KIND_HANDLERS: Record<string, FireKindHandler> = Object.assign(
   Object.create(null) as Record<string, FireKindHandler>,
-  { [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler },
+  { [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, [MEAL_JOB_KIND]: mealHandler },
 );
 
 /** 挂在 scratch 上跨 hook 传递的键。 */

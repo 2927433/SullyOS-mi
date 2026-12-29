@@ -37,6 +37,16 @@ const baseInput = (): BuildChatPayloadInput => ({
 const joinMessages = (messages: Array<{ content: any }>): string =>
     messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
 
+it.each([false,true])('吃咩仅在本次私聊注入一次，当天饮食不进入其它会话 (worker=%s)', async timelyByWorker => {
+    const input = { ...baseInput(), timelyByWorker };
+    const mealContext = '【今日饮食】12:15 午餐 葱油拌面';
+    const chat = await buildChatRequestPayload({ ...input, mealContext });
+    expect(joinMessages(chat.fullMessages).split(mealContext)).toHaveLength(2);
+    expect(chat.systemPrompt).toContain(mealContext);
+    const unrelated = await buildChatRequestPayload(input);
+    expect(joinMessages(unrelated.fullMessages)).not.toContain(mealContext);
+});
+
 it.each([false,true])('adds home phone background only to this request (worker=%s) and retains normal chat history', async timelyByWorker => {
     const input={...baseInput(),timelyByWorker};
     const background='【家园手机聊天】你们在客厅里用手机聊天。';

@@ -474,6 +474,7 @@ export async function evaluateEmotionBackground(
 }
 
 interface UseChatAIProps {
+    apiPresets?: import('../types').ApiPreset[];
     homePhoneContext?: () => string;
     char: CharacterProfile | undefined;
     userProfile: UserProfile;
@@ -503,6 +504,7 @@ interface UseChatAIProps {
 
 export const useChatAI = ({
     char,
+    apiPresets = [],
     userProfile,
     apiConfig,
     groups,
@@ -950,7 +952,12 @@ export const useChatAI = ({
                 reason: instantChatRoute ? null : (instantChatReadiness.reason ?? instantChatVeto),
             });
 
+            const mealContext = await replyStep(async () => import('../utils/mealRuntime')
+                .then(({ mealsForChat }) => mealsForChat(charForGen, userProfile, apiPresets,
+                    !skipEmotionInjection && currentMsgs[currentMsgs.length - 1]?.role === 'user'))
+                .catch(() => ''));
             const payload = await replyStep(async () => stageT('payload', buildChatRequestPayload({
+                mealContext,
                 char: charForGen, userProfile, groups, emojis, categories,
                 homePhoneContext:homePhoneContext?.(),
                 historyMsgs: contextMsgs,

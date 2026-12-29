@@ -149,6 +149,14 @@ export const purgeCloudCharById = async (
   // 见 amsgTaskKinds），所以下面那趟清不到它。里面装的是这个角色的门牌全文、蒸馏材料
   // 和身份上下文——正是删除确认框承诺会清掉的那类东西，不能让它躺满 3 天等 TTL。
   if (plan.inFlightPlateJob) await purgeInFlightPlateJob(charId);
+  if (plan.credPurposes.includes('meal')) {
+    try {
+      const { clearDeletedCharacterMeals } = await import('./mealCloud');
+      await clearDeletedCharacterMeals(charId);
+    } catch (error) {
+      console.warn('[Amsg2CharCleanup] 吃咩任务留待下次同步撤回', error);
+    }
+  }
 
   if (!plan.clientState) return { status: 'cleared', keys: [] };
 

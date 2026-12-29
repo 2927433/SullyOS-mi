@@ -66,10 +66,11 @@ export const normalizeChatApiUrl = (baseUrl: string): string =>
  *   memory   记忆宫殿的后台活儿（门牌整理这类）。用的是记忆宫殿副 API
  *            （memoryPalaceConfig.lightLLM），跟上面三份都不是同一个——它现在是全局
  *            一份配置，但照旧按角色存一行：删角色时跟着一起清，将来真做成分角色也不用动。
+ *   meal     吃咩手动选定的独立方案。客户端与 Worker 都不回落到聊天凭据。
  */
-export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory';
+export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory' | 'meal';
 
-export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory'];
+export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory', 'meal'];
 
 /** 角色名下某个用途的 credId。上游只当它是不透明字符串（1–128 字符、不含控制字符）。 */
 export const charCredId = (charId: string, purpose: LlmCredentialPurpose): string =>
@@ -83,7 +84,7 @@ export const charCredIds = (charId: string): string[] =>
 export const parseCharCredId = (
   credId: string,
 ): { charId: string; purpose: LlmCredentialPurpose } | null => {
-  const m = /^char:(.+)\/(chat|instant|emotion|memory)$/.exec(credId || '');
+  const m = /^char:(.+)\/(chat|instant|emotion|memory|meal)$/.exec(credId || '');
   return m ? { charId: m[1], purpose: m[2] as LlmCredentialPurpose } : null;
 };
 

@@ -147,6 +147,8 @@ export function normalizeMessageContent(
         });
     }
 
+    if (type === 'meal_card') return msg.content;
+
     if (type === 'monitor_card') {
         const monitor: any = msg.metadata?.monitor || {};
         return `[监控抓拍] ${charName}在${cleanMonitorText(monitor.roomLabel || monitor.roomName || '家中')}留下了一张固定镜头画面：${cleanMonitorText(monitor.description || msg.content || '')}`;

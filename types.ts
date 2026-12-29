@@ -41,6 +41,7 @@ export enum AppID {
   Preset = 'preset', // 预设 — 用户自定义提示词的独立管理 App
   Agreement = 'agreement', // 约定 — 角色自己的日程与长期计划
   Monitor = 'monitor', // 监控 — 角色房间抓拍与回放
+  Meals = 'meals', // 吃咩
   PurchaseApproval = 'purchase_approval', // 买吗 — 用户消费申请与角色评审
 }
 
@@ -3956,7 +3957,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'agreement_card' | 'monitor_card';
+export type MessageType = 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card' | 'agreement_card' | 'monitor_card' | 'meal_card';
 
 export interface Message {
     id: number;

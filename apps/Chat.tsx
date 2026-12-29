@@ -461,7 +461,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const { isTyping, streamingBubbles, streamingThinking, streamingHandoverIds, inboxStatus, recallStatus, searchStatus, diaryStatus, emotionStatus, memoryPalaceStatus, memoryPalaceResult, setMemoryPalaceResult, lastDigestResult, setLastDigestResult, lastTokenUsage, tokenBreakdown, setLastTokenUsage, triggerAI, startProactiveChat, stopProactiveChat, isProactiveActive } = useChatAI({
         char,
         homePhoneContext:homePhone?.getContext,
-        userProfile,
+        userProfile, apiPresets,
         apiConfig,
         groups,
         emojis: aiVisibleEmojis,
@@ -4305,6 +4305,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onOpenAgreement={(agreementId, status) => {
                                 if (agreementId) localStorage.setItem('sully:agreement-focus', JSON.stringify({ id: agreementId, tab: status === 'active' ? 'active' : 'archive' }));
                                 openApp(AppID.Agreement);
+                            }}
+                            onOpenMeal={({ id, charId, date }) => {
+                                localStorage.setItem('sully:meal-focus', JSON.stringify({ id, charId, date }));
+                                openApp(AppID.Meals);
                             }}
                             onOpenMonitor={(monitorCharId) => { if (monitorCharId) setActiveCharacterId(monitorCharId); openApp(AppID.Monitor); }}
                             thinkingChainOptions={thinkingChainOptions}

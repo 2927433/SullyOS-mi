@@ -31,6 +31,7 @@ const Settings = lazyApp(() => import('../apps/Settings'));
 const PresetApp = lazyApp(() => import('../apps/PresetApp'));
 const AgreementApp = lazyApp(() => import('../apps/AgreementApp'));
 const MonitorApp = lazyApp(() => import('../apps/MonitorApp'));
+const MealApp = lazyApp(() => import('../apps/MealApp'));
 const PurchaseApprovalApp = lazyApp(() => import('../apps/PurchaseApprovalApp'));
 const Character = lazyApp(() => import('../apps/Character'));
 const Chat = lazyApp(() => import('../apps/Chat'));
@@ -73,7 +74,7 @@ const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ 
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
 const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
   Chat, Character, Settings, Appearance, GroupChat, RoomApp, CheckPhone,
-  JournalApp, ScheduleApp, AgreementApp, PurchaseApprovalApp, SocialApp, MusicApp, CallApp, Gallery, DateApp, UserApp,
+  JournalApp, ScheduleApp, AgreementApp, PurchaseApprovalApp, MealApp, SocialApp, MusicApp, CallApp, Gallery, DateApp, UserApp,
   StudyApp, GameApp, NovelApp, BankApp, WorldbookApp, MemoryPalaceApp, HandbookApp,
   VRWorldApp, WorldHomeApp, LifeSimApp, ShijiApp, GuidebookApp, FAQApp, HotNewsApp,
   XhsStockApp, XhsFreeRoamApp, BrowserApp, VoiceDesignerApp, ThemeMaker, QQBridge,
@@ -101,6 +102,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
   [AppID.WorldHome]: WorldHomeApp,
   [AppID.Preset]: PresetApp, [AppID.Agreement]: AgreementApp, [AppID.Monitor]: MonitorApp,
+  [AppID.Meals]: MealApp,
   [AppID.PurchaseApproval]: PurchaseApprovalApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
@@ -463,8 +465,49 @@ const AppLoadingFallback: React.FC<{ onReturn?: () => void; animationEnabled?: b
 };
 
 const PhoneShell: React.FC = () => {
-  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
+  const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, userProfile, apiPresets, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
   const useIOSStandaloneLayout = isIOSStandaloneWebApp();
+
+  const mealInputs = useRef({ characters, userProfile, apiPresets });
+  mealInputs.current = { characters, userProfile, apiPresets };
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    let disposed = false;
+    let running = false;
+    let again = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const sync = async () => {
+      if (disposed) return;
+      if (running) { again = true; return; }
+      running = true;
+      try {
+        const { syncMeals } = await import('../utils/mealRuntime');
+        const current = mealInputs.current;
+        if (!disposed) await syncMeals(current.characters, current.userProfile, current.apiPresets);
+      } catch { /* Retry on the next wake or foreground transition. */ }
+      finally {
+        running = false;
+        if (again && !disposed) { again = false; wake(); }
+      }
+    };
+    const wake = () => { clearTimeout(timer); timer = setTimeout(sync, 750); };
+    const visible = () => { if (!document.hidden) wake(); };
+    wake();
+    const interval = setInterval(sync, 5 * 60_000);
+    window.addEventListener('sully:meal-settings', wake);
+    window.addEventListener('sully:meals-changed', wake);
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      clearTimeout(timer);
+      window.removeEventListener('sully:meal-settings', wake);
+      window.removeEventListener('sully:meals-changed', wake);
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [isDataLoaded, apiPresets]);
 
   // 三档顶部状态栏：安全显示 / 紧凑显示 / 隐藏。旧存档仍由 hideStatusBar 兼容解析。
   // compact 把时间放进 safe-area，本体顶栏只让出 max(safe-area, 1.5rem)，避免顶部再多一整行。
@@ -940,6 +983,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Preset: return <PresetApp />;
       case AppID.Agreement: return <AgreementApp />;
       case AppID.Monitor: return <MonitorApp />;
+      case AppID.Meals: return <MealApp />;
       case AppID.PurchaseApproval: return <PurchaseApprovalApp />;
       case AppID.Character: return <Character />;
       case AppID.Chat: return <Chat />;

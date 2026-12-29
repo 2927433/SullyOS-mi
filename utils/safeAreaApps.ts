@@ -5,6 +5,7 @@ import { AppID } from '../types';
 // 刘海那块显示的就是 App 自己的背景色，实现顶部无缝。
 // 不在名单里的 App 仍由外壳兜底让位安全区（见 docs：TODO(safe-area-A) 迁移计划）。
 export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
+    AppID.Meals,
     AppID.Launcher,
     AppID.VRWorld,
     AppID.Chat,

@@ -91,6 +91,18 @@ const schedule = (extra: Record<string, unknown> = {}) => ActiveMsgClient.schedu
 const scheduledTask = () => capturedPayloads.filter((p) => p && 'messageType' in p).at(-1);
 
 describe('后台任务的到期时间', () => {
+  it('吃咩定时只引用独立凭据和共享输入，任务体没有聊天内容或密钥', async () => {
+    const firstSendTime = '2026-12-29T03:30:00.000Z';
+    const credRow = { ...CRED_ROW, credId: 'char:c-bg/meal' };
+    await schedule({ kind: 'meal-journal', firstSendTime, credRow, jobInput: undefined });
+    expect(scheduledTask()).toMatchObject({ firstSendTime, credRefs: { chat: 'char:c-bg/meal' } });
+    expect(scheduledTask()).not.toHaveProperty('immediate');
+    expect(JSON.stringify(scheduledTask())).not.toContain('sk-light');
+    expect(reiClient.putClientState).not.toHaveBeenCalled();
+    await ActiveMsgClient.putLlmCredentials([credRow]);
+    expect(reiClient.putLlmCredentials).toHaveBeenCalledTimes(1);
+  });
+
   it('用 immediate: true，不自己算 firstSendTime', async () => {
     await schedule();
 
@@ -122,6 +134,16 @@ describe('后台任务能力探测的缓存', () => {
     headers: new Headers({ 'content-type': 'application/json' }),
   })));
   const fetchCalls = () => (globalThis.fetch as any).mock.calls.length;
+
+  it('只支持门牌的旧版本不启用吃咩，更新后重新探测', async () => {
+    configCheck({ success: true, data: { backgroundJobs: true } });
+    expect(await ActiveMsgClient.probeBackgroundJobSupport()).toBe(true);
+    expect(await ActiveMsgClient.probeBackgroundJobSupportDetailed('mealJobs')).toBe('unsupported');
+    expect(fetchCalls()).toBe(1);
+    forgetBackgroundJobProbe();
+    configCheck({ success: true, data: { backgroundJobs: true, mealJobs: true } });
+    expect(await ActiveMsgClient.probeBackgroundJobSupportDetailed('mealJobs')).toBe('supported');
+  });
 
   it('拿到明确答复才记缓存（支持 → 第二次不再发请求）', async () => {
     configCheck({ success: true, data: { backgroundJobs: true } });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppConfig, AppID } from './types';
 import {
+  BowlFood,
   UserCircle,
   IdentificationCard,
   ChatTeardrop,
@@ -77,6 +78,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Preset: ({ className }) => <Notebook className={className} weight="regular" />,
   Agreement: ({ className }) => <SealCheck className={className} weight="regular" />,
   Monitor: ({ className }) => <VideoCamera className={className} weight="regular" />,
+  Meals: ({ className }) => <BowlFood className={className} weight="regular" />,
   PurchaseApproval: ({ className }) => <Seal className={className} weight="regular" />,
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
@@ -110,6 +112,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Agreement, name: '计划', icon: 'Agreement', color: 'cyan' },
   { id: AppID.Monitor, name: '监控', icon: 'Monitor', color: 'rose' },
   { id: AppID.PurchaseApproval, name: '买吗', icon: 'PurchaseApproval', color: 'violet' },
+  { id: AppID.Meals, name: '吃咩', icon: 'Meals', color: 'orange' },
   { id: AppID.Worldbook, name: '世界书', icon: 'Worldbook', color: 'indigo' },
   // TRPG 放在第三页，避免占用第二页的常用功能位
   { id: AppID.Game, name: 'TRPG', icon: 'Game', color: 'orange' },

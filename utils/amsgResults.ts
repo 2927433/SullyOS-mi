@@ -18,6 +18,7 @@
 import { PLATE_CONSOLIDATE_RESULT_KIND } from './amsgPlateJob';
 import { SCHEDULE_CHANGE_RESULT_KIND } from './amsgScheduleResult';
 import { FIRE_SKIP_RESULT_KIND } from './amsgFireSkipResult';
+import { MEAL_JOB_KIND } from './amsgMealJob';
 
 const HEADER = '[amsg2:result]';
 
@@ -107,6 +108,10 @@ const dispatchOne = async (payload: unknown, context?: AmsgResultContext): Promi
 
   try {
     switch (resultKind) {
+      case MEAL_JOB_KIND: {
+        const { applyMealCloudResult } = await import('./mealCloud');
+        return await applyMealCloudResult(payload);
+      }
       case PLATE_CONSOLIDATE_RESULT_KIND: {
         const { applyPlateConsolidateResult } = await import('./memoryPalace/roomPlateCloud');
         return await applyPlateConsolidateResult(payload, context);

@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppID } from '../types';
+import MealApp from '../apps/MealApp';
+import { addLocalDays } from './localDate';
+import { handleLocalBack } from './localBackHandlers';
+import { getMealPreferences, getMealPresetId, mealClock, MEAL_EVENT, type Meal } from './meals';
+
+const fixtures = vi.hoisted(() => ({
+  entries: [] as Meal[],
+  os: {
+    characters: [{ id: 'aa', name: '原野' }, { id: 'bb', name: '初夏' }],
+    activeCharacterId: 'aa', userProfile: { name: '阿音' },
+    apiPresets: [{ id: 'saved', name: '独立方案', config: { model: 'saved-model' } }],
+    addToast: vi.fn(), closeApp: vi.fn(), openApp: vi.fn(), setActiveCharacterId: vi.fn(),
+  },
+  request: vi.fn().mockResolvedValue(0), share: vi.fn().mockResolvedValue(undefined),
+  photo: vi.fn(async (key: string) => 'data:image/jpeg;base64,' + key),
+}));
+
+vi.mock('../context/OSContext', () => ({ useOS: () => fixtures.os }));
+vi.mock('./mealRuntime', () => ({ requestMeals: fixtures.request, shareMyMeal: fixtures.share }));
+vi.mock('./db', () => ({ DB: {} }));
+vi.mock('../components/os/TokenImg', () => ({ default: ({ value }: {value: string}) => React.createElement('img', { src: value }) }));
+vi.mock('./meals', async original => {
+  const meals = await original<typeof import('./meals')>();
+  return {
+    ...meals,
+    loadMeals: async () => fixtures.entries.slice(),
+    loadMealPhoto: fixtures.photo,
+    saveMyMeal: async (value: Meal) => {
+      fixtures.entries = [{ ...value, id: value.id || 'new' }, ...fixtures.entries.filter(m => m.id !== value.id)];
+      window.dispatchEvent(new Event(meals.MEAL_EVENT));
+    },
+    deleteMeal: async (id: string) => {
+      fixtures.entries = fixtures.entries.filter(m => m.id !== id);
+      window.dispatchEvent(new Event(meals.MEAL_EVENT));
+    },
+  };
+});
+
+let host: HTMLDivElement;
+let root: Root;
+const render = () => act(async () => { root.render(React.createElement(MealApp)); });
+const control = (label: string) => host.querySelector<HTMLInputElement>('[aria-label="' + label + '"]')!;
+const click = async (label: string) => {
+  const button = [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === label || el.getAttribute('aria-label') === label);
+  expect(button, '未找到按钮 ' + label).toBeDefined();
+  await act(async () => { button!.click(); });
+};
+const change = (element: HTMLInputElement | HTMLSelectElement, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')!.set!.call(element, text);
+  element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+});
+const back = () => act(async () => { expect(handleLocalBack()).toBe(true); });
+const today = mealClock().date;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  fixtures.entries = [];
+  vi.clearAllMocks();
+  localStorage.clear();
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+describe('吃咩餐桌', () => {
+  it('只在主动点击时调用手动模式，独立预设、角色习惯和可见权限分别保存', async () => {
+    await render();
+    await click('TA 的餐桌');
+    await click('设置独立 API');
+    const api = host.querySelector<HTMLSelectElement>('.meal-paper select')!;
+    await change(api, 'saved');
+    expect(getMealPresetId()).toBe('saved');
+    await act(async () => { control('惦记我').click(); control('聊天时记录').click(); });
+    expect(getMealPreferences('aa')).toMatchObject({ mode: 'B', care: true, visible: true });
+    await act(async () => control('看见我的餐桌').click());
+    expect(getMealPreferences('aa')).toMatchObject({ care: false, visible: false });
+    expect(control('惦记我').disabled).toBe(true);
+    await change(control('选择角色'), 'bb');
+    expect(getMealPreferences('bb')).toMatchObject({ mode: 'A', visible: true, care: false });
+    await act(async () => control('自主记录').click());
+    expect(host.textContent).toContain('主动消息 2.0');
+    expect(host.textContent).toContain('推送订阅');
+    await act(async () => control('手动记录').click());
+    await click('完成');
+    expect(fixtures.request).not.toHaveBeenCalled();
+    await click('看看 TA 吃了什么');
+    expect(fixtures.request).toHaveBeenCalledTimes(1);
+    expect(fixtures.request).toHaveBeenCalledWith(fixtures.os.characters[1], fixtures.os.userProfile, fixtures.os.apiPresets, 'manual');
+  });
+
+  it('手填奶茶、阻止未来时间，分享至所选角色，编辑和删除不调用生成', async () => {
+    await render();
+    await click('记一杯');
+    await change(host.querySelector('input[placeholder]')!, '乌龙奶茶');
+    await change(host.querySelector('input[type=date]')!, addLocalDays(today, 1));
+    await click('保存记录');
+    expect(fixtures.entries).toHaveLength(0);
+    await change(host.querySelector('input[type=date]')!, today);
+    await click('保存记录');
+    expect(fixtures.entries[0]).toMatchObject({ food: '乌龙奶茶', kind: '饮品', cups: 1, milkTea: true });
+    expect(host.querySelector('.meal-stats')?.textContent).toContain('乌龙奶茶');
+    await act(async () => host.querySelector<HTMLButtonElement>('.meal-record')!.click());
+    await click('发给 TA');
+    await change(control('选择角色'), 'bb');
+    expect(fixtures.share).not.toHaveBeenCalled();
+    await click('发送这张餐点卡');
+    expect(fixtures.share).toHaveBeenCalledWith(fixtures.entries[0], fixtures.os.characters[1]);
+    expect(fixtures.os.setActiveCharacterId).toHaveBeenCalledWith('bb');
+    expect(fixtures.os.openApp).toHaveBeenCalledWith(AppID.Chat);
+    await act(async () => host.querySelector<HTMLButtonElement>('.meal-record')!.click());
+    await click('编辑');
+    await change(host.querySelector('input[placeholder]')!, '茉莉奶茶');
+    await click('保存记录');
+    expect(fixtures.entries).toHaveLength(1);
+    expect(fixtures.entries[0].food).toBe('茉莉奶茶');
+    await act(async () => host.querySelector<HTMLButtonElement>('.meal-record')!.click());
+    await click('删除');
+    await click('确认删除');
+    expect(fixtures.entries).toHaveLength(0);
+    expect(fixtures.request).not.toHaveBeenCalled();
+  });
+
+  it('聊天卡进入对应角色和日期，仅按需加载照片，角色记录无法编辑或代发', async () => {
+    const date = addLocalDays(today, -2);
+    const record: Meal = { id: 'one', date, time: '07:09', kind: '早餐', food: '烤吐司', charId: 'bb', photo: 'de01' };
+    fixtures.entries = [record, { ...record, id: 'two', charId: 'aa', food: '煎蛋', photo: 'de02' }];
+    localStorage.setItem('sully:meal-focus', JSON.stringify({ id: record.id, charId: record.charId, date }));
+    await render();
+    expect(localStorage.getItem('sully:meal-focus')).toBeNull();
+    expect(host.querySelector('dialog')?.textContent).toContain('烤吐司');
+    expect(host.textContent).not.toMatch(/煎蛋|编辑|发给 TA/);
+    expect(fixtures.photo).toHaveBeenCalledWith('de01');
+    expect(fixtures.photo).not.toHaveBeenCalledWith('de02');
+    await click('放大照片');
+    expect(host.querySelectorAll('dialog')).toHaveLength(2);
+    await back();
+    await back();
+    expect(host.querySelector('dialog')).toBeNull();
+    expect(control('查看谁的日历').value).toBe('bb');
+    await act(async () => { fixtures.entries = []; window.dispatchEvent(new Event(MEAL_EVENT)); });
+    expect(host.textContent).not.toContain('烤吐司');
+  });
+});

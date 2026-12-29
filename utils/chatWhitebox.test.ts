@@ -39,7 +39,10 @@ describe('complete whitebox contract',()=>{
   try{const {markup}=renderChatDecorationSample(preset,id);expect(markup).toContain('sully-chat-messages');expect(markup).not.toContain('NaN');expect(fetchSpy).not.toHaveBeenCalled();}finally{fetchSpy.mockRestore();}
  });
  it('includes every message type and expanded psyche and transfer states',()=>{
-  expect(Object.keys(CHAT_TYPE_SAMPLES)).toHaveLength(28);
+  expect(Object.keys(CHAT_TYPE_SAMPLES)).toHaveLength(32);
+  const meal = renderChatDecorationSample(preset,'meal_card').markup;
+  expect(meal).toContain('data-card-kind="meal_card"');
+  expect(meal).toContain('番茄面');
   expect(renderChatDecorationSample(preset,'psyche-open').markup).toContain('sully-psyche-body');
   expect(renderChatDecorationSample(preset,'music_card').markup).toContain('data-card-kind="music_card"');
   expect(renderChatDecorationSample(preset,'transfer-accepted').markup).toContain('data-status="accepted"');

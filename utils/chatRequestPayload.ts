@@ -57,6 +57,7 @@ export interface UserListeningContext {
 }
 
 export interface BuildChatPayloadInput {
+    mealContext?: string;
     signal?: AbortSignal;
     /** Local phase timings only; no request content or telemetry. */
     onPreparationStage?: (event:ChatPreparationEvent)=>void;
@@ -389,6 +390,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     input.signal?.throwIfAborted();
     let systemPrompt = parts.stable;
     let volatileTail = parts.volatileState;
+    if (input.mealContext) volatileTail += '\n\n' + input.mealContext + '\n';
     // 普通聊天的预设只在 ChatApp 入口注入。主动消息、协同窗口和其它 App
     // 继续走各自的提示词路径，避免一条聊天规则意外扩散到其它模块。
     if (input.recallEntryPoint === 'chat_app') {

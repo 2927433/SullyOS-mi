@@ -549,10 +549,15 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       const next = [...withoutSpecial];
       if (has.has(AppID.Monitor)) next.splice(Math.min(8, next.length), 0, AppID.Monitor);
       if (has.has(AppID.PurchaseApproval)) next.splice(Math.min(9, next.length), 0, AppID.PurchaseApproval);
+      if (has.has(AppID.Meals) && !theme.launcherAppOrder?.includes(AppID.Meals)) {
+          const index = next.indexOf(AppID.Meals);
+          if (index >= 0) next.splice(index, 1);
+          next.splice(Math.min(10, next.length), 0, AppID.Meals);
+      }
       if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
       if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
       return next;
-  }, []);
+  }, [theme.launcherAppOrder]);
 
   const availableGridIds = useMemo(() => availableGridApps.map(app => app.id), [availableGridApps]);
   const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => {

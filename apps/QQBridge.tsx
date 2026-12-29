@@ -46,7 +46,7 @@ const QQBridge: React.FC = () => {
   const {
     characters,
     characterGroups,
-    apiConfig,
+    apiConfig, apiPresets,
     userProfile,
     groups,
     realtimeConfig,
@@ -89,7 +89,7 @@ const QQBridge: React.FC = () => {
   const chatAI = useChatAI({
     char: char || undefined,
     userProfile,
-    apiConfig,
+    apiConfig, apiPresets,
     groups,
     emojis: [],
     categories: [],

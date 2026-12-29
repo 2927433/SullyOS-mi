@@ -1141,6 +1141,7 @@ interface MessageItemProps {
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 打开角色约定本并定位到对应条目。 */
     onOpenAgreement?: (agreementId?: string, status?: string) => void;
+    onOpenMeal?: (meal: import('../../utils/meals').Meal) => void;
     onOpenMonitor?: (charId?: string) => void;
     /** 思考链卡片视觉与交互 */
     thinkingChainOptions?: {
@@ -1194,6 +1195,7 @@ const MessageItem = React.memo(({
     onDailyMusicAction,
     onOpenCollaborationFile,
     onOpenAgreement,
+    onOpenMeal,
     onOpenMonitor,
     thinkingChainOptions,
 }: MessageItemProps) => {
@@ -3173,6 +3175,23 @@ const MessageItem = React.memo(({
             <article className="mx-auto w-[min(320px,86vw)] cursor-pointer overflow-hidden rounded-3xl border border-[#d9c8c5] bg-[#fffaf6] shadow-[0_10px_28px_rgba(120,90,90,.14)]" {...interactionProps} onClick={(event) => { interactionProps.onClick?.(event); if (!selectionMode) onOpenAgreement?.(agreement.id, agreement.status); }}>
                 <div className="h-20 bg-cover bg-center" style={{ backgroundColor: agreement.color || '#d9c6d9', backgroundImage: agreement.cover ? `url(${agreement.cover})` : undefined }} />
                 <div className="space-y-3 p-4"><div className="text-[9px] tracking-[.24em] text-[#a48787]">CHARACTER PLANS · 角色计划</div><div className="flex items-start justify-between gap-3"><h3 className="text-base font-bold text-[#584747]">{agreement.title || '未命名计划'}</h3><span className="text-[10px] text-[#a48787]">{agreement.kind === 'plan' ? '长期计划' : '日程'}</span></div>{agreement.description && <p className="text-xs leading-5 text-[#806c6c]">{agreement.description}</p>}<div className="h-2 overflow-hidden rounded-full bg-[#eadfda]"><div className="h-full rounded-full bg-[#9d7b83]" style={{ width: `${progress}%` }} /></div><div className="flex items-center justify-between text-[10px] text-[#a48787]"><span>计划进度 {progress}%</span><span>{agreement.status === 'archived' ? '已归档' : agreement.status === 'completed' ? '已结束' : '进行中'}</span></div></div>
+            </article>
+        );
+    }
+
+    if (m.type === 'meal_card' && m.metadata?.meal) {
+        const meal = m.metadata.meal as import('../../utils/meals').Meal;
+        return commonLayout(
+            <article className="w-[min(272px,68vw)] cursor-pointer overflow-hidden rounded-3xl border border-[#eddbc6] bg-[#fffaf1] text-[#694631] shadow-sm"
+                {...interactionProps} onClick={(event) => { interactionProps.onClick?.(event); if (!selectionMode) onOpenMeal?.(meal); }}>
+                {meal.photo && <TokenImg value={meal.photo} alt={meal.food} className="aspect-[3/2] w-full object-cover" />}
+                <div className="p-4">
+                    <div className="flex items-center justify-between text-xs text-[#976043]"><span>吃咩 · {meal.kind}</span><time>{meal.time}</time></div>
+                    <h3 className="mt-2 break-words text-base font-bold">{meal.food}</h3>
+                    {meal.milkTea && <div className="mt-1 text-xs">{[meal.size,meal.ice,meal.sugar,(meal.cups || 1) + '杯'].filter(Boolean).join(' · ')}</div>}
+                    {(m.metadata.shareText || meal.note) && <p className="mt-2 break-words text-sm">{m.metadata.shareText || meal.note}</p>}
+                    <div className="mt-3 border-t border-[#eddbc6] pt-2 text-xs text-[#976043]">{meal.date} · 查看记录 ›</div>
+                </div>
             </article>
         );
     }
