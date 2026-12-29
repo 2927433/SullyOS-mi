@@ -1,7 +1,7 @@
 import type { CharacterProfile, UserProfile } from '../types';
 import { DB, openDB, transactionDone } from './db';
 import { addLocalDays, parseLocalDateKey } from './localDate';
-import { isTea, monthlyRows, monthlyTreats } from './mealMonthly';
+import { isTea, monthlyHabit, monthlyRows, monthlyTreats } from './mealMonthly';
 import { nowInTimeZone, resolveCharTimeZone } from './timezone';
 
 export type Meal = {
@@ -366,20 +366,20 @@ export function mealLabel(m: Meal) {
 // Only the aggregate belongs in chat. Leave old notes and photos on the device.
 function habitLine(mine: Meal[], clock: ReturnType<typeof mealClock>, week: number, asked: boolean) {
     const month = monthlyRows(mine, clock.date.slice(0, 7), '', clock);
-    const { cups, teaCount, favoriteTea, fruitCount, favoriteFruit } = monthlyTreats(month);
+    const { cups, teaCount, fruitCount, pick, acrossCategories } = monthlyHabit(month);
     const since = addLocalDays(clock.date, -6);
     const lunches = mine.filter(m => m.kind === '午餐' && m.date >= since);
     const late = lunches.filter(m => m.time > '15:00').length;
-    const top = (item: typeof favoriteTea, records: number) => {
-        if (!item) return '';
-        const name = Array.from(item.sample.food.replace(/\s+|\\[nr]/g, ' ').trim());
-        const short = name.slice(0, 14).join('') + (name.length > 14 ? '…' : '');
-        return '（' + short + (records > 1 && item.count > 1 ? '最多' : '') + '）';
-    };
+    // Keep one name in the existing line. A mixed-category count isn't a subset of the fruit basket.
+    const name = Array.from((pick?.sample.food || '').replace(/\s+|\\[nr]/g, ' ').trim());
+    const short = name.slice(0, 14).join('') + (name.length > 14 ? '…' : '');
+    const hint = pick && !acrossCategories ? '（其中' + short + pick.count + '次）' : '';
+    const tea = pick && isTea(pick.sample);
     const parts = [
-        (cups || asked) && '本月奶茶 ' + cups + ' 杯' + (cups !== teaCount || asked && teaCount ? '、' + teaCount + ' 次' : '') + top(favoriteTea, teaCount),
+        (cups || asked) && '本月奶茶 ' + cups + ' 杯' + (cups !== teaCount || asked && teaCount ? '、' + teaCount + ' 次' : '') + (tea ? hint : ''),
         (week || asked) && '本周奶茶 ' + week + ' 杯',
-        (fruitCount || asked) && '本月水果 ' + fruitCount + ' 次' + top(favoriteFruit, fruitCount),
+        (fruitCount || asked) && '本月水果 ' + fruitCount + ' 次' + (tea ? '' : hint),
+        acrossCategories && pick && '本月水果捞共' + pick.count + '次（含其他分类）',
         lunches.length ? '近7天午餐' + lunches.length + '次，' + late + '次晚于15:00' : asked && '近7天未记午餐',
     ].filter(Boolean);
     return parts.length ? '对方饮食习惯（按记录） ' + parts.join('；') : '';

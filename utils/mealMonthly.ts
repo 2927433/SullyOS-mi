@@ -24,7 +24,7 @@ export function monthlyRows(entries: Meal[], month: string, owner: string, throu
         .sort(newest);
 }
 
-function favorites(rows: Meal[], weight: (m: Meal) => number): FavoriteFood | undefined {
+function foodCounts(rows: Meal[], weight: (m: Meal) => number) {
     const counts = new Map<string, FavoriteFood>();
     for (const row of rows) {
         const key = normalizedFood(row);
@@ -33,24 +33,50 @@ function favorites(rows: Meal[], weight: (m: Meal) => number): FavoriteFood | un
         item.count += weight(row);
         counts.set(key, item);
     }
+    return counts.values();
+}
+
+const mostFirst = (a: FavoriteFood, b: FavoriteFood) => b.count - a.count;
+function favorites(rows: Meal[], weight: (m: Meal) => number): FavoriteFood | undefined {
     // 同次数时沿用最近一次的记录，图文详情也指向这一餐。
-    return [...counts.values()].sort((a, b) => b.count - a.count)[0];
+    return [...foodCounts(rows, weight)].sort(mostFirst)[0];
 }
 
 const cups = (meal: Meal) => meal.cups || 1;
 // 过了午夜的夜宵比晚饭更迟，仍保留原来的日期和月份。
 const mealTime = (m: Meal) => m.kind === '夜宵' && m.time < '06:00' ? '1' + m.time : '0' + m.time;
 
-// Share the monthly diary's counting and tie-breaking rules with private chat.
-export function monthlyTreats(rows: Meal[]) {
+const once = () => 1;
+
+function treats(rows: Meal[]) {
     const tea = rows.filter(isTea);
     const fruit = rows.filter(m => m.kind === '水果');
+    return { tea, fruit, totalCups: tea.reduce((sum, m) => sum + cups(m), 0) };
+}
+
+export function monthlyTreats(rows: Meal[]) {
+    const { tea, fruit, totalCups } = treats(rows);
     return {
-        cups: tea.reduce((sum, m) => sum + cups(m), 0),
+        cups: totalCups,
         teaCount: tea.length,
         favoriteTea: favorites(tea, cups),
         fruitCount: fruit.length,
-        favoriteFruit: favorites(fruit, () => 1),
+        favoriteFruit: favorites(fruit, once),
+    };
+}
+
+// 私聊只留一个明确的偏好，按记录次数比较，一次买多杯也只算一次。
+export function monthlyHabit(rows: Meal[]) {
+    const { tea, fruit, totalCups } = treats(rows);
+    const isBowl = (m: Meal) => normalizedFood(m).includes('果捞');
+    const otherBowls = rows.filter(m => (m.kind === '甜品' || m.kind === '零食') && isBowl(m));
+    // 不同口味合计，旧分类只参与偏好比较，不改变水果篮总数。
+    const choices = [...fruit, ...otherBowls].map(m => isBowl(m) ? { ...m, food: '水果捞' } : m);
+    const [first, second] = [...foodCounts(choices, once), ...foodCounts(tea, once)].sort(mostFirst);
+    const pick = first?.count > 1 && first.count !== second?.count ? first : undefined;
+    return {
+        cups: totalCups, teaCount: tea.length, fruitCount: fruit.length, pick,
+        acrossCategories: otherBowls.length > 0 && pick?.sample.food === '水果捞' && !isTea(pick.sample),
     };
 }
 
@@ -63,7 +89,7 @@ export function summarizeMealMonth(rows: Meal[]) {
         total: rows.length,
         days: new Set(rows.map(m => m.date)).size,
         cups, favoriteTea, fruitCount, favoriteFruit,
-        favoriteMeal: favorites(meals, () => 1),
+        favoriteMeal: favorites(meals, once),
         latest,
     };
 }

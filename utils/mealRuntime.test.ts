@@ -70,7 +70,7 @@ describe('吃咩 · 记录与私聊隔离', () => {
         expect(ctx).toContain('12:00 饮品 芋泥奶茶');
         expect(ctx).toContain('三分糖');
         expect(ctx).toContain('本周奶茶 2 杯');
-        expect(ctx).toContain('本月奶茶 2 杯、1 次（芋泥奶茶）');
+        expect(ctx).toContain('本月奶茶 2 杯、1 次；');
         expect(ctx).toContain('番茄面');
         expect(ctx).not.toContain('data:');
         const otherCtx = await mealsForChat(other, user, presets, true);
@@ -125,9 +125,9 @@ describe('吃咩 · 私聊里的饮食习惯', () => {
         for (const q of ['在吗', '我这个月喝了几杯奶茶？', '我昨天吃了什么水果？', '我11月1日吃了什么？']) {
             const text = await chat(q);
             expect(text.match(/对方饮食习惯/g)).toHaveLength(1);
-            expect(text).toContain('本月奶茶 5 杯、2 次（芋泥奶茶最多）');
+            expect(text).toContain('本月奶茶 5 杯、2 次；');
             expect(text).toContain('本周奶茶 2 杯');
-            expect(text).toContain('本月水果 2 次（西瓜最多）');
+            expect(text).toContain('本月水果 2 次（其中西瓜2次）');
             expect(text).not.toMatch(/不带旧备注|data:|meal_photo|水果捞|奶茶味苏打/);
             expect(text.includes('旧苹果')).toBe(q.includes('11月1日'));
         }
@@ -161,7 +161,8 @@ describe('吃咩 · 私聊里的饮食习惯', () => {
         const before = await readMealBook();
         for (const q of ['我的饮食习惯怎么样？', '我本月最爱什么水果？', '一个月喝了几次奶茶', '最近一个月吃了多少次水果？', '我有没有按时吃饭？', '我最近的饮食习惯怎么样？', '我平时爱吃什么水果？']) {
             const text = await chat(q);
-            expect(text).toContain('本月水果 1 次（西瓜）');
+            expect(text).toContain('本月水果 1 次');
+            expect(text).not.toContain('西瓜');
             expect(text).not.toContain('【饮食回忆】');
             expect(await chat(q, other)).toBe('');
         }
@@ -183,11 +184,58 @@ describe('吃咩 · 私聊里的饮食习惯', () => {
             }));
         });
         const summary = await chat('我这个月喝了多少杯奶茶？');
-        expect(summary).toContain('本月奶茶 25 杯、25 次（芋泥奶茶最多）');
+        expect(summary).toContain('本月奶茶 25 杯、25 次（其中芋泥奶茶13次）');
         expect(summary).not.toMatch(/自己的笔记|乌龙奶茶|饮食回忆/);
         expect(summary.split('\n')).toHaveLength(2);
         const one = await chat('我12月2日喝了几杯奶茶？');
         expect(one).toContain('2026-12-02：10:30 饮品 乌龙奶茶');
+    });
+
+    it('自然聊天只在原来的一行带上最常吃的一种，按次数比较、不同口味的水果捞合计', async () => {
+        await updateMealBook(book => {
+            book.entries = Array.from({ length: 24 }, (_, i) => ({
+                ...(i < 17 ? fruit : tea), id: String(i), date: '2026-12-' + String(i + 1).padStart(2, '0'),
+                food: i < 12 ? (i % 2 ? '芒果水果捞' : '酸奶水果 捞') : i < 17 ? '西瓜' : '芋泥奶茶',
+            }));
+        });
+        const text = await chat('下午吃点什么好呢？');
+        expect(text.split('\n')).toHaveLength(2);
+        expect(text).toContain('本月奶茶 7 杯');
+        expect(text).toContain('本月水果 17 次（其中水果捞12次）');
+        expect(text).not.toMatch(/芋泥|芒果|酸奶|西瓜|饮食回忆/);
+        expect(propose).not.toHaveBeenCalled();
+    });
+
+    it('水果与饮品同名也分开计次，一次多杯不打破并列', async () => {
+        for (const date of ['2026-12-27', '2026-12-28']) {
+            await saveMyMeal({ ...fruit, date, food: '杨枝甘露' });
+            await saveMyMeal({ ...tea, date, food: '杨枝甘露', cups: 2 });
+        }
+        const text = await chat();
+        expect(text).toContain('本月奶茶 4 杯、2 次');
+        expect(text).toContain('本月水果 2 次');
+        expect(text).not.toContain('杨枝甘露');
+    });
+
+    it('不把旧零食和甜品算进水果篮，跨分类单独标明，只有一次或并列时不写偏好', async () => {
+        const bowl = { ...fruit, date: '2026-12-28', food: '草莓水果捞' };
+        await saveMyMeal({ ...bowl, kind: '零食' });
+        expect(await chat()).not.toContain('水果捞');
+        await saveMyMeal({ ...bowl, kind: '甜品', food: '酸奶果捞' });
+        await saveMyMeal({ ...tea, date: '2026-12-27', cups: 3 });
+        expect(await chat()).toContain('本月水果捞共2次（含其他分类）');
+        await saveMyMeal({ ...fruit, date: '2026-12-27' });
+        await saveMyMeal({ ...fruit, date: '2026-12-28' });
+        const tie = await chat();
+        expect(tie).toContain('本月水果 2 次');
+        expect(tie).not.toMatch(/水果捞|西瓜|芋泥/);
+        await saveMyMeal(bowl);
+        const text = await chat();
+        expect(text).toContain('本月水果 3 次；本月水果捞共3次（含其他分类）');
+        expect(text).not.toMatch(/其中|西瓜|芋泥/);
+        prefs({ visible: false }, other);
+        expect(await chat('我这个月吃了几次水果捞？', other)).toBe('');
+        expect(propose).not.toHaveBeenCalled();
     });
 
     it('只跟随当前可见记录，跨角色、未来、删除、改名和超长食物不会污染摘要', async () => {
@@ -198,20 +246,25 @@ describe('吃咩 · 私聊里的饮食习惯', () => {
                 { ...fruit, id: 'future', date: '2026-12-29', food: '未来的梨' },
                 { ...fruit, id: 'later', date: '2026-12-30', food: '明天的桃' },
                 { ...fruit, id: 'me', date: '2026-12-28', food: '草莓\n' + '大'.repeat(100) },
+                { ...fruit, id: 'earlier', date: '2026-12-27', food: '草莓\n' + '大'.repeat(100) },
             ];
         });
         const text = await chat();
         expect(text).not.toMatch(/别人的苹果|角色的桃|未来的梨|明天的桃/);
         const line = text.split('\n').find(s => s.startsWith('对方饮食习惯'))!;
-        expect(line).toContain('本月水果 1 次（草莓 大');
-        expect(line).toContain('…）');
+        expect(line).toContain('本月水果 2 次（其中草莓 大');
+        expect(line).toContain('…2次）');
         expect(line.length).toBeLessThan(120);
         await saveMyMeal({ ...fruit, id: 'me', date: '2026-12-28', food: '杨梅' });
-        expect(await chat()).toContain('杨梅');
+        expect(await chat()).not.toMatch(/草莓|杨梅/);
+        await saveMyMeal({ ...fruit, id: 'earlier', date: '2026-12-27', food: '杨梅' });
+        expect(await chat()).toContain('其中杨梅2次');
         prefs({ visible: false });
         expect(await chat()).toBe('');
         prefs({ visible: true });
         await deleteMeal('me');
+        expect(await chat()).not.toContain('杨梅');
+        await deleteMeal('earlier');
         expect(await chat()).toBe('');
     });
 });
