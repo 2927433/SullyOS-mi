@@ -6,7 +6,7 @@
  * 这里的文本，未配置时返回空值，保持原有请求完全不变。
  */
 
-export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'stellar';
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'stellar' | NestKind;
 export type PresetScope = 'global' | 'character' | 'module';
 
 export interface PromptPreset {
@@ -39,6 +39,7 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 const isModule = (value: unknown): value is PresetModule => (
     value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel' || value === 'bank' || value === 'trpg' || value === 'stellar'
+    || value === 'room' || value === 'dream'
 );
 
 // One-shot navigation, independent from the character in the active conversation.
@@ -59,6 +60,17 @@ export function openTrpgPresets(charId = '') {
 export function consumeTrpgPresetTarget() {
     const target = trpgPresetTarget;
     trpgPresetTarget = undefined;
+    return target;
+}
+
+export type NestKind = 'room' | 'dream';
+let nestPresetTarget: readonly [NestKind, string] | undefined;
+export function openNestPresets(kind: NestKind, charId = '') {
+    nestPresetTarget = [kind, charId];
+}
+export function consumeNestPresetTarget() {
+    const target = nestPresetTarget;
+    nestPresetTarget = undefined;
     return target;
 }
 

@@ -806,6 +806,7 @@ export interface DailySchedule {
 }
 
 export interface RoomGeneratedState {
+    traces?: string[];
     actorStatus: string;
     welcomeMessage: string;
     items: Record<string, { description: string; reaction: string }>;
@@ -1113,6 +1114,8 @@ export interface DreamFragment {
 export interface DreamScript {
     archetype: DreamArchetype;
     title?: string;         // 梦的标题（可以晦涩、诗意）
+    keywords?: string[];    // 本场梦的意象，旧存档可缺省
+    murmur?: string;        // 仅在梦境演出中展示，不写入私聊或情绪
     fragments: DreamFragment[];
     afterglow?: string;     // 醒来时残留的感觉（留白，不解释）
     buff?: { name?: string; label: string; emoji?: string; color?: string; intensity?: 1 | 2 | 3; description?: string };
@@ -1128,6 +1131,7 @@ export interface DreamLog {
     buff?: { label: string; emoji?: string; color?: string };
     timestamp: number;
     script?: DreamScript;   // 完整快照 → 可原样重看
+    favorite?: boolean;     // 收藏的残页不参与最近 30 页的自动轮换
 }
 
 export type WorldbookPosition = 0 | 1 | 2 | 3 | 4 | 5 | 6;

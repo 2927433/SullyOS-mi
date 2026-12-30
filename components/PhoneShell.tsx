@@ -1,3 +1,4 @@
+import { useNestVisitDelivery } from '../hooks/useNestVisitDelivery';
 import HealthShortcutReceiver from './lifeRecord/HealthShortcutReceiver';
 import FirstUseGuide from './FirstUseGuide';
 import FeedbackInvitation from './FeedbackInvitation';
@@ -476,6 +477,7 @@ const AppLoadingFallback: React.FC<{ onReturn?: () => void; animationEnabled?: b
 
 const PhoneShell: React.FC = () => {
   const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, userProfile, apiPresets, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
+  useNestVisitDelivery(characters, isDataLoaded);
   const useIOSStandaloneLayout = isIOSStandaloneWebApp();
 
   const people = useRef(characters);

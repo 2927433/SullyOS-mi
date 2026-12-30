@@ -1,19 +1,20 @@
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
-import { DB } from '../utils/db';
-import { CharacterProfile, CharacterBuff, UserProfile } from '../types';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+import type { ApiPreset, CharacterProfile, CharacterBuff, UserProfile } from '../types';
 import type { DreamArchetype, DreamFragment, DreamScript, DreamLog } from '../types';
 import { ContextBuilder } from '../utils/context';
-import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
-import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
+import { isChatPreviewMessage } from '../utils/chatMessageVisibility';
+import { nestApiIssue, nestMemoryContext, requestNest } from '../utils/nestApi';
+import { dreamDetails, findDreams, keepDream, readDream } from '../utils/nestDream';
+import { isScheduleFeatureOn } from '../utils/scheduleFeature';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
-import { safeResponseJson } from '../utils/safeApi';
 import CdnImg from '../components/os/CdnImg';
 import { trackEvent } from '../utils/analytics';
 import {
-    CaretLeft, MoonStars, ArrowClockwise, X, Eye, Sparkle, Lock, Question, Trash,
+    CaretLeft, MoonStars, ArrowClockwise, X, Eye, Sparkle, Lock, Question, Trash, Star, MagnifyingGlass, PawPrint,
 } from '@phosphor-icons/react';
 
 // ============================================================
@@ -24,9 +25,6 @@ import {
 //  输出：一场梦境演出 + 一个情绪 buff（参考查手机 PersonaSim 演出）
 // ============================================================
 
-export interface DreamApiConfig { apiKey: string; baseUrl: string; model: string; }
-
-const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 // 确定性伪随机（按种子）——同一碎片每次渲染散布一致
 const rnd = (n: number) => { const x = Math.sin(n * 99.73) * 43758.545; return x - Math.floor(x); };
 
@@ -138,44 +136,34 @@ const BoxCat: React.FC<{ archetype: DreamArchetype; size?: number; className?: s
 //  GENERATION — 构建导演 prompt、调模型、解析
 // ============================================================
 export async function generateDreamScript(opts: {
-    char: CharacterProfile; userProfile: UserProfile; apiConfig: DreamApiConfig;
+    char: CharacterProfile; userProfile: UserProfile; apiPresets: ApiPreset[];
+    seed?: string;
     forcedArchetype?: DreamArchetype; // 仅本地测试：强制指定原型（管理员调试指令）
 }): Promise<DreamScript> {
 
-    const { char, userProfile, apiConfig, forcedArchetype } = opts;
-    // 记忆宫殿：内部按 memoryPalaceEnabled 自行把关，关闭时是 no-op
-    await injectMemoryPalace(char, undefined, undefined, userProfile.name);
-    // 需求明确：contextbuilder(false) —— 不带当月详细记忆，只要角色底子
-    const characterContextInput = { char, user: userProfile, includeDetailedMemories: false, memoryPalaceContext: char.memoryPalaceInjection };
-
+    const { char, userProfile, apiPresets } = opts;
+    const issue = nestApiIssue('dream', apiPresets);
+    if (issue) throw new Error(issue);
+    const archetype = opts.forcedArchetype || rollArchetype(char.dreamLogs);
+    const allowMurmur = archetype !== 'deepsleep' && Math.random() < 0.3;
     const msgs = await loadCharacterContextMessages(char);
-    // 原文范围统一遵守角色的自适应 / 手动设置
-    const ctxLimit = Math.max(1, msgs.length);
-    const recent = msgs.slice(-ctxLimit).map(m => {
+    const recent = msgs.filter(m => m.charId === char.id && isChatPreviewMessage(m)
+        && !m.metadata?.hidden && m.metadata?.source !== 'story_theater' && m.timestamp <= Date.now()
+        && !/^(blobref:|data:(image|audio)\/|blob:)/i.test(m.content)).map(m => {
         const who = m.role === 'user' ? userProfile.name : char.name;
-        const c = m.type === 'text' ? m.content : `[${m.type}]`;
-        return `${who}: ${c}`;
+        return who + ': ' + (m.type === 'text' ? m.content : '[' + m.type + ']');
     }).join('\n');
-
-    const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
-    const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        // 梦境鼓励高幻觉 → 温度拉到安全上限。注意 temperature 封顶 1.0：Anthropic/Claude
-        // 中转的合法区间是 0~1，>1 会直接报错（OpenAI 虽允许到 2，但 1.0 已足够发散）。
-        // max_tokens 用 8192：梦是一堆短碎片，足够用；16000 在 claude-3.5 等输出上限 8192 的
-        // 模型上会 400。仍有「finish_reason==='length' → 截断」兜底。
-        body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'user', content: prompt }])), temperature: 1.0, max_tokens: 8192 }),
+    const details = archetype === 'deepsleep' ? '' : dreamDetails(opts.seed || '', allowMurmur);
+    const prompt = buildDreamPrompt(details, recent, char.name, userProfile.name, archetype);
+    const memoryPalaceInjection = await nestMemoryContext(char, recent);
+    const messages = await ContextBuilder.buildCharacterRequest({
+        char: { ...char, memoryPalaceInjection, roomPlatesInjection: '' },
+        user: userProfile, includeDetailedMemories: false,
+    }, [{ role: 'user', content: prompt }]);
+    const raw = await requestNest({
+        kind: 'dream', apiPresets, char, userName: userProfile.name, messages, temperature: 1, maxTokens: 8192,
     });
-    if (!res.ok) throw new Error('API');
-    const data = await safeResponseJson(res);
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('梦境生成被截断');
-    const parsed = parseDream(data.choices[0].message.content);
-    if (!parsed || !parsed.archetype) throw new Error('parse');
-    // 深眠（隐藏）允许无碎片——沉默即演出；其它梦必须有碎片
-    if (parsed.archetype !== 'deepsleep' && !(parsed.fragments?.length)) throw new Error('梦境为空');
-    if (!parsed.fragments) parsed.fragments = [];
-    return parsed;
+    return readDream(raw, archetype, allowMurmur);
 }
 
 function buildDreamPrompt(context: string, recent: string, name: string, userName: string, forcedArchetype?: DreamArchetype): string {
@@ -262,31 +250,6 @@ sweet 甜梦(温暖/甜点/柔软的笑) · nightmare 噩梦(被追逐/怪物/�
 务必：18~40 个碎片、大量 silence 留白、kind 多样、意象并置而非叙述、敢于矛盾与不可能、**结尾戛然而止不收束不点题**。**保证 JSON 完整闭合**——篇幅吃紧就砍中段碎片，也要把括号全部闭合。直接输出 JSON 对象。`;
 }
 
-function parseDream(raw: string): DreamScript | null {
-    if (!raw) return null;
-    let s = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const first = s.indexOf('{');
-    const last = s.lastIndexOf('}');
-    if (first === -1 || last === -1) return null;
-    s = s.slice(first, last + 1);
-    const repair = (str: string) => {
-        let inStr = false, esc = false, out = '';
-        for (let i = 0; i < str.length; i++) {
-            const ch = str[i];
-            if (esc) { out += ch; esc = false; continue; }
-            if (ch === '\\') { out += ch; esc = true; continue; }
-            if (ch === '"') { inStr = !inStr; out += ch; continue; }
-            if (inStr && ch === '\n') { out += '\\n'; continue; }
-            if (inStr && ch === '\r') { out += '\\r'; continue; }
-            if (inStr && ch === '\t') { out += '\\t'; continue; }
-            out += ch;
-        }
-        return out;
-    };
-    try { return JSON.parse(s); } catch { }
-    try { return JSON.parse(repair(s)); } catch (e) { console.warn('dream parse failed', e); return null; }
-}
-
 // ============================================================
 //  AMBIENT — 漂浮点缀（按原型不同）
 // ============================================================
@@ -316,7 +279,10 @@ const Ambient: React.FC<{ kind: Ambient; accent: string }> = ({ kind, accent }) 
                             top: `${rnd(i + 2) * 100}%`, left: `${rnd(i + 9) * 100}%`,
                             fontSize: `${size}px`, color: accent,
                             opacity: 0.12 + rnd(i + 3) * 0.4,
-                            animation: drift ? undefined : `glowPulse ${dur}s ease-in-out infinite`,
+                            animationName: drift ? undefined : 'glowPulse',
+                            animationDuration: drift ? undefined : dur + 's',
+                            animationTimingFunction: drift ? undefined : 'ease-in-out',
+                            animationIterationCount: drift ? undefined : 'infinite',
                             animationDelay: `${rnd(i + 7) * 4}s`,
                             textShadow: `0 0 ${size}px ${accent}`,
                         }}>
@@ -526,6 +492,38 @@ const CollageItem: React.FC<{ frag: DreamFragment; theme: DreamTheme; index: num
 // ============================================================
 //  SHELL
 // ============================================================
+
+const SleepingCat = () => (
+    <svg width="192" height="132" viewBox="0 0 192 132" aria-hidden="true" style={{ filter: 'drop-shadow(0 0 23px #d9d5ff35)' }}>
+        <defs>
+            <linearGradient id="dreamMoon" x1="0" y1="0" x2=".55" y2="1">
+                <stop stopColor="#fff8d9" /><stop offset="1" stopColor="#efcd99" />
+            </linearGradient>
+        </defs>
+        <circle cx="94" cy="68" r="53" fill="#d5daff" fillOpacity=".042" stroke="#e4dcff" strokeOpacity=".25" strokeDasharray="2 5" />
+        <path d="M70 13a52 52 0 1 0 72 69A52 52 0 0 1 70 13Z" fill="url(#dreamMoon)" />
+        <path d="M72 18v25" stroke="#ffe6ae" strokeOpacity=".64" strokeDasharray="2 2" />
+        <g fill="#ffe7ae">
+            <path id="dreamTwinkle" d="M72 42q1 8 7 9-6 1-7 9-1-8-7-9 6-1 7-9Z" />
+            <use href="#dreamTwinkle" x="61" y="-26" /><use href="#dreamTwinkle" x="89" y="25" />
+            <circle cx="31" cy="65" r="1.8" /><circle cx="48" cy="28" r="1" />
+            <circle cx="139" cy="107" r="1.75" /><circle cx="156" cy="47" r="1.25" />
+        </g>
+        <g stroke="#332e4f" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M86 88c-2-28 33-41 48-26q9 8 5 25c-6 9-43 10-53 1Z" fill="#eff0ff"/>
+            <path d="M111 57l5 8 4-9 6 10 1-8" fill="#b1b2da" stroke="none" />
+            <path d="M115 89c32 4 32-30 38-21 4 20-13 38-40 34-11-2-8-14 2-13Z" fill="#bebfe3"/>
+            <path d="m131 88 5 9m2-14 6 8m-17 9-3-9" stroke="#888bbd" strokeWidth="4"/>
+            <path d="M72 92Q60 86 68 72L68 59Q71 56 81 65Q89 62 95 65Q105 54 106 59L106 73Q114 96 89 97Z" fill="#fffaf4"/>
+            <path d="M71 68v-5l6 4m21 0 5-4v7" fill="#f3bcb3" stroke="none"/>
+            <path d="M81 65q7-3 14 0l-3 6-4-5-4 6Z" fill="#bfc3e2" stroke="none"/>
+            <path d="M74 80q3 4 7 0m12 0q4 4 7 0m-15 4q2 3 4 0" fill="none"/>
+            <path d="M73 85h3m21 0h3" stroke="#f3bcb3" strokeWidth="3"/>
+            <path d="M83 93c2-6 15-4 13 3-1 5-15 3-13-3ZM96 95c1-6 13-5 13 1 0 5-14 5-13-1Z" fill="#fffaf4"/>
+        </g>
+        <path d="m104 43 5-1-3 7 6-1m-1-15 7-2-4 9 8-2" fill="none" stroke="#d8dfff" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6"/>
+    </svg>
+);
 const Shell: React.FC<{ children: React.ReactNode; bg: string }> = ({ children, bg }) => (
     <div className="absolute inset-0 z-[400] flex flex-col overflow-hidden text-white" style={{ background: bg }}>
         <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(120% 90% at 50% 50%, transparent 40%, rgba(0,0,0,0.55) 100%)' }} />
@@ -539,7 +537,7 @@ const TopBar: React.FC<{ onBack: () => void; right?: React.ReactNode }> = ({ onB
     // 之前用裸 env(safe-area-inset-top) 少让了状态栏那一段，返回键顶得太高。
     <div className="flex items-center justify-between px-4 shrink-0 pb-2 z-30"
         style={{ paddingTop: 'calc(var(--chrome-top) + 0.25rem)' }}>
-        <button onClick={onBack} className="w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-white/70 bg-white/[0.05] border border-white/[0.08] active:scale-90 transition">
+        <button aria-label="返回" onClick={onBack} className="w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-white/70 bg-white/[0.05] border border-white/[0.08] active:scale-90 transition">
             <CaretLeft size={18} weight="bold" />
         </button>
         <div className="flex justify-end min-w-[80px]">{right}</div>
@@ -551,7 +549,7 @@ const DreamPopup: React.FC<{ title: string; onClose: () => void; children: React
     ({ title, onClose, children, actions }) => (
     <div className="absolute inset-0 z-[60] flex items-center justify-center p-7" onClick={onClose}>
         <div className="absolute inset-0 bg-black/65 backdrop-blur-sm" />
-        <div className="relative w-full max-w-[300px] rounded-3xl border border-white/[0.12] p-5 animate-slide-up"
+        <div className="relative w-full max-h-full overflow-y-auto max-w-[300px] rounded-3xl border border-white/[0.12] p-5 animate-slide-up"
             style={{ background: 'linear-gradient(160deg, #1c1a28, #121019)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
             onClick={e => e.stopPropagation()}>
             <h3 className="text-[15px] font-semibold text-white text-center mb-2.5" style={{ fontFamily: SERIF }}>{title}</h3>
@@ -574,8 +572,12 @@ const isSameDay = (a: number, b: number): boolean => {
 /** 每个角色每天最多看到的梦境「种类」数 */
 const DREAM_DAILY_TYPE_CAP = 3;
 
-const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = ({ char, onExit }) => {
-    const { apiConfig, userProfile, updateCharacter, addToast } = useOS();
+const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void; onSettings?: () => void }> = ({ char, onExit, onSettings }) => {
+    const { apiPresets, userProfile, updateCharacter, addToast, characters } = useOS();
+    const [seed, setSeed] = useState('');
+    const [query, setQuery] = useState('');
+    const [favoritesOnly, setFavoritesOnly] = useState(false);
+    const [currentLogId, setCurrentLogId] = useState('');
 
     const [phase, setPhase] = useState<Phase>('idle');
     const [script, setScript] = useState<DreamScript | null>(null);
@@ -596,17 +598,35 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const [showHelp, setShowHelp] = useState(false);
     const [dayPrompt, setDayPrompt] = useState<'seen' | 'limit' | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<DreamLog | null>(null);
+    useEffect(() => () => clearLp(), []);
 
     const frags = script?.fragments || [];
-    const theme = THEMES[script?.archetype || 'starry'];
+    const theme = THEMES[script?.archetype || 'starry'] || THEMES.starry;
     const isDeepSleep = script?.archetype === 'deepsleep';
 
     const dreamSim = useDreamSim();
+    const apiIssue = nestApiIssue('dream', apiPresets);
+    useLocalBackHandler(() => {
+        if (confirmDelete) setConfirmDelete(null);
+        else if (showHelp) setShowHelp(false);
+        else if (dayPrompt) setDayPrompt(null);
+        else if (phase === 'collection' && boxReveal) setPhase('end');
+        else if (phase === 'archive' || phase === 'collection' || phase === 'end') setPhase('idle');
+        else onExit();
+        return true;
+    }, 65);
 
     // ----- generate（后台进行：生成期间用户可离开小屋，好了全局提示 + 深链回来）-----
     const start = useCallback(async (opts?: { override?: boolean }) => {
-        if (!apiConfig?.baseUrl || !apiConfig?.apiKey || !apiConfig?.model) {
-            addToast('请先在设置里配置 API', 'error'); return;
+        if (apiIssue) {
+            if (onSettings) onSettings();
+            else addToast(apiIssue, 'error');
+            return;
+        }
+        const pending = dreamSimStore.get();
+        if (pending.status === 'loading' || (pending.status === 'ready' && characters.some(c => c.id === pending.charId))) {
+            addToast(pending.charName + ' 有一场还未看完的梦', 'info');
+            return;
         }
         // 每日限制：一天原则上只看一个梦；重复生成会提醒，可「少管我！」强行再看；
         // 但同一天对同一角色最多只能看到 DREAM_DAILY_TYPE_CAP 种不同类型的梦。
@@ -623,6 +643,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         }
         setDayPrompt(null);
         const cid = char.id, cname = char.name;
+        setCurrentLogId('');
         savedRef.current = false; setRevealed(1); setBoxReveal(null);
         setPhase('loading');
         trackEvent('生成一场梦境');
@@ -632,7 +653,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         try {
             // 注意：不在 await 后直接 setState 播放，交给下方 consume effect 统一消费
             // （这样即使用户已离开、组件卸载，生成照常完成、全局指示条接管）
-            const s = await generateDreamScript({ char, userProfile, apiConfig, forcedArchetype: chosenArchetype });
+            const s = await generateDreamScript({ char, userProfile, apiPresets, seed, forcedArchetype: chosenArchetype });
             dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: s });
             addToast('梦已成形', 'success');
         } catch (e) {
@@ -640,12 +661,13 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             dreamSimStore.set({ status: 'error', charId: cid, charName: cname });
             addToast('梦没能成形，请重试', 'error');
         }
-    }, [apiConfig, char, userProfile, addToast, forcedArchetype]);
+    }, [apiIssue, apiPresets, char, userProfile, seed, addToast, forcedArchetype, onSettings, characters]);
 
     // ----- consume：把全局生成结果落到本地播放（含深链回来后的首次消费）-----
     useEffect(() => {
         if (dreamSim.status === 'ready' && dreamSim.charId === char.id && dreamSim.script) {
             savedRef.current = false; setBoxReveal(null);
+            setCurrentLogId(''); setSeed('');
             setScript(dreamSim.script); setRevealed(1); setPhase('play');
             dreamSimStore.reset();
         } else if (dreamSim.status === 'error' && dreamSim.charId === char.id) {
@@ -670,6 +692,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             script: s,
         };
 
+        setCurrentLogId(log.id);
         // 情绪 buff —— 与 PersonaSim 一致，仅在该角色开启了日程/情绪系统时写入
         const scheduleOn = isScheduleFeatureOn(char);
         const newBuff: CharacterBuff | null = (scheduleOn && s.buff?.label) ? {
@@ -685,7 +708,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
 
         let dispatchBuffs: CharacterBuff[] | null = null;
         updateCharacter(char.id, (cur) => {
-            const dreamLogs = [log, ...(cur.dreamLogs || [])].slice(0, 30);
+            const dreamLogs = keepDream(log, cur.dreamLogs);
             if (newBuff && s.buff) {
                 const existing = (cur.activeBuffs || []).filter(b => b.id !== newBuff.id);
                 const nextBuffs = [newBuff, ...existing].slice(0, 4);
@@ -724,7 +747,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     useEffect(() => {
         if (phase !== 'play' || !scrollRef.current) return;
         const el = scrollRef.current;
-        requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
+        const frame = requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
+        return () => cancelAnimationFrame(frame);
     }, [revealed, phase]);
 
     // 轻触：让下一片浮现；都浮现完则收束
@@ -736,10 +760,12 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const restart = () => { savedRef.current = true; setRevealed(1); setPhase('play'); trackEvent('重看一遍刚做完的梦'); };
 
     // ----- replay a saved dream -----
-    const replay = (s: DreamScript) => {
+    const replay = (log: DreamLog) => {
+        if (!log.script) return;
+        setCurrentLogId(log.id);
         savedRef.current = true; // 重看不再写库 / 不再叠 buff / 不再抽盲盒
         setBoxReveal(null);
-        setScript(s); setRevealed(1); setPhase('play');
+        setScript(log.script); setRevealed(1); setPhase('play');
     };
 
     // ----- 删除一页「梦的残页」（长按触发，走自定义确认弹窗，不用原生 confirm）-----
@@ -751,6 +777,12 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     };
 
     const dreamLogs = char.dreamLogs || [];
+    const currentLog = dreamLogs.find(log => log.id === currentLogId);
+    const toggleFavorite = (id: string) => {
+        updateCharacter(char.id, cur => ({
+            dreamLogs: (cur.dreamLogs || []).map(item => item.id === id ? { ...item, favorite: !item.favorite } : item),
+        }));
+    };
     const collectedCount = ALL_ARCHETYPES.filter(a => collection[a]).length;
 
     // 每日限制提醒弹窗（idle 与 end 两处都可能触发「再生成」，共用同一份）
@@ -781,49 +813,47 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                 <Ambient kind="stars" accent="#cdd6ff" />
                 <TopBar onBack={onExit} right={
                     <div className="flex items-center gap-2.5">
-                        <button onClick={() => { setPhase('collection'); trackEvent('打开梦境盲盒收藏册'); }} className="flex items-center gap-1 text-[11px] text-white/55 active:scale-95 transition">
-                            🐾 收藏册 <span className="tabular-nums opacity-70">{collectedCount}/{ALL_ARCHETYPES.length}</span>
-                        </button>
                         <button onClick={() => { setShowHelp(true); trackEvent('打开梦境规则说明'); }} aria-label="梦境规则"
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-white/55 bg-white/[0.05] border border-white/[0.1] active:scale-90 transition">
-                            <Question size={15} weight="bold" />
+                            className="h-9 px-3 rounded-full flex items-center justify-center gap-1.5 text-[12px] text-white/70 bg-white/[0.05] border border-white/[0.1] active:scale-90 transition">
+                            <Question size={15} /> 梦境规则
                         </button>
                     </div>
                 } />
-                <div className="flex-1 flex flex-col items-center justify-center px-9 text-center">
-                    <div className="relative mb-7">
-                        <MoonStars size={52} weight="light" style={{ color: '#cdd6ff' }} />
-                        <div className="absolute inset-0 blur-2xl rounded-full" style={{ background: '#cdd6ff44' }} />
-                    </div>
-                    <div className="text-[10px] tracking-[0.4em] uppercase mb-3" style={{ color: '#cdd6ff' }}>Dream Theater</div>
-                    <h1 className="text-[24px] font-light text-white leading-snug mb-4" style={{ fontFamily: SERIF }}>
-                        偷看一场<br />{char.name} 已经忘记的梦
+                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+                    <div className="min-h-full flex flex-col items-center justify-center px-6 py-5 pb-10 text-center">
+                    <SleepingCat />
+                    <div className="text-[10px] tracking-[0.35em] uppercase mt-1 mb-3 text-[#bcc6f7]">Dream Theater</div>
+                    <h1 className="text-[23px] font-light text-white leading-snug mb-3 break-words max-w-full" style={{ fontFamily: SERIF }}>
+                        {char.name} 的梦
                     </h1>
-                    <p className="text-[12px] text-white/45 leading-relaxed max-w-[270px] mb-1" style={{ fontFamily: SERIF }}>
-                        ta 睡着了。<br />
-                        梦不讲道理，也不必当真——<br />
-                        散落的画面、矛盾的时间、不可能的人。<br />
-                        看完，ta 不会记得，但你会。
+                    <p className="text-[13px] text-white/65 leading-loose max-w-[270px]" style={{ fontFamily: SERIF }}>
+                        嘘，轻一点。<br />
+                        有些梦，醒来就只有你记得。
                     </p>
+                    <label className="mt-7 w-full max-w-[288px] flex items-center gap-2 text-[#cdd6ff] text-left px-4 py-3.5 rounded-2xl bg-white/[0.05] border border-white/15 focus-within:border-[#cdd6ff]">
+                        <Sparkle size={17} className="shrink-0" weight="light" />
+                        <input aria-label="入梦关键词（选填）" maxLength={32} className="w-full min-w-0 bg-transparent outline-none text-base placeholder:text-[13px] placeholder:text-white/55"
+                            placeholder="留个意象，像风铃、夏夜…（选填）" value={seed} onChange={e => setSeed(e.target.value)} />
+                    </label>
 
-                    {phase === 'error' && (
+                    {phase === 'error' && !apiIssue && (
                         <div className="mt-5 text-[12px] text-rose-300/80">梦没能成形…… 再试一次？</div>
                     )}
 
                     <button onClick={() => start()}
-                        className="mt-9 w-full max-w-[280px] py-3.5 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition"
+                        className="mt-3 w-full max-w-[288px] py-3.5 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition"
                         style={{ background: '#cdd6ff', color: '#15121c' }}>
-                        <Eye size={16} weight="fill" /> {forcedArchetype ? `测试：${THEMES[forcedArchetype].label}` : '走进 ta 的梦'}
+                        <Eye size={16} weight="fill" /> {apiIssue && onSettings ? '选择梦境 API' : forcedArchetype ? `测试：${THEMES[forcedArchetype].label}` : '走进梦里'}
                     </button>
-                    <p className="text-[10px] text-white/25 mt-3 max-w-[250px] leading-relaxed">
-                        将读取 ta 的设定、记忆与最近的对话，编织成一场梦。可能需要一点时间。
+                    <p className="text-[11px] text-white/60 mt-3 max-w-[288px] leading-relaxed">
+                        {apiIssue || '从 TA 的设定、记忆和近来的对话里，拾取梦的碎片。'}
                     </p>
 
                     {/* 入口：盲盒收藏册 / 梦的残页 */}
-                    <div className="flex items-center gap-2.5 mt-7">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 mt-6">
                         <button onClick={() => { setPhase('collection'); trackEvent('打开梦境盲盒收藏册'); }}
                             className="flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[11px] border border-white/[0.1] bg-white/[0.04] text-white/75 active:scale-95 transition">
-                            🐾 盲盒收藏册 <span className="tabular-nums" style={{ color: '#cdd6ff' }}>{collectedCount}/{ALL_ARCHETYPES.length}</span>
+                            <PawPrint size={14} weight="fill" className="text-[#ffdeae]" /> 盲盒收藏册 <span className="tabular-nums" style={{ color: '#cdd6ff' }}>{collectedCount}/{ALL_ARCHETYPES.length}</span>
                         </button>
                         {dreamLogs.length > 0 && (
                             <button onClick={() => { setPhase('archive'); trackEvent('打开梦的残页存档'); }}
@@ -861,6 +891,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                             </p>
                         </div>
                     )}
+                    </div>
                 </div>
 
                 {/* 规则说明（右上角 ? 按钮） */}
@@ -872,7 +903,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                             <p>· 但同一天对同一个人，最多只能看到 <b className="text-white/80">{DREAM_DAILY_TYPE_CAP} 种</b>不同类型的梦——看满了就明天再来。</p>
                             <p>· 一共有 <b className="text-white/80">{ALL_ARCHETYPES.length}</b> 种梦，其中含 <b style={{ color: '#ffe08a' }}>1 个隐藏款 · 深眠</b>，小概率才会遇到。</p>
                             <p>· 做完一场梦会抽到对应的梦境小猫，集进收藏册。</p>
-                            <p>· ta 不会记得这些梦，但醒来会残留一层说不清的情绪。「梦的残页」里可长按删除某一页。</p>
+                            <p>· 意象偶尔会悄悄入梦。梦呓只在梦里听得到，醒来后只留下一点情绪。</p>
+                            <p>· 「梦的残页」保留最近 30 页，收藏的会另外留下。长按一页可撕掉。</p>
                         </div>
                     </DreamPopup>
                 )}
@@ -887,37 +919,57 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     //  ARCHIVE — 梦的残页
     // ========================================================
     if (phase === 'archive') {
+        const shown = findDreams(dreamLogs, query, favoritesOnly);
         return (
             <Shell bg={THEMES.starry.bg}>
                 <Ambient kind="stars" accent="#cdd6ff" />
                 <TopBar onBack={() => setPhase('idle')} />
                 <div className="px-7 pb-3 shrink-0">
                     <h2 className="text-[18px] font-light text-white" style={{ fontFamily: SERIF }}>梦的残页</h2>
-                    <p className="text-[11px] text-white/40 mt-1 leading-relaxed">那些你偷看到、而 ta 早已忘记的梦。<span className="text-white/30">长按一页可撕掉。</span></p>
+                    <p className="text-[11px] text-white/60 mt-1 leading-relaxed">保留最近 30 页和所有收藏。长按一页可撕掉。</p>
+                    <div className="flex gap-2 mt-4">
+                        <label className="flex items-center gap-2 rounded-xl bg-white/[.06] py-2 px-3 flex-1 min-w-0">
+                            <MagnifyingGlass className="text-white/65 shrink-0" size={16} />
+                            <input type="search" aria-label="搜索梦境" placeholder="找标题、意象或片段"
+                                value={query} onChange={e => setQuery(e.target.value)}
+                                className="bg-transparent w-full outline-none min-w-0 text-base placeholder:text-sm placeholder:text-white/55" />
+                        </label>
+                        <button aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)}
+                            className="px-3 text-xs flex gap-1.5 items-center rounded-xl border border-white/15"
+                            style={favoritesOnly ? { color: '#ffde95', background: '#ffde9518' } : { color: '#d9dcfb' }}>
+                            <Star weight={favoritesOnly ? 'fill' : 'regular'} size={15} /> 只看收藏
+                        </button>
+                    </div>
                 </div>
                 <div className="flex-1 overflow-y-auto no-scrollbar px-6 pb-10 space-y-3">
-                    {dreamLogs.map(log => {
+                    {!shown.length && <p className="py-14 text-center text-sm text-white/65">{query.trim() ? '没有找到这场梦' : favoritesOnly ? '还没有收藏的梦' : '残页收进了夜色里'}</p>}
+                    {shown.map(log => {
                         const lt = THEMES[log.archetype] || THEMES.starry;
                         return (
-                            <button key={log.id}
-                                onClick={() => { if (lpFiredRef.current) { lpFiredRef.current = false; return; } trackEvent('重看一场存档梦境'); log.script && replay(log.script); }}
+                            <div className="relative" key={log.id}>
+                            <button
+                                onClick={() => { if (lpFiredRef.current) { lpFiredRef.current = false; return; } trackEvent('重看一场存档梦境'); replay(log); }}
                                 disabled={!log.script}
                                 onContextMenu={(e) => { e.preventDefault(); setConfirmDelete(log); }}
                                 onTouchStart={() => { lpFiredRef.current = false; clearLp(); lpTimerRef.current = window.setTimeout(() => { lpFiredRef.current = true; setConfirmDelete(log); }, 500); }}
                                 onTouchMove={clearLp}
                                 onTouchEnd={clearLp}
+                                onTouchCancel={clearLp}
                                 className="w-full text-left rounded-2xl p-4 border border-white/[0.07] bg-white/[0.03] active:scale-[0.99] transition disabled:opacity-60"
                                 style={{ boxShadow: `0 6px 30px ${lt.accent}10` }}>
-                                <div className="flex items-center justify-between mb-1.5">
+                                <div className="flex items-center justify-between mb-1.5 pr-8">
                                     <span className="text-[9px] px-2 py-0.5 rounded-full tracking-wider" style={{ color: lt.accent, background: `${lt.accent}1f` }}>
                                         {lt.label}
                                     </span>
-                                    <span className="text-[9px] text-white/30 tabular-nums">
+                                    <span className="text-[10px] text-white/60 tabular-nums">
                                         {new Date(log.timestamp).toLocaleString('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                                     </span>
                                 </div>
                                 <div className="text-[15px] font-light text-white mb-1" style={{ fontFamily: SERIF }}>{log.title || '无题的梦'}</div>
                                 {log.afterglow && <p className="text-[12px] text-white/55 leading-relaxed" style={{ fontFamily: SERIF }}>{log.afterglow}</p>}
+                                {!!log.script?.keywords?.length && (
+                                    <p className="mt-2 text-xs text-[#cdd6ff] break-words">{log.script.keywords.map(k => '#' + k).join('　')}</p>
+                                )}
                                 {log.buff?.label && (
                                     <div className="inline-flex items-center gap-1.5 mt-2.5 px-2.5 py-1 rounded-full border text-[10px]"
                                         style={{ borderColor: `${log.buff.color || lt.accent}55`, color: 'rgba(255,255,255,0.8)', background: `${log.buff.color || lt.accent}14` }}>
@@ -925,13 +977,20 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                                     </div>
                                 )}
                             </button>
+                            <button type="button" aria-label={(log.favorite ? '取消收藏' : '收藏') + (log.title || '无题的梦')}
+                                aria-pressed={!!log.favorite} onClick={() => toggleFavorite(log.id)}
+                                className="absolute right-1 top-1 w-10 h-10 flex items-center justify-center active:scale-95"
+                                style={{ color: log.favorite ? '#ffde95' : '#cdd6ff99' }}>
+                                <Star weight={log.favorite ? 'fill' : 'regular'} size={19} />
+                            </button>
+                            </div>
                         );
                     })}
                 </div>
 
                 {/* 删除残页 · 自定义确认弹窗（不用浏览器原生 confirm）*/}
                 {confirmDelete && (
-                    <DreamPopup title="撕掉这页梦？" onClose={() => setConfirmDelete(null)}
+                    <DreamPopup title={confirmDelete.favorite ? '撕掉这页收藏的梦？' : '撕掉这页梦？'} onClose={() => setConfirmDelete(null)}
                         actions={<>
                             <button onClick={() => setConfirmDelete(null)} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-white/70 bg-white/[0.06] border border-white/[0.1]">留着</button>
                             <button onClick={() => handleDeleteLog(confirmDelete)} className="flex-1 py-2.5 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5" style={{ background: '#e5566b' }}><Trash size={13} weight="bold" /> 撕掉</button>
@@ -1054,13 +1113,26 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         return (
             <Shell bg={theme.bg}>
                 <Ambient kind={theme.ambient} accent={theme.accent} />
-                <div className="flex-1 flex flex-col items-center justify-center px-9 text-center animate-fade-in">
+                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+                <div className="min-h-full flex flex-col items-center justify-center px-6 text-center animate-fade-in pb-12" style={{ paddingTop: 'calc(var(--chrome-top) + 1rem)' }}>
                     <MoonStars size={isDeepSleep ? 28 : 26} weight="light" className="text-white/30 mb-5" />
                     <div className="text-[10px] tracking-[0.3em] uppercase text-white/35 mb-3">{isDeepSleep ? '一夜无梦' : '梦醒了'}</div>
                     <h2 className="text-[21px] font-light text-white mb-3" style={{ fontFamily: SERIF }}>{script?.title || (isDeepSleep ? '深眠' : '无题的梦')}</h2>
                     <div className="text-[10px] mb-4 px-3 py-1 rounded-full" style={{ color: theme.accent, background: `${theme.accent}1f` }}>{theme.label}</div>
                     {script?.afterglow && (
                         <p className="text-[14px] text-white/65 leading-loose max-w-[280px]" style={{ fontFamily: SERIF }}>{script.afterglow}</p>
+                    )}
+
+                    {!!script?.keywords?.length && (
+                        <p className="text-[12px] mt-3 break-words max-w-full" style={{ color: theme.accent }}>{script.keywords.map(k => '#' + k).join('　')}</p>
+                    )}
+                    {currentLog && (
+                        <button type="button" aria-pressed={!!currentLog.favorite} onClick={() => toggleFavorite(currentLog.id)}
+                            className="mt-4 px-4 py-2 rounded-full border border-white/15 text-[12px] flex gap-2 items-center active:scale-95"
+                            style={{ color: currentLog.favorite ? '#ffde95' : 'white' }}>
+                            <Star size={15} weight={currentLog.favorite ? 'fill' : 'regular'} />
+                            {currentLog.favorite ? '已收藏' : '收藏这场梦'}
+                        </button>
                     )}
 
                     {script?.buff?.label && isScheduleFeatureOn(char) && (
@@ -1094,8 +1166,8 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                         </div>
                     )}
 
-                    <p className="text-[10px] text-white/30 mt-6 max-w-[260px] leading-relaxed">
-                        ta 醒来后不会记得这场梦，<br />但梦与小猫，都被你悄悄收下了。
+                    <p className="text-[11px] text-white/55 mt-6 max-w-[260px] leading-relaxed">
+                        TA 醒来后不会记得这场梦，<br />但梦与小猫，都被你悄悄收下了。
                     </p>
 
                     <div className="flex gap-3 mt-6">
@@ -1103,10 +1175,14 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
                             <ArrowClockwise size={14} /> 再看一遍
                         </button>
                         <button onClick={() => start()} className="px-5 py-2.5 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 active:scale-95 transition" style={{ background: theme.accent, color: '#15121c' }}>
-                            <MoonStars size={14} weight="fill" /> 再做一个梦
+                            <MoonStars size={14} weight="fill" /> {apiIssue && onSettings ? '选择梦境 API' : '再做一个梦'}
                         </button>
                     </div>
-                    <button onClick={onExit} className="mt-4 text-[11px] text-white/30">离开</button>
+                    <div className="mt-4 flex gap-6 text-xs text-white/65">
+                        <button onClick={() => setPhase('archive')} className="py-2">梦的残页</button>
+                        <button onClick={onExit} className="py-2">离开</button>
+                    </div>
+                </div>
                 </div>
                 {/* 「再做一个梦」也会触发每日限制提醒 */}
                 {dayPromptPopups}
@@ -1137,21 +1213,27 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             <Ambient kind={theme.ambient} accent={theme.accent} />
 
             {/* exit（放弃，不收束） */}
-            <button onClick={onExit} className="absolute top-0 left-0 m-3 w-9 h-9 rounded-full flex items-center justify-center text-white/40 bg-white/[0.04] border border-white/[0.06] active:scale-90 transition z-30"
-                style={{ marginTop: 'max(0.75rem, calc(env(safe-area-inset-top, 0px) + 0.5rem))' }}>
+            <button onClick={onExit} aria-label="退出这场梦" className="absolute top-0 left-0 m-3 w-9 h-9 rounded-full flex items-center justify-center text-white/40 bg-white/[0.04] border border-white/[0.06] active:scale-90 transition z-30"
+                style={{ marginTop: 'calc(var(--chrome-top) + 0.5rem)' }}>
                 <X size={16} />
             </button>
 
             {/* 拼贴画布：轻触让下一片浮现；可上下滚动回看 */}
             <div ref={scrollRef} onClick={revealNextOrFinish}
                 className="flex-1 relative z-10 overflow-y-auto no-scrollbar select-none">
-                <div className="min-h-full flex flex-col px-7 pt-20 pb-44">
+                <div className="min-h-full flex flex-col px-7 pb-44" style={{ paddingTop: 'calc(var(--chrome-top) + 4rem)' }}>
                     {frags.slice(0, revealed).map((f, i) => (
                         <CollageItem key={i} frag={f} theme={theme} index={i} />
                     ))}
                     {revealed >= frags.length && (
                         <div className="self-center mt-14 mb-4 flex flex-col items-center gap-3 animate-fade-in">
-                            <span className="text-white/25 tracking-[0.45em] text-[11px]" style={{ fontFamily: SERIF }}>梦在这里散了</span>
+                            {script?.murmur && (
+                                <div className="mb-9 max-w-[260px] text-center" style={{ fontFamily: SERIF }}>
+                                    <div className="text-[11px] text-white/55 tracking-widest mb-3">{char.name} 的梦呓</div>
+                                    <p className="text-[17px] leading-relaxed break-words" style={{ color: theme.accent }}>「{script.murmur}」</p>
+                                </div>
+                            )}
+                            <span className="text-white/45 tracking-[0.45em] text-[11px]" style={{ fontFamily: SERIF }}>梦在这里散了</span>
                             <button onClick={(e) => { e.stopPropagation(); finishDream(); }}
                                 className="px-6 py-2.5 rounded-full text-[12px] font-semibold active:scale-95 transition"
                                 style={{ background: theme.accent, color: '#15121c' }}>醒来</button>
@@ -1161,13 +1243,13 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             </div>
 
             {/* 底部：进度 + 提示 + 醒来（纯轻触推进，无自动播放） */}
-            <div className="shrink-0 z-30 px-6 pb-7 pt-2 bg-gradient-to-t from-black/40 to-transparent">
+            <div className="shrink-0 z-30 px-6 pt-2 bg-gradient-to-t from-black/40 to-transparent" style={{ paddingBottom: 'max(1.75rem, var(--safe-bottom))' }}>
                 <div className="h-[2px] rounded-full bg-white/[0.06] overflow-hidden mb-3">
                     <div className="h-full rounded-full transition-all duration-700" style={{ width: `${(revealed / Math.max(1, frags.length)) * 100}%`, background: `${theme.accent}88` }} />
                 </div>
                 <div className="flex items-center justify-between">
                     <button onClick={(e) => { e.stopPropagation(); finishDream(); }} className="text-[11px] text-white/45 active:scale-95">醒来</button>
-                    <span className={`text-[10px] text-white/25 transition-opacity duration-1000 ${revealed > 2 ? 'opacity-0' : 'opacity-100'}`}>轻触，让梦一片片浮现</span>
+                    <span className={`text-[10px] text-white/25 transition-opacity duration-1000 ${revealed > 2 || revealed >= frags.length ? 'opacity-0' : 'opacity-100'}`}>轻触，让梦一片片浮现</span>
                     <span className="text-[10px] text-white/25 tabular-nums">{Math.min(revealed, frags.length)}/{frags.length}</span>
                 </div>
             </div>

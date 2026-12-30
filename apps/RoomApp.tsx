@@ -1,18 +1,22 @@
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+import { NestLobby, NestRoomControls, NestSettings, useNestClock, type NestPanel } from './Nest';
+import { loadNestLife, loadNestPresence, type NestLife, type NestGift } from '../utils/nestLife';
+import { nestGiftIcon, nestGiftId, nestRoomPrompt, readNestRoom } from '../utils/nestRoom';
+import { nestApiIssue, requestNest, nestMemoryContext } from '../utils/nestApi';
+import { nestVisitPrompt, saveNestForecast } from '../utils/nestVisit';
+import { isChatPreviewMessage } from '../utils/chatMessageVisibility';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { RoomItem, CharacterProfile, RoomTodo, RoomNote, DailySchedule, AppID } from '../types';
-import ScheduleCard from '../components/schedule/ScheduleCard';
+import { RoomItem, CharacterProfile, RoomNote, DailySchedule, AppID } from '../types';
 import { ContextBuilder } from '../utils/context';
-import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { processImageToBlob } from '../utils/file';
 import { putImageBlob, useBlobRefUrl, isBlobRef, migrateDataUrlToRef, resolveBlobRefsDeep } from '../utils/blobRef';
 import TokenImg from '../components/os/TokenImg';
 import Modal from '../components/os/Modal';
-import { safeResponseJson, extractJson } from '../utils/safeApi';
-import { Door, Sparkle, Image, GearSix, Camera, MoonStars, ArrowUUpLeft, ArrowUUpRight, CopySimple, Images, Eye, EyeSlash } from '@phosphor-icons/react';
+import { Door, Sparkle, Image, GearSix, Camera, ArrowUUpLeft, ArrowUUpRight, CopySimple, Images, Eye, EyeSlash } from '@phosphor-icons/react';
 import { FURNITURE_ICONS } from '../utils/furnitureIcons';
 const Home3DView = React.lazy(() => import('./room3d/Home3DSetupEntry'));
 import WorldHomeApp from './WorldHomeApp';
@@ -31,25 +35,6 @@ import { readShareText } from '../utils/pngShare';
 
 const TWEMOJI_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72';
 const twemojiUrl = (codepoint: string) => `${TWEMOJI_BASE}/${codepoint}.png`;
-
-/** 拜访小屋卡片的柔色底（按序循环，营造每个房间各有色调的奇幻感）。 */
-const ROOM_CARD_TINTS = [
-    'linear-gradient(180deg,rgba(120,92,170,.42),rgba(34,26,62,.6))',
-    'linear-gradient(180deg,rgba(70,80,135,.42),rgba(26,28,56,.62))',
-    'linear-gradient(180deg,rgba(150,132,192,.4),rgba(52,42,86,.6))',
-    'linear-gradient(180deg,rgba(110,150,200,.4),rgba(34,52,86,.6))',
-    'linear-gradient(180deg,rgba(132,96,176,.42),rgba(46,30,78,.6))',
-    'linear-gradient(180deg,rgba(70,64,92,.46),rgba(24,22,40,.64))',
-];
-/** 浅色（小小窝/家园分区）卡片柔色底——粉/薰衣草/浅蓝渐变。 */
-const ROOM_CARD_TINTS_LIGHT = [
-    'linear-gradient(180deg,rgba(250,212,228,.85),rgba(242,228,246,.8))',
-    'linear-gradient(180deg,rgba(232,228,248,.85),rgba(242,238,250,.8))',
-    'linear-gradient(180deg,rgba(226,216,246,.85),rgba(238,230,249,.8))',
-    'linear-gradient(180deg,rgba(212,230,247,.85),rgba(234,240,250,.8))',
-    'linear-gradient(180deg,rgba(226,212,245,.85),rgba(238,228,249,.8))',
-    'linear-gradient(180deg,rgba(234,231,242,.88),rgba(242,240,247,.82))',
-];
 
 // --- 1. 免版权贴纸素材库 (Sticker Library) ---
 // 使用手绘 SVG 图标替代 Twemoji，更精致的视觉体验
@@ -311,7 +296,7 @@ const renderNotebookContent = (text: string) => {
 };
 
 const RoomApp: React.FC = () => {
-    const { activeApp, closeApp, openApp, characters, characterGroups, activeCharacterId, setActiveCharacterId, updateCharacter, apiConfig, addToast, userProfile } = useOS();
+    const { activeApp, closeApp, openApp, characters, characterGroups, activeCharacterId, setActiveCharacterId, updateCharacter, apiPresets, addToast, userProfile } = useOS();
 
     // 桌面主题的「进小屋意图」：惰性读取（不清空，consume 在下方 effect），首帧就落到
     // 目标视图，避免闪一下 select 页。真正的应用（进房间/开梦境/切角色）在 effect 里做。
@@ -338,13 +323,13 @@ const RoomApp: React.FC = () => {
     const [items, setItems] = useState<RoomItem[]>([]);
     
     // Extended State
-    const [todaysTodo, setTodaysTodo] = useState<RoomTodo | null>(null);
+    const [life, setLife] = useState<NestLife>();
+    const [panel, showPanel] = useState<NestPanel>(null);
+    const [stealth, setStealth] = useState(false);
+    const visitSequence = useRef(0);
+    const generating = useRef(false);
     const [notebookEntries, setNotebookEntries] = useState<RoomNote[]>([]);
-    const [showSidebar, setShowSidebar] = useState(false);
-    const [activePanel, setActivePanel] = useState<'todo' | 'notebook' | 'schedule'>('todo');
     const [roomSchedule, setRoomSchedule] = useState<DailySchedule | null>(null);
-    const [notebookPage, setNotebookPage] = useState(0);
-
     // UI State
     const [isInitializing, setIsInitializing] = useState(false);
     const [initStatusText, setInitStatusText] = useState('正在推开房门...');
@@ -510,27 +495,61 @@ const RoomApp: React.FC = () => {
     const getVirtualDay = (c?: CharacterProfile | null): string =>
         getVirtualDayKey(nowInTimeZone(resolveCharTimeZone(c)));
 
-    // Calculate Time Gap - Duplicated logic from other apps for self-containment
-    const getTimeGapHint = (lastMsgTimestamp: number | undefined): string => {
-        if (!lastMsgTimestamp) return '这是初次见面。';
-        const now = Date.now();
-        const diffMs = now - lastMsgTimestamp;
-        const diffMins = Math.floor(diffMs / (1000 * 60));
-        const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-        const diffDays = Math.floor(diffHours / 24);
+    const inRoom = viewState === 'room' && activeApp === AppID.Room;
+    const tick = useNestClock(inRoom);
+    const currentLife = life?.charId === char?.id ? life : undefined;
+    const quiet = stealth || !!currentLife?.presence.canSneak || currentLife?.presence.status === 'sleep';
+    const currentDay = getVirtualDay(char);
+    const roomOwner = useRef<string | undefined>(undefined);
+    const [roomEntry, setRoomEntry] = useState(0);
 
-        if (diffMins < 5) return '你们刚刚还在聊天。';
-        if (diffMins < 60) return `距离上次互动只有 ${diffMins} 分钟。`;
-        if (diffHours < 24) return `距离上次互动已经过了 ${diffHours} 小时。`;
-        return `距离上次互动已经过了 ${diffDays} 天。`;
-    };
+    // Only a selected apartment needs the diary, meal, plan and gift stores.
+    useEffect(() => {
+        if (!inRoom || !char || roomOwner.current !== char.id) return;
+        let live = true;
+        Promise.all([loadNestLife(char), getDailyScheduleForChar(char), DB.getRoomNotes(char.id)])
+            .then(([snapshot, schedule, notes]) => {
+                if (!live || roomOwner.current !== char.id) return;
+                setLife(snapshot);
+                setRoomSchedule(schedule);
+                setNotebookEntries(notes.sort((a, b) => b.timestamp - a.timestamp));
+                if (!snapshot.presence.canSneak) setStealth(false);
+            }).catch(() => { if (live) addToast('部分生活记录暂时没有读到', 'error'); });
+        return () => { live = false; };
+    }, [inRoom, roomEntry, char?.id, char?.customTimezone, char?.customTimezoneEnabled, char?.scheduleFeatureEnabled, char?.scheduleStyle, char?.lastRoomDate, tick, panel]);
 
-    // --- 1. Selection & Initialization ---
+    useEffect(() => {
+        if (!char || char.lastRoomDate !== currentDay) {
+            setRoomDescriptions({});
+            setAiBubble({ text: '', visible: false });
+        }
+    }, [currentDay, char?.id]);
 
-    const handleEnterRoom = async (c: CharacterProfile) => {
+    const handleEnterRoom = async (c: CharacterProfile, sneak = false) => {
+        const sequence = ++visitSequence.current;
+        const place = await loadNestPresence(c).catch(() => undefined);
+        if (sequence !== visitSequence.current) return;
+        if (sneak && !place?.canSneak) {
+            addToast('TA 的行程有变化，等确认外出再悄悄来吧', 'info');
+            return;
+        }
+        roomOwner.current = c.id;
+        setRoomEntry(sequence);
+        setStealth(sneak);
+        setLife(place ? { charId: c.id, presence: place, traces: [], gifts: [] } : undefined);
+        setRoomSchedule(null);
+        showPanel(sneak ? 'visit' : null);
+        setMode('view');
+        setSelectedItemId(null);
+        setObservationText('');
+        setShowRefreshConfirm(false);
+        setShowActorArtModal(false);
+        setShowDevModal(false);
+        setLastPrompt('');
+        setNotebookEntries([]);
+        setActorState({ x: 50, y: 75, action: 'idle' });
         setActiveCharacterId(c.id);
         setViewState('room');
-        
         // Load Items: Priority -> Character Config > Sully Defaults > Generic Defaults
         let loadedItems = c.roomConfig?.items;
         
@@ -544,7 +563,7 @@ const RoomApp: React.FC = () => {
             } else {
                 loadedItems = [];
                 const dismissed = localStorage.getItem(`${SAMPLE_ROOM_DISMISS_PREFIX}${c.id}`) === '1';
-                setShowSampleRoomOffer(!dismissed);
+                setShowSampleRoomOffer(!dismissed && !sneak);
             }
         } else {
             setShowSampleRoomOffer(false);
@@ -552,47 +571,22 @@ const RoomApp: React.FC = () => {
         
         setItems(loadedItems || []);
         
-        const today = getVirtualDay(c);
-        const hasCache = c.lastRoomDate === today && c.savedRoomState;
-
-        if (hasCache && c.savedRoomState) {
-            setRoomDescriptions(c.savedRoomState.items || {});
-            setAiBubble({ text: c.savedRoomState.welcomeMessage || "...", visible: true });
-            
-            const existingTodo = await DB.getRoomTodo(c.id, today);
-            const existingNotes = await DB.getRoomNotes(c.id);
-            // 日程与房间里的“今天”统一跟随角色时区；旧手机日期 key 会由读取层安全迁移。
-            const existingSchedule = await getDailyScheduleForChar(c);
-            setTodaysTodo(existingTodo);
-            setNotebookEntries(existingNotes.sort((a, b) => b.timestamp - a.timestamp));
-            setRoomSchedule(existingSchedule);
-
-            addToast('已恢复今日房间状态', 'info');
-        } else {
-            // 不在进门时阻塞生成——直接进屋（否则用户要干等很久才进得来）。
-            // 今天的房间内容交给用户进屋后点「更新这一天」再生成；
-            // 这里只把聊天期间可能已生成的 todo / 随笔 / 日程读出来填上。
-            const existingTodo = await DB.getRoomTodo(c.id, today);
-            const existingNotes = await DB.getRoomNotes(c.id);
-            const existingSchedule = await getDailyScheduleForChar(c);
-            setTodaysTodo(existingTodo);
-            setNotebookEntries(existingNotes.sort((a, b) => b.timestamp - a.timestamp));
-            setRoomSchedule(existingSchedule);
-            setRoomDescriptions({});
-            setAiBubble({ text: '', visible: false });
-        }
+        const cached = c.lastRoomDate === getVirtualDay(c) ? c.savedRoomState : undefined;
+        setRoomDescriptions(cached?.items || {});
+        const greeting = !sneak && !place?.canSneak && place?.status !== 'sleep' && cached?.welcomeMessage;
+        setAiBubble({ text: greeting || '', visible: !!greeting });
     };
 
     const handleForceRefresh = () => {
         setShowRefreshConfirm(false);
         if (char) {
-            initializeRoomState(char, items, true);
+            initializeRoomState(char, items);
         }
     };
 
     // 「更新这一天」：进屋后由用户主动触发今日房间生成（首次生成无需二次确认）
     const handleGenerateToday = () => {
-        if (char) initializeRoomState(char, items, true);
+        if (char) initializeRoomState(char, items);
         trackEvent('生成今天的房间');
     };
 
@@ -620,6 +614,8 @@ const RoomApp: React.FC = () => {
             const isInitial = initial; initial = false;
             const intent = roomLaunch.consume();
             if (!intent) return;
+            ++visitSequence.current;
+            showPanel(null);
             launchedFromDesktopRef.current = true;
             const tab = intent.tab || 'room';
             setHomeTab(tab); setShowDream(false); setWorldHomeFull(false);
@@ -640,278 +636,59 @@ const RoomApp: React.FC = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [characters]);
 
-    // Fallback Initialization: Used when main generation fails due to Safety Block
-    const initializeFallback = async (c: CharacterProfile) => {
-
-        try {
-            console.warn("Triggering Room Fallback Initialization");
-            const characterContextInput = { char: c, user: userProfile, includeDetailedMemories: false };
-
-            const fallbackPrompt = `\n\nTask: User entered your room. Just say hello. JSON: { "welcomeMessage": "..." }`;
-            
-            const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ 
-                    model: apiConfig.model, 
-                    messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: "user", content: fallbackPrompt }])),
-                    temperature: 0.5,
-                    max_tokens: 8000 // Keep it tiny
-                })
-            });
-
-            if (response.ok) {
-                const data = await safeResponseJson(response);
-                const rawContent = data.choices?.[0]?.message?.content || '';
-
-                // 简化版只要一句欢迎语。先鲁棒地抽 JSON；抽不出就直接把纯文本当欢迎语
-                // ——模型常常直接回一句「你好呀～」而不裹 JSON，这本身就是完美的欢迎语，
-                // 没必要因为「不是合法 JSON」就整个失败降级成 (...)。
-                const parsed = extractJson(rawContent);
-                const cleanText = rawContent.replace(/```json/gi, '').replace(/```/g, '').trim();
-                const welcomeMessage =
-                    (parsed && typeof parsed.welcomeMessage === 'string' && parsed.welcomeMessage.trim())
-                        ? parsed.welcomeMessage.trim()
-                        : (cleanText.slice(0, 200) || "...");
-
-                const todayStr = getVirtualDay(c);
-                setAiBubble({ text: welcomeMessage, visible: true });
-                // Use generic descriptions for items in fallback mode
-                const fallbackItems: Record<string, any> = {};
-                items.forEach(i => { fallbackItems[i.id] = { description: `This is a ${i.name}.`, reaction: "..." }; });
-                setRoomDescriptions(fallbackItems);
-
-                updateCharacter(c.id, {
-                    lastRoomDate: todayStr,
-                    savedRoomState: {
-                        actorStatus: "Idling...",
-                        welcomeMessage,
-                        items: fallbackItems,
-                        actorAction: 'idle'
-                    }
-                });
-                addToast("这次房间没完全生成好，先用了简化版，可稍后重试。", "info");
-            } else {
-                throw new Error(`Fallback API Error ${response.status}`);
-            }
-        } catch (e) {
-            console.error("Fallback Failed", e);
-            // 连简化版都彻底失败（网络/接口错误）：给个柔和的兜底气泡，别只显示冷冰冰的 (...)
-            setAiBubble({ text: "（似乎有点走神……过会儿再来看看吧）", visible: true });
-        } finally {
-            setIsInitializing(false);
-        }
-    };
-
-    const initializeRoomState = async (c: CharacterProfile, currentItems: RoomItem[], force: boolean = false) => {
-
-        // 不能静默 return：API 配置缺失时「更新这一天」会变成点了毫无反应的死按钮
-        // （用户现场：localStorage 被清 → os_api_config 丢失 → 此处静默退出）。
-        if (!apiConfig?.baseUrl || !apiConfig?.apiKey) {
-            addToast('请先在设置里配置 API（生成今日房间需要调用模型）', 'error');
+    // This is the only model request for a room. Returning home, looking around and leaving a trace are local.
+    const initializeRoomState = async (c: CharacterProfile, currentItems: RoomItem[]) => {
+        if (generating.current || roomOwner.current !== c.id) return;
+        const issue = nestApiIssue('room', apiPresets);
+        if (issue) {
+            showPanel('settings');
+            addToast(issue, 'info');
             return;
         }
-
+        generating.current = true;
+        const sequence = visitSequence.current;
         setIsInitializing(true);
-        const loadingTexts = [`正在打扫${c.name}的房间...`, "正在整理思绪...", "正在擦拭家具...", "正在生成全部物品记忆..."];
-        let textIdx = 0;
-        const textInterval = setInterval(() => {
-            setInitStatusText(loadingTexts[textIdx % loadingTexts.length]);
-            textIdx++;
-        }, 1200);
-
+        setInitStatusText('正在翻开 ' + c.name + ' 的一天…');
         try {
-            const todayStr = getVirtualDay(c);
-            // 时间一律按角色自己的时区读（没开自定义时区就是本机）。
-            // 必须和 buildCoreContext 注入的「当前时间」同源：那边早就按角色时区折算了，
-            // 这里再塞一份本机时间就等于在同一个 prompt 里给了模型两个互相矛盾的钟。
-            const charTz = resolveCharTimeZone(c);
-            const now = nowInTimeZone(charTz);
-            const nowTimeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            const nowDateStr = now.toLocaleDateString();
-            const tzSuffix = charTz ? `（你所在时区：${tzLabel(charTz)}，这是你那边的当地时间）` : '';
-            
-            let existingTodo = await DB.getRoomTodo(c.id, todayStr);
-            const existingNotes = await DB.getRoomNotes(c.id);
-            const existingSchedule = await getDailyScheduleForChar(c);
-            setNotebookEntries(existingNotes.sort((a, b) => b.timestamp - a.timestamp));
-            setRoomSchedule(existingSchedule);
-            
-            const shouldGenerateTodo = !existingTodo;
-            if (existingTodo) {
-                setTodaysTodo(existingTodo);
-            }
-
-            const recentMsgs = await loadCharacterContextMessages(c);
-            // Increased context from 20 to 50
-            const chatContext = recentMsgs.map(m => {
-                const role = m.role === 'user' ? '用户' : c.name;
-                return `${role}: ${m.content.substring(0, 50)}`; 
-            }).join('\n');
-
-            // Time Gap Calculation
-            const lastMsg = recentMsgs[recentMsgs.length - 1];
-            const timeGapHint = getTimeGapHint(lastMsg?.timestamp);
-
-            await injectMemoryPalace(c, recentMsgs);
-            const characterContextInput = { char: c, user: userProfile, includeDetailedMemories: true };
-
-
-            // DEBUG FIX: Sanitize and truncate interactables context to prevent huge Base64 leakage
-            const interactables = currentItems.filter(i => i.isInteractive).map(i => ({
-                id: i.id,
-                name: i.name,
-                context: (i.descriptionPrompt || '').substring(0, 200)
-            }));
-
-            let prompt = `
-
-### [Environment Context - Critical]
-**当前现实时间**: ${nowDateStr} ${nowTimeStr}${tzSuffix}
-**与用户上次互动距离现在**: ${timeGapHint}
-**最近互动记录 (Latest 50)**:
-${chatContext}
-
-### [Room Initialization - Batch Generation]
-用户进入了**你的**房间。请一次性生成房间的状态、物品交互文本，以及（如果需要）你今天的计划和随笔。
-
-### 1. 房间状态 (Status)
-- **ActorStatus**: 你现在在房间里做什么？(请严格基于当前时间${nowTimeStr}和时间差${timeGapHint}来推断。如果是深夜可能在睡觉，如果很久没见可能在发呆。)
-- **Welcome**: 看到用户进来，你第一句话说什么？(请结合时间差：如果很久没见，是惊讶、想念还是生气？)
-
-### 2. 物品交互 (Items)
-房间里有以下物品：
-${JSON.stringify(interactables)}
-
-请为**每一个**物品生成：
-- **Description**: 旁白视角的物品外观/状态描写。
-- **Reaction**: 当用户查看这个物品时，你(角色)的吐槽或反应。
-
-### 3. [OPTIONAL] 今日待办清单 (Daily To-Do)
-${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽略此项)` : `(系统: 请生成 3-5 条你今天打算做的事。)`}
-
-### 4. 记事簿随笔 (Notebook Entry)
-请在你的私密记事簿上写点什么。
-**要求**：
-1. **风格多变**：可以是刚写的歌词、随笔感悟、心情记录、或者是一首短诗、一份购物清单。
-2. **严禁代码**：**严禁**生成代码块(Code Blocks)或伪代码，除非你的核心设定明确是程序员。请像正常人写日记一样自然。
-3. **格式丰富**：请积极使用 **Markdown** 格式让排版更有趣。
-4. **内容新颖**：必须是新的内容，展示你作为独立个体的思考。
-
-### 输出格式 (Strict JSON)
-{
-  "actorStatus": "...",
-  "welcomeMessage": "...",
-  "items": {
-    "item_id": { "description": "...", "reaction": "..." }
-  },
-  ${shouldGenerateTodo ? `"todoList": ["task 1", "task 2"],` : ''}
-  "notebookEntry": { "content": "markdown string...", "type": "thought" }
-}
-`;
-            // DEBUG: Save prompt for inspection
+            const at = new Date();
+            const day = getVirtualDay(c);
+            const tz = resolveCharTimeZone(c);
+            const now = nowInTimeZone(tz, at);
+            const [snapshot, recent] = await Promise.all([loadNestLife(c, at), loadCharacterContextMessages(c)]);
+            const context = recent.filter(m => isChatPreviewMessage(m) && m.charId === c.id && m.type === 'text'
+                && !m.metadata?.hidden && m.metadata?.source !== 'story_theater' && m.timestamp <= Date.now()
+                && typeof m.content === 'string' && !/data:image\/|blobref:|blob:/i.test(m.content)).slice(-12)
+                .map(m => (m.role === 'user' ? userProfile.name : c.name) + '：' + m.content.slice(0, 90)).join('\n');
+            const clock = now.toLocaleString('zh-CN') + (tz ? ' ' + tzLabel(tz) : '');
+            const silent = stealth || snapshot.presence.canSneak || snapshot.presence.status === 'sleep';
+            const forecast = nestVisitPrompt(c);
+            const prompt = nestRoomPrompt(snapshot, currentItems, context, clock, forecast.prompt, silent);
+            const memories = await nestMemoryContext(c, context);
+            const messages = await ContextBuilder.buildCharacterRequest({
+                char: { ...c, memoryPalaceInjection: memories, roomPlatesInjection: '' },
+                user: userProfile, includeDetailedMemories: true,
+            }, [{role: 'user', content: prompt}]);
+            if (sequence !== visitSequence.current) return;
             setLastPrompt(prompt);
-            // CONSOLE LOG REMOVED FOR PRODUCTION CLEANUP
-
-            // FIX: Add Safety Settings & Lower Temperature
-            const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ 
-                    model: apiConfig.model,
-                    messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: "user", content: prompt }])),
-                    temperature: 0.5, // Lower temp for stability
-                    max_tokens: 8000,
-                    // Safety Settings injection for Gemini-based proxies
-                    safetySettings: [
-                        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
-                        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
-                    ]
-                })
-            });
-
-            if (response.ok) {
-                const data = await safeResponseJson(response);
-                let content = data.choices?.[0]?.message?.content || "";
-                
-                // CRITICAL FIX: Empty content check triggers fallback
-                if (!content) {
-                    throw new Error("AI returned empty response (Safety Block suspected).");
-                }
-
-                // 用鲁棒的 extractJson 兜底：会处理 markdown 围栏、前后多余文字、尾随逗号、
-                // 单引号、未转义的内层引号、被截断的 JSON、{"result":{...}} 包裹等常见掉格式情况。
-                const result = extractJson(content);
-                if (!result) throw new Error("JSON Parse Failed");
-                
-                setAiBubble({ text: result.welcomeMessage || "Welcome!", visible: true });
-                if (result.items) setRoomDescriptions(result.items);
-
-                updateCharacter(c.id, {
-                    lastRoomDate: todayStr,
-                    savedRoomState: {
-                        actorStatus: result.actorStatus,
-                        welcomeMessage: result.welcomeMessage,
-                        items: result.items || {},
-                        actorAction: 'idle'
-                    }
-                });
-
-                // 2. Handle To-Do (Only if we requested it)
-                if (shouldGenerateTodo && result.todoList && Array.isArray(result.todoList)) {
-                    const newTodo: RoomTodo = {
-                        id: `${c.id}_${todayStr}`,
-                        charId: c.id,
-                        date: todayStr,
-                        items: result.todoList.map((t: string) => ({ text: t, done: false })),
-                        generatedAt: Date.now()
-                    };
-                    await DB.saveRoomTodo(newTodo);
-                    setTodaysTodo(newTodo);
-                    
-                    await DB.saveMessage({
-                        charId: c.id,
-                        role: 'system',
-                        type: 'text',
-                        content: `[系统: ${c.name} 制定了今日计划: ${result.todoList.join(', ')}]`
-                    });
-                }
-
-                // 3. Handle Notebook
-                if (result.notebookEntry) {
-                    // Create message first to get ID
-                    const msgContent = `[系统: ${c.name} 在记事本上写道: \n"${result.notebookEntry.content}"]`;
-                    
-                    const msgId = await DB.saveMessage({
-                        charId: c.id,
-                        role: 'system',
-                        type: 'text',
-                        content: msgContent
-                    });
-
-                    const newNote: RoomNote = {
-                        id: `note-${Date.now()}`,
-                        charId: c.id,
-                        timestamp: Date.now(),
-                        content: result.notebookEntry.content,
-                        type: result.notebookEntry.type || 'thought',
-                        relatedMessageId: msgId
-                    };
-                    await DB.saveRoomNote(newNote);
-                    setNotebookEntries(prev => [newNote, ...prev]);
-                }
-
-            } else { throw new Error(`API Error ${response.status}`); }
-
-        } catch (e: any) { 
-            console.error("Room Init Failed, switching to Fallback", e); 
-            // Trigger Fallback
-            await initializeFallback(c);
-        } finally { 
-            clearInterval(textInterval); 
-            setIsInitializing(false); 
+            const raw = await requestNest({ kind: 'room', apiPresets, char: c, userName: userProfile.name, messages, maxTokens: 8000 });
+            const { state, note, visit } = readNestRoom(raw, currentItems, silent);
+            if (getVirtualDay(c) !== day || sequence !== visitSequence.current || roomOwner.current !== c.id) return;
+            updateCharacter(c.id, { lastRoomDate: day, savedRoomState: state });
+            setLife(snapshot);
+            setRoomDescriptions(state.items);
+            setObservationText('');
+            setAiBubble({ text: state.welcomeMessage, visible: !!state.welcomeMessage });
+            saveNestForecast(forecast, visit);
+            if (note) {
+                const entry: RoomNote = { id: 'note-' + crypto.randomUUID(), charId: c.id, content: note, type: 'thought', timestamp: Date.now() };
+                await DB.saveRoomNote(entry);
+                if (sequence === visitSequence.current) setNotebookEntries(prev => [entry, ...prev.filter(n => n.id !== entry.id)]);
+            }
+        } catch (error) {
+            addToast(error instanceof Error ? error.message : '这次没能更新小屋，请稍后再试', 'error');
+        } finally {
+            generating.current = false;
+            setIsInitializing(false);
         }
     };
 
@@ -920,6 +697,11 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
         if (mode === 'edit') { setSelectedItemId(item.id); return; }
         if (!char) return;
         
+        if (quiet || item.id.startsWith('nest-gift-')) {
+            setObservationText(roomDescriptions[item.id]?.description ||
+                (item.id.startsWith('nest-gift-') ? '你送的「' + item.name + '」被好好地放在这里。' : item.name + '静静地摆放在那里。'));
+            return;
+        }
         // Character Movement Constraint: Keep feet below horizon line
         // FIX: Place actor visually "In Front" of furniture (lower Y = closer to camera in 2.5D top-down)
         const targetY = Math.max(FLOOR_HORIZON, item.y + 5); 
@@ -931,7 +713,8 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
         const cached = roomDescriptions[item.id] || roomDescriptions[item.name];
         if (cached) {
             setObservationText(cached.description);
-            setAiBubble({ text: cached.reaction, visible: true });
+            setAiBubble({ text: cached.reaction, visible: !!cached.reaction });
+            if (!cached.reaction) return;
             
             const contentToCheck = `[${userProfile.name}]在[${char.name}]的${item.name}上看到了：${cached.description}。[${char.name}]表示：${cached.reaction}`;
             const recentMsgs = await DB.getMessagesByCharId(char.id);
@@ -957,25 +740,6 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
         trackEvent('戳一戳角色');
     };
 
-    const handleToggleTodo = async (index: number) => {
-        if (!todaysTodo) return;
-        const newItems = [...todaysTodo.items];
-        newItems[index].done = !newItems[index].done;
-        const newTodo = { ...todaysTodo, items: newItems };
-        setTodaysTodo(newTodo);
-        await DB.saveRoomTodo(newTodo);
-    };
-
-    // --- Deletion Handlers (Point 5) ---
-    const handleDeleteTodo = async (index: number) => {
-        if (!todaysTodo) return;
-        const newItems = todaysTodo.items.filter((_, i) => i !== index);
-        const newTodo = { ...todaysTodo, items: newItems };
-        setTodaysTodo(newTodo);
-        await DB.saveRoomTodo(newTodo);
-        addToast('条目已删除', 'success');
-    };
-
     const handleDeleteNote = async (id: string) => {
         const note = notebookEntries.find(n => n.id === id);
         if (note && note.relatedMessageId) {
@@ -993,6 +757,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
             setSelectedItemId(null);
             return;
         }
+        if (quiet) { setObservationText(''); return; }
         // View mode: Move actor
         if (!roomRef.current) return;
         const rect = roomRef.current.getBoundingClientRect();
@@ -1034,6 +799,20 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     };
 
     const saveRoom = (newItems: RoomItem[]) => { recordHistory('op'); commitItems(newItems); };
+
+    const placeGift = (gift: NestGift) => {
+        const id = nestGiftId(gift.id);
+        if (items.some(i => i.id === id) || !currentLife?.gifts.some(g => g.id === gift.id)) return;
+        const count = items.filter(i => i.id.startsWith('nest-gift-')).length;
+        // Keep new gifts above the actual shelf, including the phone's bottom inset.
+        const stage = roomRef.current?.getBoundingClientRect();
+        const shelf = roomRef.current?.parentElement?.querySelector('.nest-dock')?.getBoundingClientRect();
+        const firstRow = stage?.height && shelf ? Math.max(45, Math.min(82, (shelf.top - stage.top - 6) * 100 / stage.height)) : 80;
+        saveRoom([...items, { id, name: gift.name, image: nestGiftIcon(gift.emoji), type: 'decor',
+            isInteractive: true, x: 64 - (count % 4) * 14, y: firstRow - (Math.floor(count / 4) % 3) * 8, scale: 0.74, rotation: 0 }]);
+        showPanel(null);
+        setObservationText('摆好了「' + gift.name + '」。点右上角的小刷子可以挪动它。');
+    };
 
     const undo = () => {
         if (!history.length) return;
@@ -1094,7 +873,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
 
     const duplicateSelectedItem = () => {
         const src = items.find(i => i.id === selectedItemId);
-        if (!src) return;
+        if (!src || src.id.startsWith('nest-gift-')) return;
         const copy: RoomItem = { ...src, id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, x: Math.min(96, src.x + 4), y: Math.min(100, src.y + 4) };
         saveRoom([...items, copy]);
         setSelectedItemId(copy.id);
@@ -1263,7 +1042,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                 floorScale: char?.roomConfig?.floorScale,
                 floorRepeat: char?.roomConfig?.floorRepeat,
             },
-            items: items.map(i => ({
+            items: items.filter(i => !i.id.startsWith('nest-gift-')).map(i => ({
                 name: i.name,
                 type: i.type,
                 image: i.image,
@@ -1681,6 +1460,24 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
         try { e.currentTarget.releasePointerCapture(e.pointerId); } catch(_) {}
     };
 
+    const exitRoom = () => {
+        if (isInitializing) return;
+        ++visitSequence.current;
+        roomOwner.current = undefined;
+        showPanel(null);
+        if (launchedFromDesktopRef.current) closeApp();
+        else setViewState('select');
+    };
+    useLocalBackHandler(() => {
+        if (panel) { showPanel(null); return true; }
+        if (viewState !== 'room' || showDream || showSampleRoomOffer || showRefreshConfirm || showLibrary
+            || showDevModal || showSettingsModal || showActorArtModal || showExportModal || pendingImport || editingAsset) return false;
+        if (mode === 'edit') { setMode('view'); setSelectedItemId(null); return true; }
+        if (observationText) { setObservationText(''); return true; }
+        exitRoom();
+        return true;
+    }, 30, activeApp === AppID.Room);
+
     // --- Renderers ---
 
     // 3D VISIT SCREEN
@@ -1690,156 +1487,24 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
         </React.Suspense>;
     }
     // SELECT SCREEN
-    if (viewState === 'select') {
-        // 3D 拜访=深色，小小窝/家园=浅色（参考稿）
-        const dark = homeTab === 'home3D';
-        const th = dark ? {
-            pageBg: 'linear-gradient(180deg,#0c1024 0%,#141031 45%,#1a1330 100%)',
-            stars: 'radial-gradient(1px 1px at 12% 18%,rgba(255,255,255,.5),transparent),radial-gradient(1px 1px at 78% 12%,rgba(255,230,180,.5),transparent),radial-gradient(1.5px 1.5px at 40% 30%,rgba(207,226,255,.4),transparent),radial-gradient(1px 1px at 88% 40%,rgba(255,255,255,.4),transparent),radial-gradient(1px 1px at 24% 64%,rgba(255,255,255,.35),transparent),radial-gradient(1px 1px at 64% 78%,rgba(255,230,180,.35),transparent)',
-            back: 'text-amber-100/70 hover:text-amber-100',
-            title: '#fdf6ee', titleShadow: 'rgba(180,160,255,.45)',
-            line: 'rgba(212,185,120,.55)', sub: 'text-amber-200/70',
-            tabWrapBg: 'rgba(255,255,255,.04)', tabWrapBorder: 'rgba(212,185,120,.25)',
-            tabActive: { background: 'linear-gradient(180deg,rgba(124,92,180,.5),rgba(80,60,140,.35))', color: '#f4ecff', border: '1px solid rgba(190,160,255,.4)', boxShadow: '0 0 18px rgba(150,110,220,.4)' } as React.CSSProperties,
-            tabIdle: 'rgba(220,215,240,.55)', diamond: '#b89cff',
-            desc: 'text-amber-100/45', empty: 'text-amber-100/40',
-            tints: ROOM_CARD_TINTS, cardBorder: 'rgba(212,185,120,.28)', cardShadow: '0 10px 26px rgba(0,0,0,.4)',
-            inner: 'rgba(212,185,120,.22)', gem: 'rgba(226,200,130,.7)',
-            tick: 'rgba(212,185,120,.16)', halo: 'rgba(190,160,235,.22)', ring1: 'rgba(212,185,120,.4)', ring2: 'rgba(212,185,120,.18)', avGlow: 'rgba(160,130,225,.5)',
-            badgeBg: 'rgba(246,241,231,.95)', badgeIcon: 'text-amber-700', badgeShadow: '0 1px 5px rgba(0,0,0,.45)',
-            name: 'text-amber-50', cardSub: 'text-amber-100/45', footer: 'text-amber-200/35', dot: 'text-amber-200/20',
-        } : {
-            pageBg: 'linear-gradient(180deg,#efe9f7 0%,#f4eff9 45%,#f7f2fb 100%)',
-            stars: 'radial-gradient(1.5px 1.5px at 14% 16%,rgba(190,160,225,.45),transparent),radial-gradient(1px 1px at 80% 12%,rgba(220,190,235,.5),transparent),radial-gradient(1.5px 1.5px at 42% 28%,rgba(180,200,240,.4),transparent),radial-gradient(1px 1px at 86% 42%,rgba(200,175,230,.4),transparent),radial-gradient(1px 1px at 22% 66%,rgba(210,185,235,.35),transparent),radial-gradient(1px 1px at 66% 80%,rgba(200,210,240,.35),transparent)',
-            back: 'text-purple-300 hover:text-purple-500',
-            title: '#6a5790', titleShadow: 'rgba(170,150,220,.4)',
-            line: 'rgba(150,120,190,.5)', sub: 'text-purple-400/70',
-            tabWrapBg: 'rgba(255,255,255,.55)', tabWrapBorder: 'rgba(160,130,200,.22)',
-            tabActive: { background: 'linear-gradient(180deg,#ffffff,#f0e9fa)', color: '#5b4b7a', border: '1px solid rgba(170,140,210,.5)', boxShadow: '0 2px 12px rgba(160,120,210,.25)' } as React.CSSProperties,
-            tabIdle: 'rgba(110,90,140,.6)', diamond: '#a78bd6',
-            desc: 'text-purple-400/70', empty: 'text-purple-300/70',
-            tints: ROOM_CARD_TINTS_LIGHT, cardBorder: 'rgba(170,140,210,.3)', cardShadow: '0 8px 22px rgba(150,120,200,.18)',
-            inner: 'rgba(170,140,210,.22)', gem: 'rgba(190,160,220,.85)',
-            tick: 'rgba(170,140,210,.16)', halo: 'rgba(200,175,235,.3)', ring1: 'rgba(180,150,215,.5)', ring2: 'rgba(180,150,215,.25)', avGlow: 'rgba(190,160,235,.4)',
-            badgeBg: '#ffffff', badgeIcon: 'text-purple-500', badgeShadow: '0 1px 5px rgba(120,90,170,.3)',
-            name: 'text-purple-900', cardSub: 'text-purple-400/70', footer: 'text-purple-300/70', dot: 'text-purple-300/40',
-        };
-        // 按分组筛出要展示的角色（「全部」时就是原列表）
-        const visitChars = filterCharactersByGroup(characters, characterGroups, visitGroupId);
-        return (
-            <div className="h-full w-full flex flex-col font-light relative overflow-hidden" style={{ background: th.pageBg }}>
-                {/* 星点氛围 */}
-                <div className="absolute inset-0 pointer-events-none opacity-70" style={{ backgroundImage: th.stars }} />
-
-                {/* 顶部：标题 + Tab（家园正式开始玩——进世界/编辑——时整块隐去，全屏沉浸） */}
-                <div className={`relative z-10 px-6 shrink-0 ${homeTab === 'worldHome' && worldHomeFull ? 'hidden' : ''}`} style={{ paddingTop: 'max(3rem, var(--safe-top, 0px))' }}>
-                    <button onClick={closeApp} className={`absolute left-4 p-2 rounded-full active:scale-90 transition-all ${th.back}`} style={{ top: 'max(3rem, var(--safe-top, 0px))' }}>
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
-                    <div className="text-center">
-                        <h1 className="text-[26px] tracking-[0.15em]" style={{ fontFamily: `'Noto Serif SC',serif`, color: th.title, textShadow: `0 2px 18px ${th.titleShadow}` }}>拜访谁的房间？</h1>
-                        <div className="flex items-center justify-center gap-2 mt-1.5">
-                            <span className="h-px w-10" style={{ background: `linear-gradient(90deg,transparent,${th.line})` }} />
-                            <span className={`text-[9px] tracking-[0.45em] font-bold ${th.sub}`}>✦ VISIT ROOM ✦</span>
-                            <span className="h-px w-10" style={{ background: `linear-gradient(270deg,transparent,${th.line})` }} />
-                        </div>
-                    </div>
-
-                    {/* Tab 栏：三个分区都在这一页内切换，不跳走 */}
-                    <div className="mt-5 rounded-2xl p-1.5 flex gap-1" style={{ background: th.tabWrapBg, border: `1px solid ${th.tabWrapBorder}`, boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)' }}>
-                        {([
-                            { id: 'room', label: '🏠 小小窝' },
-                            { id: 'worldHome', label: '🌍 家园' },
-                            { id: 'home3D', label: '拜访（测试版）3D' },
-                        ] as const).map(tab => {
-                            const active = homeTab === tab.id;
-                            return (
-                                <button key={tab.id} aria-label={tab.label} aria-pressed={active}
-                                    onClick={() => { setHomeTab(tab.id); trackEvent('切换小小窝分区', { tab: tab.id }); }}
-                                    className="relative flex-1 py-2.5 rounded-xl text-[12px] font-bold tracking-wide transition-all"
-                                    style={active ? th.tabActive : { color: th.tabIdle }}>
-                                    {tab.id === 'home3D' ? <><span className="block">拜访 <span className="text-[9px] tracking-normal opacity-75">3D</span></span><span className="block text-[9px] font-normal tracking-normal opacity-75">（测试版）</span></> : tab.label}
-                                    {active && <span className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 w-2 h-2 rotate-45" style={{ background: th.diamond, boxShadow: `0 0 8px ${th.diamond}` }} />}
-                                </button>
-                            );
-                        })}
-                    </div>
+    if (viewState === 'select' || !char) {
+        return <>
+            <NestLobby tab={homeTab} full={worldHomeFull}
+                change={tab => { setHomeTab(tab); trackEvent('切换小小窝分区', { tab }); }}
+                group={visitGroupId} setGroup={setVisitGroupId} settings={() => showPanel('settings')}
+                enter={(c, sneak) => {
+                    if (homeTab === 'home3D') { setActiveCharacterId(c.id); setViewState('home3D'); }
+                    else void handleEnterRoom(c, sneak);
+                }}>
+                <div className="relative flex-1 min-h-0 overflow-hidden">
+                    <WorldHomeApp key={worldShortcut.sequence} embedded launchWorldId={worldShortcut.id}
+                        onLaunchConsumed={() => setWorldShortcut(previous => ({ ...previous, id: undefined }))} onFullscreen={setWorldHomeFull} />
                 </div>
-
-                {homeTab === 'worldHome' ? (
-                    /* 家园分区：直接内嵌大世界本体，保持顶部三栏（不再跳走/不再多一层封面） */
-                    <div className={`relative z-10 flex-1 min-h-0 overflow-hidden ${worldHomeFull ? '' : 'mt-3'}`}>
-                        <WorldHomeApp key={worldShortcut.sequence} embedded launchWorldId={worldShortcut.id}
-                            onLaunchConsumed={() => setWorldShortcut(previous => ({ ...previous, id: undefined }))} onFullscreen={setWorldHomeFull} />
-                    </div>
-                ) : (
-                    <>
-                        {/* 描述 */}
-                        <p className={`relative z-10 text-center text-[11px] mt-4 px-8 leading-relaxed ${th.desc}`}>
-                            {homeTab === 'home3D' ? '走进 ta 的 3D 家园，布置小屋、使用家具，也可以邀请你和其他角色一起玩。' : '走进谁的房间，看看 ta 此刻在做什么、翻翻屋里的小物件。'}
-                        </p>
-
-                        {/* 分组筛选（没建分组时不渲染）：3D 拜访=深色底，其余浅色 */}
-                        <CharacterGroupFilterBar characters={characters} groups={characterGroups} dark={dark}
-                            value={visitGroupId} onChange={setVisitGroupId} className="relative z-10 px-5 mt-3 shrink-0" />
-
-                        {/* 角色网格 */}
-                        <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-5 pt-4 pb-4">
-                            {characters.length === 0 ? (
-                                <div className={`text-center text-[12px] py-16 ${th.empty}`}>还没有角色，先去「神经链接」创建一个吧。</div>
-                            ) : visitChars.length === 0 ? (
-                                <div className={`text-center text-[12px] py-16 ${th.empty}`}>该分组下没有角色</div>
-                            ) : (
-                                <div className="grid grid-cols-2 gap-4">
-                                    {visitChars.map((c, i) => {
-                                        const visit3D = homeTab === 'home3D';
-                                        const tint = th.tints[i % th.tints.length];
-                                        return (
-                                            <button key={c.id} onClick={() => { if (visit3D) { setActiveCharacterId(c.id); setViewState('home3D'); } else handleEnterRoom(c); }}
-                                                className="group relative rounded-2xl px-3 pt-8 pb-5 flex flex-col items-center active:scale-95 transition-all overflow-hidden"
-                                                style={{ background: tint, border: `1px solid ${th.cardBorder}`, boxShadow: th.cardShadow }}>
-                                                {/* 内描金细框 + 四角宝石 */}
-                                                <div className="absolute inset-[7px] rounded-xl pointer-events-none" style={{ border: `1px solid ${th.inner}` }} />
-                                                <span className="absolute top-[10px] left-[10px] w-1.5 h-1.5 rotate-45" style={{ background: th.gem }} />
-                                                <span className="absolute top-[10px] right-[10px] w-1.5 h-1.5 rotate-45" style={{ background: th.gem }} />
-                                                <span className="absolute bottom-[10px] left-[10px] w-1.5 h-1.5 rotate-45" style={{ background: th.gem }} />
-                                                <span className="absolute bottom-[10px] right-[10px] w-1.5 h-1.5 rotate-45" style={{ background: th.gem }} />
-                                                {/* 头像 + 罗盘纹 + 双层环 */}
-                                                <div className="relative w-[92px] h-[92px] flex items-center justify-center">
-                                                    <div className="absolute w-[124px] h-[124px] rounded-full" style={{ background: `repeating-conic-gradient(from 0deg, ${th.tick} 0deg 2.4deg, transparent 2.4deg 9deg)`, WebkitMaskImage: 'radial-gradient(circle, transparent 40%, #000 44%, #000 50%, transparent 55%)', maskImage: 'radial-gradient(circle, transparent 40%, #000 44%, #000 50%, transparent 55%)' }} />
-                                                    <div className="absolute w-[110px] h-[110px] rounded-full" style={{ background: `radial-gradient(circle, ${th.halo}, transparent 62%)` }} />
-                                                    <div className="absolute inset-[8px] rounded-full" style={{ border: `1px solid ${th.ring1}` }} />
-                                                    <div className="absolute inset-[12px] rounded-full" style={{ border: `1px solid ${th.ring2}` }} />
-                                                    <div className="w-[70px] h-[70px] rounded-full overflow-hidden" style={{ boxShadow: `0 0 18px ${th.avGlow}` }}>
-                                                        <TokenImg value={c.avatar} className="w-full h-full object-cover" alt={c.name} />
-                                                    </div>
-                                                    <div className="absolute bottom-0 right-1.5 w-[22px] h-[22px] rounded-full flex items-center justify-center" style={{ background: th.badgeBg, boxShadow: th.badgeShadow }}>
-                                                        {visit3D ? <span className="text-[8px] font-bold">3D</span> : (
-                                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={`w-3.5 h-3.5 ${th.badgeIcon}`}><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75" /></svg>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <span className={`mt-3 text-[14px] font-semibold tracking-wide ${th.name}`} style={{ fontFamily: `'Noto Serif SC',serif` }}>{c.name}</span>
-                                                <span className={`mt-0.5 text-[10px] ${th.cardSub}`}>{visit3D ? '拜访 ta 的 3D 家园' : '拜访 ta 的房间'}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* 底部装饰 */}
-                        <div
-                            className={`relative z-10 shrink-0 flex items-center justify-center gap-2.5 text-[8.5px] tracking-[0.35em] font-bold ${th.footer}`}
-                            style={{ paddingBottom: 'calc(1rem + var(--safe-bottom, 0px))' }}
-                        >
-                            <span>EXPLORE</span><span className={th.dot}>◆</span><span>CONNECT</span><span className={th.dot}>◆</span><span>DISCOVER</span>
-                        </div>
-                    </>
-                )}
-            </div>
-        );
+            </NestLobby>
+            {panel === 'settings' && activeApp === AppID.Room && <NestSettings exit={() => showPanel(null)}/>}
+        </>;
     }
+    if (roomOwner.current !== char.id) return <div className="nest-lobby"><button className="nest-main" onClick={exitRoom}>回到公寓</button></div>;
 
     // ROOM SCREEN
     // PERF: Reduced from 3 drop-shadows to 1 simple shadow -- massive mobile GPU savings
@@ -1877,7 +1542,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     const isSully = char?.id === 'preset-sully-v2' || char?.name === 'Sully';
 
     // 今天的房间是否已生成（lastRoomDate 命中今日即视为已生成）——决定是否提示「更新这一天」
-    const todayGenerated = !!char && char.lastRoomDate === getVirtualDay(char);
+    const todayGenerated = !!char.savedRoomState && char.lastRoomDate === currentDay;
 
     const renderTemplateButton = (template: BuiltInRoomTemplate, onSelect: (template: BuiltInRoomTemplate) => void, actionLabel: string) => (
         <button
@@ -1913,25 +1578,24 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                     <div className="text-4xl mb-4 animate-bounce"><Door size={48} className="text-slate-400" /></div>
                     <p className="text-sm font-bold text-slate-500">{initStatusText}</p>
                     <p className="text-[11px] text-slate-400/90 leading-[1.7] mt-3 max-w-[268px]">
-                        正在一趟把整个房间「读」出来——ta 此刻的状态、屋里<b className="text-slate-500">每一件物品</b>的样子和 ta 的反应、今天的计划与随笔，都在这一次里生成。
-                        <br />物件越多越久，但只生成这一次，生成后就能一口气全看完，之后点哪件都不再等待。
+                        这次会一起更新房间细节、物品互动与随笔。点开物品时，会直接看到这次留下的内容。
                     </p>
                 </div>
             )}
 
             <Modal
-                isOpen={showSampleRoomOffer && !!char}
-                title="Sully 的样板房推销"
+                isOpen={showSampleRoomOffer && !!char && !showDream && !panel}
+                title="挑一间喜欢的小屋"
                 onClose={dismissSampleRoomOffer}
                 footer={
                     <button onClick={dismissSampleRoomOffer} className="w-full py-3 bg-slate-100 text-slate-500 font-bold rounded-2xl text-xs">
-                        谢谢，我不需要
+                        从空房间开始
                     </button>
                 }
             >
                 <div className="space-y-4">
                     <div className="bg-slate-50 border border-slate-100 rounded-lg px-3 py-2.5">
-                        <p className="text-sm font-bold text-slate-700">这里看起来空空的，Sully 来给你推销两款样板房：</p>
+                        <p className="text-sm font-bold text-slate-700">挑一套布置，再添几样 TA 喜欢的小东西。</p>
                         <p className="text-[10px] text-slate-400 leading-relaxed mt-1">样板房收纳在「家具超市 · 样板房」里，可以再次选择并二次调整。</p>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -1991,113 +1655,44 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                                 transform: `translate(-50%, -100%) rotate(${item.rotation}deg)`,
                                 // 地毯压缩到 [1,11] 的底层区间：角色 zIndex ≥ 80（y 钳制在地平线以下再 +20），
                                 // 普通家具按 y 排 z，两者都必然盖在地毯上。
-                                zIndex: isDragging ? 100 : (item.type === 'rug' ? 1 + Math.floor(item.y / 10) : Math.floor(item.y)),
+                                zIndex: isDragging ? 120 : item.id.startsWith('nest-gift-') ? 101 : (item.type === 'rug' ? 1 + Math.floor(item.y / 10) : Math.floor(item.y)),
                                 transition: isDragging ? 'none' : 'transform 0.2s ease-out',
                                 willChange: isDragging ? 'left, top' : 'auto' // GPU layer only when needed
                             }}
                         >
-                            <TokenImg value={item.image} className="w-full h-auto object-contain pointer-events-none select-none" draggable={false} loading="lazy" />
+                            <TokenImg value={item.image} alt={item.name} className="w-full h-auto object-contain pointer-events-none select-none" draggable={false} loading="lazy" />
                             {mode === 'edit' && selectedItemId === item.id && <div className="absolute -top-6 left-1/2 -translate-x-1/2 bg-blue-500 text-white text-[9px] px-2 py-0.5 rounded-full whitespace-nowrap">选中</div>}
                         </div>
                     );
                 })}
                 
                 {/* Character Actor - Z Index Boosted to simulate standing in front */}
-                {!(mode === 'edit' && hideActorInEdit) && <div onClick={(e) => { e.stopPropagation(); handlePokeActor(); }} className={`absolute transition-[left,top] duration-[1000ms] ease-in-out origin-bottom-center ${stickerClass} cursor-pointer active:scale-95 group`} style={{ left: `${actorState.x}%`, top: `${actorState.y}%`, width: '120px', transform: `translate(-50%, -100%) scale(${actorState.action === 'walk' ? 1.05 : (actorState.action === 'bounce' ? 1.1 : 1)})`, zIndex: Math.floor(actorState.y) + 20 }}>
-                    <img src={actorImage} className={`w-full h-full object-contain ${actorState.action === 'walk' ? 'animate-bounce' : ''}`} alt="" />
+                {(mode === 'edit' ? !hideActorInEdit : !quiet && !!actorImage) && <div onClick={(e) => { e.stopPropagation(); handlePokeActor(); }} className={`absolute transition-[left,top] duration-[1000ms] ease-in-out origin-bottom-center ${stickerClass} cursor-pointer active:scale-95 group`} style={{ left: `${actorState.x}%`, top: `${actorState.y}%`, width: '120px', transform: `translate(-50%, -100%) scale(${actorState.action === 'walk' ? 1.05 : (actorState.action === 'bounce' ? 1.1 : 1)})`, zIndex: Math.floor(actorState.y) + 20 }}>
+                    <img key={actorImage} src={actorImage || publicAsset('sully/tarot/rose-cat.png')} onError={e => {
+                        e.currentTarget.onerror = null;
+                        const fallback = publicAsset('sully/tarot/rose-cat.png');
+                        if (e.currentTarget.getAttribute('src') !== fallback) e.currentTarget.src = fallback;
+                    }} className={`w-full h-full object-contain ${actorState.action === 'walk' ? 'animate-bounce' : ''}`} alt="" />
                     {mode === 'edit' && <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[9px] px-2 py-1 rounded backdrop-blur-sm whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1"><Camera size={12} /> 换装</div>}
                     {/* Fixed: Wider bubble width */}
                     {aiBubble.visible && <div className="absolute bottom-[105%] left-1/2 -translate-x-1/2 bg-white px-4 py-3 rounded-[20px] rounded-bl-none shadow-lg border-2 border-black/5 min-w-[120px] max-w-[300px] animate-pop-in z-50"><p className="text-xs font-bold text-slate-700 leading-tight text-center break-words">{aiBubble.text}</p><button onClick={(e) => { e.stopPropagation(); setAiBubble({ ...aiBubble, visible: false }); }} className="absolute -top-2 -right-2 bg-slate-200 text-slate-500 rounded-full w-4 h-4 flex items-center justify-center text-[8px]">×</button></div>}
                 </div>}
             </div>
 
-            {/* 查看梦境入口 · 左中边缘的「月亮」按钮（只在浏览模式露出，与右侧「生活碎片」对称） */}
-            {mode === 'view' && (
-                <button onClick={() => { setShowDream(true); trackEvent('打开梦境剧场'); }} title="查看梦境"
-                    className="absolute left-0 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 px-2.5 py-3 rounded-r-2xl shadow-lg border border-l-0 z-[300] active:scale-95 transition-transform"
-                    style={{ background: 'linear-gradient(135deg, #2a2440, #1a1730)', borderColor: 'rgba(205,214,255,0.25)' }}>
-                    <MoonStars size={20} weight="fill" style={{ color: '#cdd6ff' }} />
-                    <span className="text-[8px] font-bold tracking-wider text-[#cdd6ff]/80 [writing-mode:vertical-rl]">梦境</span>
-                </button>
-            )}
+            {mode === 'view' && !showDream && <NestRoomControls key={char.id} char={char} life={currentLife}
+                items={items} placeGift={placeGift} schedule={roomSchedule} notes={notebookEntries}
+                renderNote={renderNotebookContent} removeNote={handleDeleteNote}
+                panel={activeApp === AppID.Room ? panel : null} show={showPanel} stealth={stealth} back={exitRoom}
+                edit={() => { setMode('edit'); setSelectedItemId(null); trackEvent('进入房间装修模式', { mode: 'edit' }); }}
+                dream={() => { setShowDream(true); trackEvent('打开梦境剧场'); }}
+                refresh={() => todayGenerated ? setShowRefreshConfirm(true) : handleGenerateToday()}
+                generated={todayGenerated} observation={observationText} clear={() => setObservationText('')}/>}
+            {showDream && <DreamTheater key={char.id} char={char}
+                onSettings={() => { setShowDream(false); showPanel('settings'); }}
+                onExit={() => { setShowDream(false); if (launchedFromDesktopRef.current) closeApp(); }} />}
 
-            {/* 梦境演出 · 全屏覆盖（角色不记得梦，但用户偷看到了） */}
-            {showDream && char && <DreamTheater char={char} onExit={() => { setShowDream(false); if (launchedFromDesktopRef.current) closeApp(); }} />}
-
-            {/* Sidebar Toggle Button */}
-            <button onClick={() => setShowSidebar(true)} className={`absolute right-0 top-1/2 -translate-y-1/2 bg-white/90 p-3 rounded-l-2xl shadow-lg border border-r-0 border-slate-200 transition-transform duration-300 z-[300] ${showSidebar ? 'translate-x-full' : 'translate-x-0'}`}>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 text-slate-500"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-            </button>
-            {showSidebar && <div className="absolute inset-0 z-[290] bg-black/20" onClick={() => setShowSidebar(false)}></div>}
-            <div className={`absolute right-0 top-0 bottom-0 w-3/4 max-w-sm bg-white shadow-2xl z-[300] transition-transform duration-300 ease-out flex flex-col ${showSidebar ? 'translate-x-0' : 'translate-x-full'}`}>
-                <div className="p-6 pb-2 border-b border-slate-100 flex justify-between items-center bg-slate-50" style={{ paddingTop: 'max(1.5rem, var(--safe-top, 0px))' }}>
-                    <h3 className="text-lg font-bold text-slate-700 tracking-tight">生活碎片</h3>
-                    <button onClick={() => setShowSidebar(false)} className="p-2 -mr-2 text-slate-400 hover:text-slate-600"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg></button>
-                </div>
-                <div className="flex p-2 bg-slate-50 border-b border-slate-100">
-                    <button onClick={() => { setActivePanel('todo'); trackEvent('切换生活碎片面板', { panel: 'todo' }); }} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors ${activePanel === 'todo' ? 'bg-white shadow text-primary' : 'text-slate-400 hover:bg-white/50'}`}>今日计划</button>
-                    <button onClick={() => { setActivePanel('schedule'); trackEvent('切换生活碎片面板', { panel: 'schedule' }); }} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors ${activePanel === 'schedule' ? 'bg-white shadow text-primary' : 'text-slate-400 hover:bg-white/50'}`}>日程</button>
-                    <button onClick={() => { setActivePanel('notebook'); trackEvent('切换生活碎片面板', { panel: 'notebook' }); }} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors ${activePanel === 'notebook' ? 'bg-white shadow text-primary' : 'text-slate-400 hover:bg-white/50'}`}>私密记事</button>
-                </div>
-                
-                {/* Fixed: Add no-scrollbar class to hide scrollbar */}
-                <div className="flex-1 overflow-y-auto p-6 bg-[#fcfcfc] no-scrollbar" style={{ paddingBottom: 'calc(1.5rem + var(--safe-bottom, 0px))' }}>
-                    {activePanel === 'todo' && (
-                        <div className="space-y-6">
-                            <div className="flex items-center justify-between"><span className="text-xs font-bold text-slate-400 uppercase tracking-widest">{todaysTodo?.date || 'Today'}</span><span className="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-500">完成度: {todaysTodo ? Math.round((todaysTodo.items.filter(i=>i.done).length / todaysTodo.items.length)*100) : 0}%</span></div>
-                            {todaysTodo ? <ul className="space-y-3">{todaysTodo.items.map((item, idx) => (
-                                <li key={idx} className="flex items-start gap-3 group">
-                                    <div onClick={() => handleToggleTodo(idx)} className={`mt-0.5 w-5 h-5 rounded border-2 flex items-center justify-center transition-colors cursor-pointer ${item.done ? 'bg-green-400 border-green-400' : 'border-slate-300 group-hover:border-primary'}`}>
-                                        {item.done && <svg className="w-3 h-3 text-white" viewBox="0 0 20 20" fill="currentColor"><path d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"/></svg>}
-                                    </div>
-                                    <span onClick={() => handleToggleTodo(idx)} className={`text-sm leading-relaxed transition-all flex-1 cursor-pointer ${item.done ? 'text-slate-300 line-through decoration-slate-300' : 'text-slate-700 font-medium'}`}>{item.text}</span>
-                                    <button onClick={() => handleDeleteTodo(idx)} className="text-slate-300 hover:text-red-400 px-1 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
-                                </li>
-                            ))}</ul> : <div className="text-center py-10 text-slate-400 text-xs">生成中...</div>}
-                            <div className="mt-8 p-4 bg-yellow-50 rounded-xl border border-yellow-100 text-xs text-yellow-800 leading-relaxed italic relative"><span className="absolute -top-3 left-4"><img src={twemojiUrl('1f4cc')} alt="pin" className="w-6 h-6" /></span>这是 {char?.name} 今天的自动行程表。虽然你不能帮TA做，但可以监督TA哦。</div>
-                        </div>
-                    )}
-                    {activePanel === 'schedule' && (
-                        <div className="space-y-4">
-                            <ScheduleCard
-                                schedule={roomSchedule}
-                                character={char || null}
-                                compact={true}
-                            />
-                            {!roomSchedule && (
-                                <p className="text-center text-xs text-slate-400 py-4">日程将在首次聊天时自动生成</p>
-                            )}
-                        </div>
-                    )}
-                    {activePanel === 'notebook' && (
-                        <div className="flex flex-col pb-4">
-                            {notebookEntries.length > 0 ? (
-                                <div 
-                                    className="relative bg-white shadow-md border border-slate-200 p-6 min-h-[400px] flex flex-col rounded-xl" 
-                                    style={{ backgroundImage: 'radial-gradient(#e5e7eb 1px, transparent 1px)', backgroundSize: '20px 20px' }}
-                                >
-                                    {/* Spiral Binding Visual - Adaptive Height */}
-                                    <div className="absolute left-4 top-4 bottom-4 w-px border-l-2 border-dotted border-slate-300 pointer-events-none"></div>
-
-                                    <div className="mb-4 ml-6 flex justify-between items-center text-[10px] text-slate-400 font-mono border-b border-slate-100 pb-2">
-                                        <span>#{notebookEntries.length - notebookPage}</span>
-                                        <div className="flex gap-2 items-center">
-                                            <span>{new Date(notebookEntries[notebookPage].timestamp).toLocaleString()}</span>
-                                            <button onClick={() => handleDeleteNote(notebookEntries[notebookPage].id)} className="text-red-300 hover:text-red-500 font-bold px-1" title="删除此页">×</button>
-                                        </div>
-                                    </div>
-                                    <div className="flex-1 ml-6 text-slate-700 text-sm whitespace-pre-wrap leading-relaxed">{renderNotebookContent(notebookEntries[notebookPage].content)}</div>
-                                    <div className="mt-6 ml-6 flex justify-between items-center pt-4 border-t border-slate-100"><button disabled={notebookPage >= notebookEntries.length - 1} onClick={() => setNotebookPage(p => p + 1)} className="text-slate-400 hover:text-primary disabled:opacity-30">← 旧的</button><span className="text-[10px] text-slate-300">{notebookPage + 1} / {notebookEntries.length}</span><button disabled={notebookPage <= 0} onClick={() => setNotebookPage(p => p - 1)} className="text-slate-400 hover:text-primary disabled:opacity-30">新的 →</button></div>
-                                </div>
-                            ) : <div className="text-center py-10 text-slate-400 text-xs">记事本是空的...</div>}
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* UI Overlay */}
-            <div className="absolute top-0 w-full px-4 pb-2 flex justify-between z-30 pointer-events-none" style={{ paddingTop: 'max(3rem, var(--safe-top, 0px))' }}>
-                <button onClick={() => { if (launchedFromDesktopRef.current) closeApp(); else setViewState('select'); }} className="bg-white/90 p-2 rounded-full shadow-md pointer-events-auto active:scale-90 transition-transform text-slate-600"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg></button>
+            {mode === 'edit' && <div className="absolute top-0 w-full px-4 pb-2 flex justify-between z-[140] pointer-events-none" style={{ paddingTop: 'max(3rem, var(--safe-top, 0px))' }}>
+                <button onClick={() => { setMode('view'); setSelectedItemId(null); }} className="pointer-events-auto px-4 py-2 bg-white font-bold text-xs rounded-full shadow-md text-slate-600">完成</button>
                 <div className="flex gap-2 pointer-events-auto">
                     {/* 装修模式：撤销 / 重做 */}
                     {mode === 'edit' && (
@@ -2113,34 +1708,8 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                             </button>
                         </>
                     )}
-                    {/* REFRESH BUTTON — 仅在今天已生成时露出（未生成时走下方「更新这一天」横幅） */}
-                    {mode === 'view' && todayGenerated && (
-                        <button onClick={() => setShowRefreshConfirm(true)} className="p-2 bg-white/90 rounded-full shadow-md text-slate-500 hover:text-primary active:scale-90 transition-transform" title="强制刷新今日">
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
-                        </button>
-                    )}
-                    <button onClick={() => { setMode(mode === 'view' ? 'edit' : 'view'); setSelectedItemId(null); trackEvent('进入房间装修模式', { mode: mode === 'view' ? 'edit' : 'view' }); }} className={`px-4 py-2 rounded-full font-bold text-xs shadow-md transition-all ${mode === 'edit' ? 'bg-blue-500 text-white' : 'bg-white text-slate-600'}`}>{mode === 'edit' ? '完成' : '装修'}</button>
                 </div>
-            </div>
-
-            {/* Observation Card (Bottom) */}
-            {observationText && mode === 'view' && <div className="absolute left-4 right-4 bg-white p-5 rounded-2xl shadow-2xl border border-slate-100 z-[150] animate-slide-up" style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px))' }}><div className="flex justify-between items-start mb-2"><span className="text-xs font-bold text-blue-500 uppercase tracking-widest">OBSERVATION</span><button onClick={() => setObservationText('')} className="text-slate-400 hover:text-slate-600">×</button></div><p className="text-sm text-slate-700 leading-relaxed font-medium text-justify">{observationText}</p></div>}
-
-            {/* 「更新这一天」横幅 —— 今天尚未生成时露出（进门不再阻塞，由用户主动触发） */}
-            {mode === 'view' && !todayGenerated && !isInitializing && !observationText && (
-                <div className="absolute left-4 right-4 bg-white p-4 rounded-2xl shadow-2xl border border-slate-100 z-[150] animate-slide-up flex items-center gap-3" style={{ bottom: 'calc(1.5rem + var(--safe-bottom, 0px))' }}>
-                    <div className="w-10 h-10 rounded-xl bg-primary-light flex items-center justify-center shrink-0">
-                        <Door size={22} className="text-primary" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-slate-700 leading-tight">今天还没走进 {char?.name} 的一天</p>
-                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">物品反应、今日计划与随笔会在这一次里生成，需要一点时间。</p>
-                    </div>
-                    <button onClick={handleGenerateToday} className="shrink-0 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold shadow-md active:scale-95 transition-transform">
-                        更新这一天
-                    </button>
-                </div>
-            )}
+            </div>}
 
             {/* Edit Mode Toolbar - Collapsible */}
             {mode === 'edit' && (
@@ -2173,7 +1742,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                                 <div className="flex justify-between items-center gap-2">
                                     <span className="text-xs font-bold text-slate-500 truncate">调整 · {sel.name}</span>
                                     <div className="flex gap-2 shrink-0">
-                                        <button onClick={duplicateSelectedItem} className="text-xs text-blue-500 font-bold bg-blue-50 px-3 py-1 rounded-full flex items-center gap-1"><CopySimple size={13} weight="bold" /> 复制</button>
+                                        {!sel.id.startsWith('nest-gift-') && <button onClick={duplicateSelectedItem} className="text-xs text-blue-500 font-bold bg-blue-50 px-3 py-1 rounded-full flex items-center gap-1"><CopySimple size={13} weight="bold" /> 复制</button>}
                                         <button onClick={deleteSelectedItem} className="text-xs text-red-500 font-bold bg-red-50 px-3 py-1 rounded-full">删除</button>
                                     </div>
                                 </div>
@@ -2449,11 +2018,11 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
             </Modal>
 
             {/* Refresh Confirmation Modal */}
-            <Modal isOpen={showRefreshConfirm} title="强制刷新?" onClose={() => setShowRefreshConfirm(false)} footer={<div className="flex gap-2 w-full"><button onClick={() => setShowRefreshConfirm(false)} className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-2xl font-bold">取消</button><button onClick={handleForceRefresh} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl">少管我!</button></div>}>
+            <Modal isOpen={showRefreshConfirm} title="重新看看今天的小屋？" onClose={() => setShowRefreshConfirm(false)} footer={<div className="flex gap-2 w-full"><button onClick={() => setShowRefreshConfirm(false)} className="flex-1 py-3 bg-slate-100 text-slate-500 rounded-2xl font-bold">取消</button><button onClick={handleForceRefresh} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl">重新看看</button></div>}>
                 <div className="text-center py-4 space-y-2">
-                    <div><img src={twemojiUrl('1f570-fe0f')} alt="clock" className="w-10 h-10 mx-auto" /></div>
-                    <p className="text-sm text-slate-600 font-bold">每天早上 6:00 自动刷新</p>
-                    <p className="text-xs text-slate-400">还没到时间哦，确定要消耗算力强制重新生成今天的房间状态吗？</p>
+
+                    <p className="text-sm text-slate-600 font-bold">小屋在 TA 当地早晨 6 点开始新的一天</p>
+                    <p className="text-xs text-slate-400">今天的房间已经更新过。继续会再使用一次独立 API，重新描写屋里的细节。</p>
                 </div>
             </Modal>
 
@@ -2479,7 +2048,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                         <textarea value={exportDescription} onChange={e => setExportDescription(e.target.value)} rows={3} placeholder="介绍一下这套样板房：风格、亮点、适合谁住…" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-emerald-500 resize-none" />
                     </div>
                     <div className="bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2.5 text-[10px] text-emerald-700 leading-relaxed">
-                        导出内容：名称、描述、墙面/地板配置，以及 {items.length} 件物品各自的图像与相对摆放位置（x/y 为房间百分比坐标，任何屏幕都能原样复原）。
+                        导出内容：名称、描述、墙面/地板配置，以及 {items.filter(i => !i.id.startsWith('nest-gift-')).length} 件物品（不含拾集礼物）各自的图像与相对摆放位置（x/y 为房间百分比坐标，任何屏幕都能原样复原）。
                         <br />图床链接原样保留；本机上传的图会转成 base64 内嵌进 JSON，文件自包含、可直接分享。
                     </div>
                 </div>
