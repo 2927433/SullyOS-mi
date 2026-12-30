@@ -1,4 +1,5 @@
 import type { CharacterProfile } from '../types';
+import { isPenArchive } from './memoryPalace/penSource';
 
 /** Shared with the prompt renderer: closed eyes suppress daily logs, never monthly summaries. */
 export function readableContextMemories(char: CharacterProfile, includeDetails = true) {
@@ -6,6 +7,8 @@ export function readableContextMemories(char: CharacterProfile, includeDetails =
     const daily = (includeDetails ? char.activeMemoryMonths || [] : []).map(month => ({
         month,
         entries: (char.memories || []).filter(memory => {
+            // Story memories use ordinary palace recall instead of permanent monthly injection.
+            if (isPenArchive(memory)) return false;
             let date = memory.date.replace(/[\/年月]/g, '-').replace('日', '');
             const parts = date.split('-');
             if (parts.length >= 2) date = `${parts[0]}-${parts[1].padStart(2, '0')}`;

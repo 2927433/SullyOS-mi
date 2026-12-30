@@ -11,6 +11,7 @@ import { MemoryNodeDB, MemoryVectorDB, ensureFloat32 } from './db';
 import { cosineSimilarity } from './embedding';
 import { getMemoryEmbeddings } from './memoryEmbeddings';
 import { upsertVector as remoteUpsert } from './supabaseVector';
+import { isPenMemory } from './penSource';
 
 const DEDUP_THRESHOLD = 0.9;
 
@@ -121,6 +122,7 @@ export async function updateStoredMemoryNode(
 ): Promise<UpdateStoredMemoryNodeResult> {
     const existing = await MemoryNodeDB.getById(nodeId);
     if (!existing) throw new Error('这条记忆已经不存在了');
+    if (isPenMemory(nodeId)) throw new Error('请到笔友会的原故事中修改这段独立回忆。');
 
     const updated: MemoryNode = { ...existing, ...updates, id: existing.id, charId: existing.charId };
     if (!updated.content.trim()) throw new Error('记忆内容不能为空');
@@ -206,6 +208,7 @@ export async function rebuildAllVectors(
     const vectors = await getMemoryEmbeddings(embeddedNodes, embeddingConfig);
 
     // 逐条替换
+    let rebuilt = 0;
     for (let i = 0; i < embeddedNodes.length; i++) {
         const mv: MemoryVector = {
             memoryId: embeddedNodes[i].id,
@@ -214,7 +217,12 @@ export async function rebuildAllVectors(
             dimensions: embeddingConfig.dimensions,
             model: embeddingConfig.model,
         };
-        await MemoryVectorDB.save(mv);
+        if (isPenMemory(mv.memoryId)) {
+            if (!await MemoryVectorDB.replaceForCurrentNode(embeddedNodes[i], mv)) continue;
+        } else {
+            await MemoryVectorDB.save(mv);
+        }
+        rebuilt++;
 
         // 同步到远程
         if (remoteVectorConfig?.enabled && remoteVectorConfig.initialized) {
@@ -222,6 +230,6 @@ export async function rebuildAllVectors(
         }
     }
 
-    console.log(`✅ [VectorStore] 重建完成：${embeddedNodes.length} 条向量已更新为 ${embeddingConfig.model}`);
-    return { rebuilt: embeddedNodes.length };
+    console.log(`✅ [VectorStore] 重建完成：${rebuilt} 条向量已更新为 ${embeddingConfig.model}`);
+    return { rebuilt };
 }

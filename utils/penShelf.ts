@@ -2,16 +2,19 @@ import type {NovelBook} from '../types';
 import {openDB,transactionDone} from './db';
 
 export type PenComment={id:string;charId:string;text:string;at:number};
+export type PenMemoryLink={charId:string;date:string;revision:string;nodeIds:string[]};
 export type PenWork={
     id:string;mode:'request'|'parallel'|'anonymous'|'theater'|'auto'|'book';
     title:string;body:string;createdAt:number;updatedAt:number;authorId?:string;castId?:string;
     anonymous?:boolean;revealed?:boolean;candidates?:string[];instruction?:string;
     context?:string;words?:number;truncated?:boolean;comments:PenComment[];
+    memoryLinks?:PenMemoryLink[];
 };
 export type PenMode=Exclude<PenWork['mode'],'book'|'auto'>;
-type Submission=Omit<PenWork,'id'|'createdAt'|'updatedAt'|'comments'|'revealed'|'mode'> & {mode:Exclude<PenWork['mode'],'book'>};
+type Submission=Omit<PenWork,'id'|'createdAt'|'updatedAt'|'comments'|'revealed'|'mode'|'memoryLinks'> & {mode:Exclude<PenWork['mode'],'book'>};
 export const PEN_CHANGED='pen:shelf-changed';
 const prefix='pen:work:';
+export const penWorkKey=(id:string)=>prefix+id;
 const bookKey=(id:string)=>'pen:book:'+id;
 export const penNames={theater:'小剧场',request:'写给我看',parallel:'平行世界',anonymous:'匿名投稿',auto:'自由来稿',book:'共创手稿'};
 export const sealed=(w:PenWork)=>!!w.anonymous&&!w.revealed;
@@ -49,7 +52,7 @@ export async function createPenWork(input:Submission,guard?:()=>boolean):Promise
     const tx=db.transaction(input.mode==='auto'?['assets','characters']:'assets','readwrite'),store=tx.objectStore('assets');
     const done=transactionDone(tx,'保存笔友会稿件');
     // Acquire the write lock before the final consent check.
-    const key=prefix+work.id;
+    const key=penWorkKey(work.id);
     const author=input.mode==='auto'?tx.objectStore('characters').get(input.authorId!):undefined;
     let error:unknown;
     store.get(key).onsuccess=()=>{
@@ -69,7 +72,7 @@ async function changeEntry(work:PenWork,patch:Partial<PenWork>|null):Promise<Pen
     const db=await openDB();
     const tx=db.transaction(book?['assets','novels']:'assets','readwrite'),store=tx.objectStore('assets');
     const done=transactionDone(tx,'更新笔友会稿件');
-    const key=book?bookKey(work.id):prefix+work.id;
+    const key=book?bookKey(work.id):penWorkKey(work.id);
     let result:PenWork|undefined,problem:unknown;
     const parent=book?tx.objectStore('novels').get(work.id):null;
     const read=store.get(key);
@@ -79,6 +82,7 @@ async function changeEntry(work:PenWork,patch:Partial<PenWork>|null):Promise<Pen
             const live:PenWork|undefined=book?{...work,comments:read.result?.data||[]}:read.result?.data;
             if(!live||live.id!==work.id||live.mode!==work.mode)throw conflict();
             if(!patch){
+                if(live.memoryLinks?.length)throw Error('请先在「管理回忆」撤回这篇故事的记忆，再删除作品。');
                 if(live.updatedAt!==work.updatedAt)throw conflict();
                 store.delete(key);result=live;return;
             }

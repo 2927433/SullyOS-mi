@@ -24,6 +24,7 @@
  */
 
 import { readMaintenanceSettings } from './maintenanceMode';
+import { isPenMemory } from './penSource';
 import type { MemoryNode, Anticipation, PersonalityStyle, EmbeddingConfig, RemoteVectorConfig, PlateRoom, DigestReport, DigestReportSection } from './types';
 import { PLATE_TITLES } from './types';
 import type { LightLLMConfig } from './pipeline';
@@ -176,7 +177,8 @@ async function gatherDigestMaterial(charId: string): Promise<{
     /** 回看窗口：上次消化以来的客厅+卧室经历——消化的对象，不只是背景板 */
     recentEpisodes: MemoryNode[];
 }> {
-    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    // 背景和原料都要排除，否则模型仍可能从“最近经历”生成无法随原文撤回的洞察。
+    const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(n => !isPenMemory(n.id));
 
     // 已经被消化过一次的源节点不再进入候选池，否则同一源会被反复
     // synthesize/insight 出近似条目。两代标记并用：
@@ -516,7 +518,7 @@ async function executeActions(
 
     // 保存新衍生节点前用于查重的全量快照（同房间内容近似的就跳过 save）。
     // 现在只剩 self_confuse 还新建节点（阁楼困惑是状态机的合法输入）。
-    const existingNodes = await MemoryNodeDB.getByCharId(charId);
+    const existingNodes = (await MemoryNodeDB.getByCharId(charId)).filter(n => !isPenMemory(n.id));
 
     for (const action of actions) {
         try {
@@ -760,7 +762,7 @@ async function vectorizeOrphanedNodes(charId: string, embeddingConfig: Embedding
         return;
     }
     try {
-        const unembedded = await MemoryNodeDB.getUnembedded(charId);
+        const unembedded = (await MemoryNodeDB.getUnembedded(charId)).filter(n => !isPenMemory(n.id));
         if (unembedded.length === 0) {
             console.log(`🔗 [Digest] 无孤儿节点，跳过向量化`);
             return;
@@ -988,7 +990,7 @@ export async function detectPersonalityStyle(
     llmConfig: LightLLMConfig,
 ): Promise<{ style: PersonalityStyle; ruminationTendency: number; reasoning: string }> {
     // 收集已有记忆作为参考（最多20条，按重要性排序）
-    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(n => !isPenMemory(n.id));
     const sampleNodes = allNodes
         .sort((a, b) => b.importance - a.importance)
         .slice(0, 20);

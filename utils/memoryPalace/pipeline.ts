@@ -1,4 +1,5 @@
 import { isChatConversationEntry } from './trace';
+import { isPenMemory } from './penSource';
 
 import { readMaintenanceSettings } from './maintenanceMode';
 import { loadRangeMessageContents } from './rangeMessagePage';
@@ -1813,7 +1814,7 @@ async function extractAndStoreMemories(
                         const existingIds = new Set(relatedMemoryRefs.map(r => r.id));
                         const receiptRefs: RelatedMemoryRef[] = [];
                         for (const id of receiptIds) {
-                            if (existingIds.has(id)) continue;
+                            if (isPenMemory(id) || existingIds.has(id)) continue;
                             const node = await MemoryNodeDB.getById(id);
                             // 不喂 archived 节点（早被压缩归档了，纠正它没意义；该纠正
                             // 的是 box 的 summary，summary 是非 archived，能正常进来）
@@ -1840,7 +1841,7 @@ async function extractAndStoreMemories(
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
-        const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+        const allCharNodes = (await MemoryNodeDB.getByCharId(charId)).filter(n => !isPenMemory(n.id));
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
             .filter(n => n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({ id: n.id, content: n.content.slice(0, 80) }));
@@ -2016,6 +2017,7 @@ async function applyMemorySideEffects(
                 const dateStr = getLocalDateKey();
                 const toRevectorize: import('./types').MemoryNode[] = [];
                 for (const [targetId, notes] of merged) {
+                    if (isPenMemory(targetId)) continue;
                     const node = await MemoryNodeDB.getById(targetId);
                     if (!node) {
                         console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已不存在，跳过`);

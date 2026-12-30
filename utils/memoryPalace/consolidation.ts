@@ -10,6 +10,7 @@
 import type { MemoryNode, MemoryRoom, RemoteVectorConfig } from './types';
 import { ROOM_CONFIGS, resolveMemoryScoringRoom } from './types';
 import { MemoryNodeDB } from './db';
+import { isPenMemory } from './penSource';
 import { bulkSetRoom } from './supabaseVector';
 
 // ─── 艾宾浩斯衰减 ────────────────────────────────────
@@ -117,7 +118,7 @@ export async function runConsolidation(
     const result: ConsolidationResult = { promoted: [], evicted: [] };
 
     // 获取客厅所有记忆
-    const livingRoomNodes = await MemoryNodeDB.getByRoom(charId, 'living_room');
+    const livingRoomNodes = (await MemoryNodeDB.getByRoom(charId, 'living_room')).filter(n => !isPenMemory(n.id));
 
     // 1. 晋升检查
     for (const node of livingRoomNodes) {
@@ -132,7 +133,7 @@ export async function runConsolidation(
     // 2. 容量管理（晋升后重新获取客厅数据）
     const capacity = ROOM_CONFIGS.living_room.capacity;
     if (capacity !== null) {
-        const remainingNodes = await MemoryNodeDB.getByRoom(charId, 'living_room');
+        const remainingNodes = (await MemoryNodeDB.getByRoom(charId, 'living_room')).filter(n => !isPenMemory(n.id));
 
         if (remainingNodes.length > capacity) {
             // 按 effective importance 排序

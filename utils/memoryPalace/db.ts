@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD } from './types';
 import { bm25Index } from './bm25Index';
+import { isPenMemory } from './penSource';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
@@ -198,12 +199,24 @@ export const MemoryNodeDB = {
 
     /** 更新访问记录（检索后调用） */
     touchAccess: async (id: string): Promise<void> => {
-        const node = await getByKey<MemoryNode>(STORE_MEMORY_NODES, id);
-        if (!node) return;
-        node.lastAccessedAt = Date.now();
-        node.accessCount += 1;
-        await put<MemoryNode>(STORE_MEMORY_NODES, node);
-        syncNodeMetadataToRemote(node);
+        // 同一事务读改写，避免召回期间发生撤回或编辑后，旧快照又被写回。
+        const db = await openDB();
+        const node = await new Promise<MemoryNode | undefined>((resolve, reject) => {
+            const tx = db.transaction(STORE_MEMORY_NODES, 'readwrite');
+            const store = tx.objectStore(STORE_MEMORY_NODES);
+            const req = store.get(id);
+            req.onsuccess = () => {
+                const current: MemoryNode | undefined = req.result;
+                if (!current) return;
+                current.lastAccessedAt = Date.now();
+                current.accessCount += 1;
+                store.put(current);
+            };
+            tx.oncomplete = () => resolve(req.result);
+            tx.onabort = () => reject(tx.error);
+        });
+        // 笔友会由确认/编辑/撤回流程同步，访问计数不能异步重发旧正文。
+        if (node && !isPenMemory(id)) syncNodeMetadataToRemote(node);
     },
 };
 
@@ -223,7 +236,8 @@ export const MemoryNodeDB = {
 /** 解码任一储存形态为 Float32Array（零拷贝走 Uint8Array.buffer 路径） */
 export function ensureFloat32(vec: number[] | Float32Array | Uint8Array): Float32Array {
     if (vec instanceof Float32Array) return vec;
-    if (vec instanceof Uint8Array) {
+    // Structured clones from another realm have a different Uint8Array constructor.
+    if (ArrayBuffer.isView(vec) && vec.BYTES_PER_ELEMENT === 1) {
         // IndexedDB 结构化克隆给的是新 ArrayBuffer，可以直接 view 不用复制。
         return new Float32Array(vec.buffer, vec.byteOffset, vec.byteLength >>> 2);
     }
@@ -339,6 +353,25 @@ function isLegacyVec(vec: unknown): boolean {
 // ─── MemoryVector CRUD ────────────────────────────────
 
 export const MemoryVectorDB = {
+    /** 重建请求返回时，原回忆可能已被撤回或改写。校验与替换向量必须同事务完成。 */
+    replaceForCurrentNode: async (snapshot: MemoryNode, vec: MemoryVector): Promise<boolean> => {
+        if (snapshot.id !== vec.memoryId || snapshot.charId !== vec.charId) return false;
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readwrite');
+            const req = tx.objectStore(STORE_MEMORY_NODES).get(snapshot.id);
+            let replaced = false;
+            req.onsuccess = () => {
+                const current: MemoryNode | undefined = req.result;
+                if (!current?.embedded || current.charId !== snapshot.charId || current.content !== snapshot.content) return;
+                tx.objectStore(STORE_MEMORY_VECTORS).put({ ...vec, vector: vecForStorage(vec.vector) });
+                replaced = true;
+            };
+            tx.oncomplete = () => resolve(replaced);
+            tx.onabort = () => reject(tx.error);
+        });
+    },
+
     save: async (vec: MemoryVector) => {
         const stored = { ...vec, vector: vecForStorage(vec.vector) };
         await put<MemoryVector>(STORE_MEMORY_VECTORS, stored);

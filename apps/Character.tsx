@@ -18,6 +18,7 @@ import ImpressionPanel from '../components/character/ImpressionPanel';
 import RoomPlatePanel from '../components/character/RoomPlatePanel';
 import MemoryArchivist from '../components/character/MemoryArchivist';
 import { resolveLinkedArchives, useLinkedArchives } from '../utils/memoryPalace/linkedArchive';
+import { applyPenMemorySync, PEN_MEMORY_SYNC, type PenMemorySync } from '../utils/memoryPalace/nodeChanges';
 import { updateStoredMemoryNode } from '../utils/memoryPalace/vectorStore';
 import { MemoryNodeDB } from '../utils/memoryPalace/db';
 import { applyLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, type LinkedArchiveDeletionDetail } from '../utils/memoryPalace/linkedArchiveDeletion';
@@ -141,8 +142,16 @@ const Character: React.FC = () => {
               ? { ...previous, memories: applyLinkedArchiveDeletion(previous.memories || [], detail.nodeId, detail.choice) }
               : previous);
       };
+      const updateStory = (event: Event) => {
+          const detail = (event as CustomEvent<PenMemorySync>).detail;
+          setFormData(previous => previous ? applyPenMemorySync(previous, detail) : previous);
+      };
       window.addEventListener(LINKED_ARCHIVE_DELETED, applyDeletion);
-      return () => window.removeEventListener(LINKED_ARCHIVE_DELETED, applyDeletion);
+      window.addEventListener(PEN_MEMORY_SYNC, updateStory);
+      return () => {
+          window.removeEventListener(LINKED_ARCHIVE_DELETED, applyDeletion);
+          window.removeEventListener(PEN_MEMORY_SYNC, updateStory);
+      };
   }, []);
   const [expandedMountedBookIds, setExpandedMountedBookIds] = useState<Set<string>>(new Set());
   const [isCompressing, setIsCompressing] = useState(false);

@@ -11,6 +11,7 @@ import type { MemoryFragment } from '../../types';
 import type { MemoryNode, MemoryRoom, EmbeddingConfig } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB } from './db';
+import { isPenArchive } from './penSource';
 import { vectorizeAndStore } from './vectorStore';
 import { buildLinks } from './links';
 import { runConsolidation } from './consolidation';
@@ -42,6 +43,7 @@ function clampVA(x: number): number {
 function groupByMonth(memories: MemoryFragment[]): Map<string, MemoryFragment[]> {
     const groups = new Map<string, MemoryFragment[]>();
     for (const mem of memories) {
+        if (isPenArchive(mem)) continue;
         // 日期格式可能是 "2026-01-27", "2026/1/27", "2026年1月27日" 等
         let monthKey = 'unknown';
         try {

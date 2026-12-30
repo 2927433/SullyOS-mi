@@ -74,7 +74,8 @@ export default function PenClub({header,settings,library,create,write,deleteBook
                 </span>
                 <span className="pn-grow"><small>{sealed(w)?'待拆封':penNames[w.mode]} · {new Date(w.createdAt).toLocaleDateString('zh-CN')}</small>
                     <strong>{sealed(w)?'一封没有署名的来稿':w.title}</strong>
-                    <small>{byline(w)}　{penLength(w.body)} 字{w.comments.length>0?' · '+w.comments.length+' 条评论':''}</small>
+                    <small>{byline(w)}　{penLength(w.body)} 字{w.comments.length>0?' · '+w.comments.length+' 条评论':''}
+                        {!!w.memoryLinks?.length&&<span className="pn-memory-mark">已记入回忆</span>}</small>
                 </span>
                 <CaretRight size={16}/>
             </button>
@@ -120,7 +121,8 @@ export default function PenClub({header,settings,library,create,write,deleteBook
                 </>}
                 {page==='auto'&&<AutoDesk settings={settings}/>}
                 {mode&&<PenCompose key={mode} mode={mode} settings={settings} read={read} close={close}/>}
-                {book&&!editing&&<PenReader key={book.id} work={book} settings={()=>settings(audience)} edit={()=>edit(book)} close={close} remove={()=>remove(true)}/>}
+                {book&&!editing&&<PenReader key={book.id} work={book} settings={()=>settings(audience)} edit={()=>edit(book)} close={close}
+                    remove={()=>book.memoryLinks?.length?addToast('请先在「管理回忆」撤回这篇故事的记忆，再删除作品。','info'):remove(true)}/>}
                 {editing&&<EditWork work={editing} cancel={()=>edit(undefined)} done={updated=>{edit(undefined);show(updated);}}/>}
                 {removing&&book&&<RemoveWork title={sealed(book)?'匿名来稿':book.title} cancel={()=>remove(false)} confirm={async()=>{
                     try{await removePenWork(book);close();}catch(e){remove(false);addToast(problem(e),'error');}

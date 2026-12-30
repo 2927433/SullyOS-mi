@@ -20,6 +20,7 @@ import type { RelatedMemoryRef } from './extraction';
 import { getEmbeddings } from './embedding';
 import { vectorSearch, isRemoteSearchBroken } from './vectorSearch';
 import { ensureFloat32 } from './db';
+import { isPenMemory } from './penSource';
 
 /** 从 localStorage 读取远程向量配置，判断本次是走远程还是本地路径。
  *  关键：enabled=false 或未完成 initialized 时必须视为"没有远程配置"，
@@ -130,6 +131,7 @@ export async function fetchRelatedMemoriesForExtraction(
         function localScoreOne(qv: Float32Array): { node: any; similarity: number }[] {
             const scored: { memoryId: string; similarity: number }[] = [];
             for (const ev of localVectors!) {
+                if (isPenMemory(ev.memoryId)) continue;
                 // ensureFloat32 兼容三种存储形态，防御式兜底；正常情况下
                 // ev.vector 出 DB 时已是 Float32Array，这一支几乎是 no-op。
                 const sim = cosineSimilarity(qv, ensureFloat32(ev.vector));
@@ -198,6 +200,7 @@ export async function fetchRelatedMemoriesForExtraction(
         const seen = new Map<string, { node: any; similarity: number }>();
         for (const results of searchResults) {
             for (const r of results) {
+                if (isPenMemory(r.node.id)) continue;
                 const existing = seen.get(r.node.id);
                 if (!existing || r.similarity > existing.similarity) {
                     seen.set(r.node.id, r);

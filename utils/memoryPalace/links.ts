@@ -9,6 +9,7 @@
 import type { MemoryNode, MemoryLink, LinkType } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryLinkDB } from './db';
+import { isPenMemory } from './penSource';
 import { safeFetchJson } from '../safeApi';
 import { safeParseJsonArray } from './jsonUtils';
 import { getEmotionVA, emotionDistance } from './emotionSpace';
@@ -139,6 +140,9 @@ export async function buildLinks(
     existingNodes: MemoryNode[],
     llmConfig?: LightLLMConfig | null,
 ): Promise<MemoryLink[]> {
+    // 笔友会回忆由原故事独立管理，避免撤回后留下悬空关系。
+    newNodes = newNodes.filter(n => !isPenMemory(n.id));
+    existingNodes = existingNodes.filter(n => !isPenMemory(n.id));
     const links: MemoryLink[] = [];
     const linkSet = new Set<string>();
 
@@ -225,6 +229,7 @@ export async function buildLinks(
  * 共同激活：当多条记忆同时被检索命中时，加强它们之间的关联
  */
 export async function strengthenCoActivated(nodeIds: string[]): Promise<void> {
+    nodeIds = nodeIds.filter(id => !isPenMemory(id));
     if (nodeIds.length < 2) return;
 
     for (let i = 0; i < nodeIds.length; i++) {

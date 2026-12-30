@@ -7,6 +7,7 @@ import { relativeTimeEdit } from '../utils/memoryPalace/relativeTime';
 import { MemoryContentEditor } from '../components/MemoryContentEditor';
 import { DB } from '../utils/db';
 import { askLinkedArchiveDeletion, deleteNodeAndLinkedArchive } from '../utils/memoryPalace/linkedArchiveDeletion';
+import { forMemoryMaintenance, isPenArchive, isPenMemory } from '../utils/memoryPalace/penSource';
 import { markAmsgStateDirty } from '../utils/amsgStateSync';
 import { loadRangeMessagePage, formatRangeTimestamp } from '../utils/memoryPalace/rangeMessagePage';
 import { MainApiMemoryChoice, SkipVectorMemoryChoice } from '../components/MemoryGuideActions';
@@ -1932,7 +1933,7 @@ export default function MemoryPalaceApp() {
             return;
         }
 
-        const oldMemories = char.memories || [];
+        const oldMemories = (char.memories || []).filter(m => !isPenArchive(m));
         if (oldMemories.length === 0) {
             setMigrationResult('没有旧记忆可以迁移');
             return;
@@ -1949,7 +1950,7 @@ export default function MemoryPalaceApp() {
 
         try {
 
-            const charContext = (await ContextBuilder.buildCoreContext(char, userProfile, false));
+            const charContext = await ContextBuilder.buildCoreContext(forMemoryMaintenance(char), userProfile, false);
             // selectedMonths 现在存的是分块 key（如 "2026-03 上旬"）
             const monthsToProcess = selectedMonths.size > 0 ? Array.from(selectedMonths) : undefined;
             const result = await migrateOldMemories(
@@ -4410,7 +4411,7 @@ create table if not exists memory_vectors (
                         <span>导入旧记忆</span>
                     </div>
                     <div style={{ fontSize: 11, color: '#78716c', marginBottom: 12, lineHeight: 1.6 }}>
-                        按月将旧的日度记忆 ({char.memories?.length || 0} 条) 送给 LLM，
+                        按月将旧的日度记忆 ({availableChunks.reduce((count, chunk) => count + chunk.count, 0)} 条) 送给 LLM，
                         以 {char.name} 的第一人称视角重新提取为记忆节点。可选择具体月份，不选则全部导入。旧数据不会被删除。
                     </div>
 
@@ -5895,6 +5896,7 @@ create table if not exists memory_vectors (
     // ─── 单条记忆详情 ────────────────────────────────
 
     if (view === 'memory' && selectedNode) {
+        const independentMemory = isPenMemory(selectedNode.id);
         const roomColor = ROOM_COLORS[editing ? editRoom : selectedNode.room];
         const MOODS = ['happy', 'sad', 'angry', 'anxious', 'tender', 'peaceful', 'excited', 'nostalgic', 'frustrated', 'hopeful', 'lonely', 'grateful'];
 
@@ -5907,7 +5909,7 @@ create table if not exists memory_vectors (
                     >
                         ← 返回 {prevView === 'all' ? '全部记忆' : prevView === 'boxes' ? '事件盒' : getRoomLabel(selectedRoom || selectedNode.room, userProfile?.name)}
                     </div>
-                    {!editing && (
+                    {!editing && !independentMemory && (
                         <div
                             onClick={() => setEditing(true)}
                             style={{ fontSize: 12, color: '#3b82f6', cursor: 'pointer', fontWeight: 600 }}
@@ -5922,7 +5924,7 @@ create table if not exists memory_vectors (
                     border: `1px solid ${roomColor}44`,
                     backgroundColor: `${roomColor}08`,
                 }}>
-                    {editing ? (
+                    {editing && !independentMemory ? (
                         /* ─── 编辑模式 ─── */
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                             <div>
@@ -6047,6 +6049,12 @@ create table if not exists memory_vectors (
                             )}
 
                             {/* 关联事件 */}
+                            {independentMemory ? (
+                                <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: '#f5f3ff', fontSize: 12, lineHeight: 1.7, color: '#5b5680' }}>
+                                    <strong>笔友会 · 独立回忆</strong>
+                                    <div>为方便你随时修改或撤回，这段回忆会单独保存，不并入事件盒。回到笔友会的原故事就能管理它。</div>
+                                </div>
+                            ) : (<>
                             <div style={{ marginTop: 14 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                                     <div style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -6092,12 +6100,14 @@ create table if not exists memory_vectors (
                                         />
                                         {linkSearchResults.map(node => {
                                             const alreadyLinked = linkedMemories.some(l => l.node.id === node.id);
+                                            const independent = isPenMemory(node.id);
+                                            const cannotBind = alreadyLinked || independent;
                                             return (
                                                 <div key={node.id} style={{
                                                     padding: '8px 10px', borderRadius: 8, marginBottom: 4,
                                                     border: '1px solid #e5e7eb', background: 'white',
                                                     display: 'flex', alignItems: 'flex-start', gap: 8,
-                                                    opacity: alreadyLinked ? 0.5 : 1,
+                                                    opacity: cannotBind ? 0.65 : 1,
                                                 }}>
                                                     <div style={{ flex: 1 }}>
                                                         <div style={{ fontSize: 11, lineHeight: 1.5, color: '#1f2937' }}>
@@ -6109,7 +6119,8 @@ create table if not exists memory_vectors (
                                                         </div>
                                                     </div>
                                                     <button
-                                                        disabled={alreadyLinked}
+                                                        disabled={cannotBind}
+                                                        title={independent ? '笔友会的独立回忆不并入事件盒' : undefined}
                                                         onClick={async () => {
                                                             // 新版：绑入 EventBox（取代旧的 causal MemoryLink 单边关联）
                                                             const box = await manuallyBindMemories(char!.id, selectedNode.id, node.id);
@@ -6122,11 +6133,11 @@ create table if not exists memory_vectors (
                                                         style={{
                                                             flexShrink: 0, padding: '4px 10px', borderRadius: 6,
                                                             border: 'none', fontSize: 10, fontWeight: 600,
-                                                            color: 'white', background: alreadyLinked ? '#d4d4d4' : '#6366f1',
-                                                            cursor: alreadyLinked ? 'not-allowed' : 'pointer',
+                                                            color: 'white', background: cannotBind ? '#858398' : '#6366f1',
+                                                            cursor: cannotBind ? 'not-allowed' : 'pointer',
                                                         }}
                                                     >
-                                                        {alreadyLinked ? '已关联' : '绑入事件盒'}
+                                                        {independent ? '独立回忆' : alreadyLinked ? '已关联' : '绑入事件盒'}
                                                     </button>
                                                 </div>
                                             );
@@ -6256,6 +6267,7 @@ create table if not exists memory_vectors (
                                     </span>
                                 )}
                             </button>
+                            </>)}
                         </>
                     )}
                 </div>

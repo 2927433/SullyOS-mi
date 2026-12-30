@@ -20,6 +20,7 @@ import { ContextBuilder } from '../context';
  */
 
 import { readMaintenanceSettings } from './maintenanceMode';
+import { forMemoryMaintenance, isPenMemory } from './penSource';
 import type { MemoryNode, PlateRoom, RoomPlate } from './types';
 import { PLATE_ROOMS, PLATE_TITLES } from './types';
 import { MemoryNodeDB, RoomPlateDB, loadOrCreatePlate, mutatePlate } from './db';
@@ -186,7 +187,7 @@ async function consolidatePlates(
         const chars = await DB.getAllCharacters();
         const profile = chars.find(c => c.id === charId);
         const up = await DB.getUserProfile();
-        if (profile && up) identityContext = (await ContextBuilder.buildCoreContext(profile, up, false));
+        if (profile && up) identityContext = await ContextBuilder.buildCoreContext(forMemoryMaintenance(profile), up, false);
     } catch { /* 拿不到就裸跑，prompt 里仍有名字与身份确认段 */ }
 
     if (preferCloud && !readMaintenanceSettings().enabled) {
@@ -369,7 +370,7 @@ const MATERIAL_ANCHOR_CAP = 5;
  * 排除 archived（已被压进 summary）。sinceTs=0 时全部算新节点（老行为兼容）。
  */
 export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
-    const candidates = nodes.filter(n => n.room === room && !n.archived);
+    const candidates = nodes.filter(n => n.room === room && !n.archived && !isPenMemory(n.id));
     const summaries = candidates.filter(n => n.isBoxSummary);
     const fresh = candidates
         .filter(n => !n.isBoxSummary && n.createdAt > sinceTs)
@@ -442,7 +443,7 @@ export function collectBootstrapNodes(
     maxLines: number = BOOTSTRAP_MAX_LINES_PER_ROOM,
 ): { nodes: MemoryNode[]; dropped: number } {
     const candidates = nodes
-        .filter(n => n.room === room && !n.archived)
+        .filter(n => n.room === room && !n.archived && !isPenMemory(n.id))
         .sort((a, b) => a.createdAt - b.createdAt);
     const dropped = Math.max(0, candidates.length - maxLines);
     return { nodes: dropped > 0 ? candidates.slice(dropped) : candidates, dropped };

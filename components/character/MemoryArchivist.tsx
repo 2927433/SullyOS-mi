@@ -4,6 +4,7 @@ import { MemoryFragment } from '../../types';
 import Modal from '../../components/os/Modal';
 import { DEFAULT_REFINE_PROMPTS } from '../../components/chat/ChatConstants';
 import { buildMemoryArchiveIndex } from '../../utils/memoryArchiveIndex';
+import { isPenArchive } from '../../utils/memoryPalace/penSource';
 
 interface MemoryArchivistProps {
     memories: MemoryFragment[];
@@ -116,8 +117,9 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
 
     const triggerRefine = async () => {
         if (!viewState.selectedYear || !viewState.selectedMonth) return;
+        const monthMems = tree[viewState.selectedYear][viewState.selectedMonth].filter(m => !isPenArchive(m));
+        if (!monthMems.length) return;
         setIsRefining(true);
-        const monthMems = tree[viewState.selectedYear][viewState.selectedMonth];
         const combinedText = monthMems.map(m => `${m.date}: ${m.summary} (${m.mood || '无'})`).join('\n');
 
         // Build formatted prompt if a template is selected
@@ -242,6 +244,7 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
         const key = `${viewState.selectedYear}-${viewState.selectedMonth}`;
         const refinedContent = refinedMemories?.[key];
         const rawMemories = tree[viewState.selectedYear]?.[viewState.selectedMonth] || [];
+        const canRefine = rawMemories.some(m => !isPenArchive(m));
         const isActive = activeMemoryMonths.includes(key);
 
         const groupedByDay: Record<string, MemoryFragment[]> = {};
@@ -259,8 +262,8 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                              </button>
                              <button
                                  onClick={triggerRefine}
-                                 disabled={isRefining || rawMemories.length === 0}
-                                 title={rawMemories.length === 0 ? '没有日度记录，无法重新精炼' : undefined}
+                                 disabled={isRefining || !canRefine}
+                                 title={!canRefine ? '没有可精炼的日度记录' : undefined}
                                  className="text-[10px] bg-white text-indigo-600 px-3 py-1 rounded-full border border-indigo-200 shadow-sm hover:bg-indigo-500 hover:text-white transition-colors flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
                              >
                                  {isRefining ? '...' : (refinedContent ? '重新精炼' : '生成')}
@@ -340,13 +343,13 @@ const MemoryArchivist: React.FC<MemoryArchivistProps> = ({ memories, refinedMemo
                                     <div 
                                         key={mem.id} 
                                         className={`relative group transition-all duration-300 ${isManageMode ? 'cursor-pointer' : ''}`} 
-                                        onClick={() => { if (isManageMode) toggleSelection(mem.id); }}
+                                        onClick={() => { if (isManageMode && !isPenArchive(mem)) toggleSelection(mem.id); }}
                                     >
-                                        {isManageMode && <div className={`absolute -left-[38px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors z-20 ${selectedIds.has(mem.id) ? 'bg-primary border-primary' : 'bg-white border-slate-300'}`}>{selectedIds.has(mem.id) && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}</div>}
+                                        {isManageMode && !isPenArchive(mem) && <div className={`absolute -left-[38px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors z-20 ${selectedIds.has(mem.id) ? 'bg-primary border-primary' : 'bg-white border-slate-300'}`}>{selectedIds.has(mem.id) && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>}</div>}
                                         <div className={`p-4 hover:bg-slate-50/50 transition-all relative ${isManageMode && selectedIds.has(mem.id) ? 'ring-2 ring-primary ring-offset-2' : ''}`} onClick={(e) => { if (!isManageMode) { e.stopPropagation(); toggleMemoryExpanded(mem.id); } }}>
                                             
-                                            {/* Explicit Edit Button - Visible always on desktop, touchable on mobile */}
-                                            {!isManageMode && (
+                                            {isPenArchive(mem) && <div className="mb-2 text-xs text-amber-800">笔友会 · 独立回忆，回到原故事可修改或撤回</div>}
+                                            {!isManageMode && !isPenArchive(mem) && (
                                                 <button 
                                                     onClick={(e) => { e.stopPropagation(); setEditMemory(mem); }}
                                                     className="absolute top-2 right-2 p-1.5 text-slate-300 hover:text-primary bg-transparent hover:bg-slate-50 rounded-full transition-colors z-10"

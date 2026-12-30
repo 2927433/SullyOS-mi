@@ -1,5 +1,6 @@
 import type { EmbeddingConfig, MemoryNode } from './types';
 import { getEmbeddings } from './embedding';
+import { isPenMemory } from './penSource';
 
 // Keep below the embedding transport's 4000-character per-input guard.
 const SUMMARY_CHUNK_CHARS = 3000;
@@ -7,13 +8,13 @@ const SUMMARY_CHUNK_CHARS = 3000;
 /** Long box summaries keep their full text; every segment contributes to the
  * existing one-vector-per-node index. Ordinary nodes retain their old path. */
 export async function getMemoryEmbeddings(
-    nodes: Pick<MemoryNode, 'content' | 'isBoxSummary'>[],
+    nodes: (Pick<MemoryNode, 'content' | 'isBoxSummary'> & {id?: string})[],
     config: EmbeddingConfig,
 ): Promise<Float32Array[]> {
     const inputs: string[] = [];
     const spans = nodes.map(node => {
         const start = inputs.length;
-        if (!node.isBoxSummary || node.content.length <= SUMMARY_CHUNK_CHARS) {
+        if (node.content.length <= SUMMARY_CHUNK_CHARS || (!node.isBoxSummary && !isPenMemory(node.id || ''))) {
             inputs.push(node.content);
         } else {
             let offset = 0;

@@ -1,6 +1,7 @@
 import type { MemoryFragment } from '../../types';
 import { DB } from '../db';
 import { MemoryNodeDB } from './db';
+import { isPenArchive } from './penSource';
 import type { MemoryNode } from './types';
 import {
     buildAutoArchiveFragments,
@@ -131,6 +132,8 @@ export function buildConservativeRepairFragments(
     existing: MemoryFragment[],
     nodes: MemoryNode[],
 ): AutoArchiveFragment[] {
+    // 补录或撤回故事不能改变普通聊天档案的补缺日期。
+    existing = existing.filter(memory => !isPenArchive(memory));
     const palaceDates = existing
         .filter(memory => memory.mood === 'palace' && /^\d{4}-\d{2}-\d{2}$/.test(memory.date))
         .map(memory => memory.date)

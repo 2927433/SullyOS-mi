@@ -8,6 +8,21 @@
  */
 
 import type { RemoteVectorConfig, MemoryNode } from './types';
+import { isPenMemory } from './penSource';
+
+// A remote index may lag a local edit or revocation. Only return story memories
+// whose confirmed local text and event date still match. Other rows are untouched.
+async function currentRows(rows: any[], charId: string) {
+    if (!rows.some(row => isPenMemory(row.memory_id || ''))) return rows;
+    const { MemoryNodeDB } = await import('./db');
+    const allowed = await Promise.all(rows.map(async row => {
+        if (!isPenMemory(row.memory_id || '')) return true;
+        const local = await MemoryNodeDB.getById(row.memory_id);
+        return local?.charId === charId && local.content === row.content &&
+            local.createdAt === Number(row.created_at) && !local.archived;
+    }));
+    return rows.filter((_, i) => allowed[i]);
+}
 
 // ─── 初始化 SQL（用户需在 Supabase SQL Editor 运行一次） ──
 
@@ -364,7 +379,7 @@ export async function searchVectors(
     }
 
     const data = await res.json();
-    return (data || []).map((row: any) => ({
+    return (await currentRows(data || [], charId)).map((row: any) => ({
         memoryId: row.memory_id,
         content: row.content,
         similarity: row.similarity,
@@ -413,7 +428,7 @@ export async function fetchRemoteByRoom(
         });
         if (!res.ok) return [];
         const rows = await res.json();
-        return (rows || []).map((row: any): MemoryNode => ({
+        return (await currentRows(rows || [], charId)).map((row: any): MemoryNode => ({
             id: row.memory_id,
             charId: row.char_id,
             content: row.content || '',

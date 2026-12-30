@@ -16,6 +16,7 @@ import type { EventBox, MemoryNode } from './types';
 import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB } from './db';
+import { isPenMemory } from './penSource';
 
 // ─── ID 生成 ───────────────────────────────────────────
 
@@ -163,6 +164,8 @@ export async function bindMemoriesIntoEventBox(
     // 按 newMemoryId 分组
     const grouped = new Map<string, string[]>();
     for (const { newMemoryId, existingMemoryId } of links) {
+        // 盒子压缩会把成员合成不可单条撤回的摘要，笔友会回忆始终独立保留。
+        if (isPenMemory(newMemoryId) || isPenMemory(existingMemoryId)) continue;
         const arr = grouped.get(newMemoryId) || [];
         if (!arr.includes(existingMemoryId)) arr.push(existingMemoryId);
         grouped.set(newMemoryId, arr);

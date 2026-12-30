@@ -4,6 +4,7 @@ import {renderSharedAgenda} from './sharedAgenda';
 import {getDailyScheduleForChar} from './dailySchedule';
 import {getLastInnerState} from './emotionState';
 import { readableContextMemories } from './contextMemories';
+import { isPenArchive } from './memoryPalace/penSource';
 import { getCachedUserHolidayReminder, type UserHolidayConfig } from './userHolidays';
 import { getUserLocationContext } from './userLocation';
 
@@ -136,6 +137,7 @@ export const ContextBuilder = {
             const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
             if (char.memories && char.memories.length > 0) {
                 const currentMonthLogs = char.memories.filter(m => {
+                    if (isPenArchive(m)) return false;
                     let normDate = m.date.replace(/[\/年月]/g, '-').replace('日', '');
                     const parts = normDate.split('-');
                     if (parts.length >= 2) {

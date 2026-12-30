@@ -10,6 +10,7 @@ import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { safeParseJsonArray } from './jsonUtils';
+import { parseCompleteExternalMemoryReply } from './externalMemory';
 import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../messageFormat';
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
@@ -73,14 +74,16 @@ function buildRulesBlock(charName: string, userLabel: string, includeEntities: b
 **日期标注（date，必填）**：每条消息前缀都带了 \`[YYYY-MM-DD HH:MM]\` 时间戳。每条记忆必须根据**该事件实际发生的那一天**填 date 字段（"YYYY-MM-DD"），而不是套用整批的某一天。同一批对话跨多天时，跨日的记忆要分别标各自的日期。`;
 }
 
-function buildConversationText(messages: Message[], charName: string, userLabel: string, linkDates = false): string {
+function buildConversationText(messages: Message[], charName: string, userLabel: string, linkDates = false, passage = false): string {
     // 每行带 [YYYY-MM-DD HH:MM] 时间戳前缀。
     // 没有这个 LLM 完全看不到日期，多日 batch 提取出来的记忆全部会被压到一个时间点
     // （见 parseMemoryNodesFromBuffer 的 midTime 兜底），跨日时间线就乱了。
     const pad2 = (n: number) => String(n).padStart(2, '0');
     return messages
         .map((m, index) => {
-            const body = (linkDates ? `[M${index}] ` : '') + formatMessageForPrompt(m, charName, userLabel).slice(0, 600);
+            // A passage is already batched by the caller. It is neither a chat utterance nor a system message.
+            const body = passage ? m.content
+                : (linkDates ? `[M${index}] ` : '') + formatMessageForPrompt(m, charName, userLabel).slice(0, 600);
             const ts = m.timestamp;
             if (!ts || ts <= 0) return body;
             const d = new Date(ts);
@@ -400,13 +403,14 @@ export async function extractMemoriesFromBuffer(
     userName?: string,
     relatedMemories?: RelatedMemoryRef[],
     pinnedMemories?: PinnedMemoryRef[],
+    passagePreview?: { signal?: AbortSignal },
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
 
     const includeEntities = readRecallRuntimeSnapshot().featureFlagsSnapshot.recallRouter;
-    const linkDates = relativeTimeEnabled();
+    const linkDates = !passagePreview && relativeTimeEnabled();
     const userLabel = userName || '用户';
-    const conversationText = buildConversationText(messages, charName, userLabel, linkDates);
+    const conversationText = buildConversationText(messages, charName, userLabel, linkDates, !!passagePreview);
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(conversationText);
 
     const contextBlock = charContext
@@ -467,6 +471,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
             {
                 method: 'POST',
+                ...(passagePreview?.signal ? { signal: passagePreview.signal } : {}),
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${llmConfig.apiKey}`,
@@ -488,9 +493,19 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
         );
 
         const reply = data.choices?.[0]?.message?.content || '';
-        const parsed = safeParseJsonArray(reply);
+        // Never salvage partial results into a preview the user will be asked to approve.
+        if (passagePreview && (typeof reply !== 'string' || data.choices?.[0]?.finish_reason === 'length')) {
+            throw new Error('记忆宫殿没有返回完整的回忆，请缩短选择范围后重试');
+        }
+        const parsed = passagePreview
+            ? parseCompleteExternalMemoryReply(reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'))
+            : safeParseJsonArray(reply);
+        if (passagePreview && parsed.some(item =>
+            typeof item?.content !== 'string' || !item.content.trim() || !item.room)) {
+            throw new Error('部分回忆缺少正文或房间，请重新整理');
+        }
 
-        if (parsed.length === 0 && reply.trim().length > 0) {
+        if (!passagePreview && parsed.length === 0 && reply.trim().length > 0) {
             console.warn(`🏰 [Extraction] LLM 返回了内容但 JSON 解析为空数组，可能格式异常。原始回复前200字: ${reply.slice(0, 200)}`);
         }
 
@@ -548,7 +563,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
         return { memories, crossTimeLinks, eventBoxHints, unpinIds, corrections };
 
     } catch (err: any) {
-        if (llmConfig.deferPlateMaintenance) throw err;
+        if (passagePreview || llmConfig.deferPlateMaintenance) throw err;
         console.error(`❌ [Extraction] 缓冲区提取失败 (${messages.length} 条消息):`, err.message);
         return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
     }

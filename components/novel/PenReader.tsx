@@ -7,6 +7,7 @@ import {penLength, penNames, sealed, updatePenWork, type PenWork} from '../../ut
 import {shareOrDownloadBlob} from '../../utils/shareExport';
 import type {CharacterProfile} from '../../types';
 import TokenImg from '../os/TokenImg';
+import PenMemories from './PenMemories';
 import './penReader.css';
 
 type Props={
@@ -205,6 +206,7 @@ function Reading({work:input,settings,edit,close,remove}:Props){
             {!book&&!hidden&&<button className="pn-soft pr-more" onClick={continueWriting} disabled={!!busy}>
                 <Feather size={17}/>{work.mode==='theater'?'续写番外':'接着写'}
             </button>}
+            {!hidden&&(work.mode==='theater'||work.mode==='parallel')&&<PenMemories work={work} disabled={!!busy}/>}
             {!inviting&&!hidden&&feedback}
         </article>
 
