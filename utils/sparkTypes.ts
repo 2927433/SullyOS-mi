@@ -1,11 +1,16 @@
 import type {SocialPost} from '../types';
+export type SparkCandidate = {name:string;description:string;group?:string;source:'profile'|'canon';evidence?:string};
+export type SparkWorld = {background?:string;timeline?:string;publicIdentity?:string;rules?:string;secrets?:string};
 export type SparkAccount = {
+  group?:string; knowledge?:'public'|'close'|'trusted';
   discoveredAt?:number;
   cover?:string; profileCode?:string;
   id:string; handle:string; avatar:string; bio:string; note:string;
   kind:'user'|'character'|'friend'|'stranger'; anonymous:boolean; allowReveal:boolean;
 };
 export type SparkConfig = {
+  world?:SparkWorld;
+  allowCanon?:boolean;
   allowSecret?:boolean;
   scopeId?:string;
   presetId:string; prompt:string; mode:'manual'|'chat'|'auto'; pictures:'text'|'tap'|'auto'; onlyChar:boolean;

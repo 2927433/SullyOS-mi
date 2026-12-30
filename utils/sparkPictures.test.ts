@@ -36,7 +36,7 @@ describe('Spark photos', () => {
     beforeEach(async () => {
         await DB.saveCharacter(char);
         const data = await readSparkData(char, user);
-        config = await saveSparkConfig(char.id, { ...data.config, presetId: 'independent', pictures: 'tap' });
+        config = await saveSparkConfig(char.id, { ...data.config, world:undefined, presetId: 'independent', pictures: 'tap' });
         const authorId = config.accounts.find(a => a.kind === 'character')!.id;
         const draft = { content: 'A day out', images: [], tags: [], authorId };
         [selfie, landscape, unknown] = await commitSparkBatch(char.id, config, {
@@ -74,6 +74,11 @@ describe('Spark photos', () => {
         expect(network).not.toHaveBeenCalled();
     });
 
+    it('respects newly blocked words on previously saved photo prompts', async () => {
+        const updated = await saveSparkConfig(char.id, {...config,world:{secrets:'beach'}});
+        await generateSparkPicture(char,updated,landscape,0);
+        expect(network).not.toHaveBeenCalled();
+    });
     it('one image request per slot with no vibe encoding, LLM, user or other-world appearance', async () => {
         await Promise.all([generateSparkPicture(char, config, selfie, 1), generateSparkPicture(char, config, selfie, 1)]);
         await generateSparkPicture(char, config, selfie, 1); // stale UI

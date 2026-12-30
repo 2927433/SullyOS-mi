@@ -27,7 +27,9 @@ type Space = {
 const empty = ():Space => ({strangers:[],follows:{},followTimes:{},views:{},stories:{},read:{}});
 const link = (from:string,to:string) => JSON.stringify([from,to]);
 export async function readSparkConfig(id:string):Promise<SparkConfig|null> {
-  return DB.getAssetRaw(configPrefix+id);
+  const config:SparkConfig|null=await DB.getAssetRaw(configPrefix+id);
+  if(config?.scopeId && config.scopeId!==id)throw new Error('空间设置与角色不符');
+  return config;
 }
 export async function autoSparkIds():Promise<string[]> {
   const db=await openDB();
@@ -57,7 +59,8 @@ function roster(char:CharacterProfile,config:SparkConfig,local:Space) {
     const handle=f.name.trim();
     if (!handle || names.has(clean(handle))) continue;
     names.add(clean(handle));
-    people.push({id:'friend:'+clean(handle),kind:'friend',handle,avatar:'',bio:'',note:f.description,anonymous:false,allowReveal:false});
+    people.push({id:'friend:'+clean(handle),kind:'friend',handle,avatar:'',bio:'',note:f.description,
+      group:f.group,knowledge:f.knowledge || 'public',anonymous:false,allowReveal:false});
   }
   for (const a of local.strangers) {
     if (!names.has(clean(a.handle))) {names.add(clean(a.handle));people.push(a);}
@@ -107,7 +110,8 @@ async function write<T>(id:string,cfg:SparkConfig,ids:string[]|'all',apply:(tx:T
   let result!:T, failure:unknown;
   data.onsuccess=()=>{
     try {
-      if (!character.result || (current.result?.data?.revision || '')!==cfg.revision) throw new Error('空间设置已变动，请重新打开');
+      if (!character.result || (current.result?.data?.revision || '')!==cfg.revision
+        || (current.result?.data?.scopeId && current.result.data.scopeId!==id)) throw new Error('空间设置已变动，请重新打开');
       const space:Space=data.result?.data ?? empty();
       const config=current.result?.data || cfg;
       const people=roster(character.result,config,space);

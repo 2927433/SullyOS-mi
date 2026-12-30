@@ -1,6 +1,6 @@
 import type {CharacterProfile,SocialPost,SocialComment,SubAccount} from '../types';
 import {getSparkHandles} from './socialGeneration';
-export interface SparkFriend {name:string;description:string}
+export interface SparkFriend {name:string;description:string;group?:string;knowledge?:'public'|'close'|'trusted'}
 const norm=(s:string)=>s.normalize('NFKC').trim().toLowerCase();
 export function parseSparkFriends(text:string):SparkFriend[]{
  const seen=new Set<string>();

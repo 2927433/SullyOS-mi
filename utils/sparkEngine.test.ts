@@ -11,7 +11,7 @@ import { MEAL_BOOK_KEY } from './meals';
 import { extractSparkFriends, refreshSpark, sparkDue } from './sparkEngine';
 import { autoSparkPictures } from './sparkPictures';
 import { actSpark, publishSpark, readSparkData, saveSparkConfig } from './sparkStore';
-import type { SparkConfig } from './sparkTypes';
+import type { SparkAccount, SparkConfig } from './sparkTypes';
 
 vi.mock('../context/OSContext', () => ({ useOS: () => os }));
 vi.mock('./sparkPictures', () => ({ autoSparkPictures: vi.fn() }));
@@ -371,9 +371,106 @@ it('extracts a draft only from literal evidence in this character’s profile an
         {name:'提取',description:'不能引用指令',evidence:'提取资料中有姓名'},
         {name:'编造',description:'好友',evidence:'编造的证据'},
     ]));
-    expect(await extractSparkFriends({...source,presetId:'spark'})).toBe('柠檬|喜欢钓鱼');
+    expect(await extractSparkFriends({...source,presetId:'spark'})).toEqual([
+        {name:'柠檬',description:'喜欢钓鱼',source:'profile',evidence:'好友柠檬在湖边钓鱼'},
+    ]);
     expect((await DB.getCharacter(char.id))?.sparkFriends).toEqual(char.sparkFriends);
     expect(network).toHaveBeenCalledTimes(1);
+});
+
+it('extracts public evidence from local lore and enabled relationship books; canon needs explicit opt-in in this world',async () => {
+    const owner = {...char,worldview:'好友阿棠开花店。秘密身份是夜鹰。',
+        mountedWorldbooks:[
+            {id:'kin',title:'家人',content:'哥哥南风是摄影师。',key:['不常提的昵称'],constant:false},
+            {id:'mute',title:'家庭',content:'同学阿绿读研',disable:true},
+            {id:'chance',title:'同事',content:'同事阿白跳舞',useProbability:true,probability:0},
+            {id:'extra',title:'山河',content:'这里海拔很高',key:['冰山'],constant:false},
+        ]};
+    await DB.saveCharacter(owner);
+    const world={background:'同伴清和弹琴。',timeline:'雨季第二周',publicIdentity:'海港画师',rules:'同事只聊工作',secrets:'夜鹰，蓝色信封'};
+    await configure({world},owner);
+    const draft=[
+        {name:'小路',description:'远房表亲',source:'canon',group:'家庭',knowledge:'trusted'},
+        {name:'阿棠',description:'花店店主',source:'profile',evidence:'好友阿棠开花店'},
+        {name:'南风',description:'家人',group:'家庭',source:'profile',evidence:'哥哥南风是摄影师'},
+        {name:'清和',description:'乐手',source:'profile',evidence:'同伴清和弹琴'},
+        {name:'阿绿',description:'旧同学',source:'profile',evidence:'同学阿绿读研'},
+        {name:'阿白',description:'同事',source:'profile',evidence:'同事阿白跳舞'},
+        {name:'阿黄',description:'不要覆盖资料',source:'canon'},
+        {name:'青禾',description:'本人',source:'canon'},
+        {name:'小草',description:'代发',source:'canon'},
+        {name:'蓝色信封',description:'不能补',source:'canon'},
+        {name:'流沙',description:'夜鹰的朋友',source:'canon'},
+        {name:'伪证',description:'不应降级为原作',source:'profile',evidence:'伪证没有出处'},
+    ];
+    const extract = (who=owner as CharacterProfile) => extractSparkFriends({...source,char:who,presetId:'spark'});
+    network.mockImplementation(async()=>response(draft));
+    expect((await extract()).map(a=>a.name)).toEqual(['阿棠','南风','清和']);
+    await configure({allowCanon:true},owner);
+    const result=await extract();
+    expect(result.at(-1)).toEqual({name:'小路',description:'远房表亲',source:'canon',group:'家庭'});
+    expect(result).toHaveLength(4);
+    expect((await DB.getCharacter(owner.id))?.sparkFriends).toEqual(owner.sparkFriends);
+    expect((await readSparkData(owner,user)).people.map(a=>a.handle)).not.toContain('小路');
+    const sent=String(network.mock.calls[1][1]?.body);
+    for(const phrase of ['同伴清和弹琴','哥哥南风是摄影师','好友阿棠开花店','雨季第二周','同事只聊工作','海港画师','原作同一版本'])expect(sent).toContain(phrase);
+    for(const phrase of ['夜鹰','蓝色信封','阿绿','阿白','这里海拔很高'])expect(sent).not.toContain(phrase);
+    await configure({},other);
+    expect(await extract(other)).toEqual([]);
+    expect(network.mock.calls[2][1]?.body).not.toContain('海港画师');
+    expect(network).toHaveBeenCalledTimes(3);
+    network.mockImplementationOnce(async()=>{await configure({allowCanon:false},owner);return response(draft);});
+    expect(await extract()).toEqual([]);
+});
+
+it('keeps private groups and blocked terms out of public requests, captions, translations, replies and photo prompts',async () => {
+    const owner = {...char,sparkFriends:[
+        {name:'阿黄',description:'养猫。冬月九号。',group:'私人分组',knowledge:'trusted' as const},
+        {name:'初晨',description:'同事',knowledge:'close' as const},
+        {name:'白帆',description:'新朋友'},
+    ]};
+    await DB.saveCharacter(owner);
+    const config=await configure({world:{publicIdentity:'绘本作者',secrets:'冬月九号,Dark Falcon\n阿七'},
+        interests:['冬月九号','写生'],prompt:'dark-falcon\n短句'},owner);
+    const p=await publishSpark(owner.id,config,{content:'冬月九号',tags:['冬月九号'],images:[]});
+    answer(ref=>({
+        strangers:[{ref:'N1',handle:'阿七',bio:'新朋友'}],
+        posts:[
+            {author:ref('阿黄'),content:'今晚是冬 月 九号'},
+            {author:ref('青禾'),content:'Hello',translation:'冬月九号',tags:['darkfalcon','风'],
+                photos:[{description:'冬月九号',prompt:'Dark_Falcon'}],
+                comments:[{author:ref('初晨'),content:'冬月九号上线'}]},
+            {author:'N1',content:'不能出现'},
+        ],
+        interactions:[{post:'P1',author:ref('阿黄'),content:'冬月九号'}],
+    }));
+    expect(await refreshSpark({...source,char:owner,trigger:'manual'})).toBe(1);
+    expect(network).toHaveBeenCalledTimes(1);
+    const body=String(network.mock.calls[0][1]?.body);
+    expect(body).not.toMatch(/冬月九号|dark.?falcon|阿七|私人分组/i);
+    expect(body).toContain('绘本作者');
+    expect(body).toContain('养猫');
+    const profiles=JSON.parse(JSON.parse(body).messages.at(-1).content).profiles;
+    expect(profiles.filter((a:SparkAccount)=>a.kind==='friend').map((a:SparkAccount)=>a.knowledge).sort()).toEqual(['close','public','trusted']);
+    const {posts}=await readSparkData(owner,user);
+    expect(posts).toHaveLength(2);
+    expect(posts.find(t=>t.id!==p.id)).toMatchObject({content:'Hello',tags:['风'],prompts:[],comments:[]});
+    expect(posts.find(t=>t.id!==p.id)?.translation).toBeUndefined();
+    expect(posts.find(t=>t.id===p.id)?.comments).toEqual([]);
+});
+
+it('selects relevant friends for a single post while keeping each confirmed roster intact',async()=>{
+    const owner={...char,sparkFriends:Array.from({length:14},(_,i)=>({name:'成员'+i,description:'同伴',group:i===10?'同事':'家庭'}))};
+    await DB.saveCharacter(owner);
+    const config=await configure({},owner);
+    const target=await publishSpark(owner.id,config,{content:'Another long day at the office.',tags:['workplace'],images:[]});
+    await refreshSpark({...source,char:owner,trigger:'reply',postId:target.id});
+    expect(network).toHaveBeenCalledTimes(1);
+    const payload=JSON.parse(JSON.parse(String(network.mock.calls[0][1]?.body)).messages.at(-1).content);
+    const names=payload.profiles.filter((a:SparkAccount)=>a.kind==='friend').map((a:SparkAccount)=>a.handle);
+    expect(names).toHaveLength(3);
+    expect(names).toContain('成员10');
+    expect((await readSparkData(owner,user)).people.filter(a=>a.kind==='friend')).toHaveLength(14);
 });
 
 it('auto refresh uses only opted-in worlds and cancels when disabled without spending on settings changes',async () => {

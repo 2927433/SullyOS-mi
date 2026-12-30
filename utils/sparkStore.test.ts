@@ -26,6 +26,10 @@ beforeEach(async()=>{
   }
   cfg=await saveSparkConfig(a.id,{...(await read()).config,presetId:'test'});
 });
+it('rejects a restored config whose explicit owner does not match its storage key',async()=>{
+  await DB.saveAssetRaw('spark:v2:config:'+b.id,{...cfg,world:{background:'另一个世界'}});
+  await expect(read(b)).rejects.toThrow('角色不符');
+});
 it('imports old account data into the intended space without copying private bios',async()=>{
   const profile={...user,bio:'私人资料'};
   const data=await readSparkData(b,profile);

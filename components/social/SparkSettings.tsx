@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Camera, CaretRight, Check, CheckCircle, ImageSquare, Plus,
+  ArrowLeft, Camera, CaretRight, Check, CheckCircle, GlobeHemisphereWest, ImageSquare, Plus,
   SlidersHorizontal, Sparkle, Tag, Trash, UserCircle, Users, X
 } from '@phosphor-icons/react';
 import type { ApiPreset, CharacterProfile } from '../../types';
-import type { SparkAccount, SparkConfig } from '../../utils/sparkTypes';
+import type { SparkAccount, SparkCandidate, SparkConfig } from '../../utils/sparkTypes';
 import { parseSparkFriends, type SparkFriend } from '../../utils/sparkSpaces';
 import { isImageValue, putImageBlob } from '../../utils/blobRef';
 import { processImageToBlob } from '../../utils/file';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import TokenImg from '../os/TokenImg';
+import { CircleDraft, CircleReview, type CandidateRow } from './SparkCircleEditor';
 import './settings.css';
 
 type SettingsProps = {
@@ -20,13 +21,13 @@ type SettingsProps = {
   onSave: (config: SparkConfig) => Promise<void>;
   onBack: () => void;
   onClear: () => Promise<void>;
-  onExtract: (presetId: string, signal: AbortSignal) => Promise<string>;
+  onExtract: (presetId: string, signal: AbortSignal) => Promise<SparkCandidate[]>;
   onFriends: (friends: SparkFriend[]) => void;
   initial?: 'accounts';
 };
 
 const titles = {
-  home: '设置', accounts: '账号管理', account: '编辑账号', friends: '社交圈',
+  home: '设置', accounts: '账号管理', account: '编辑账号', friends: '社交圈', world: '世界观',
   api: '独立 API 与更新', pictures: '配图方式', interests: '兴趣偏好'
 };
 type Page = keyof typeof titles;
@@ -48,7 +49,13 @@ const pictures = [
 ] as const;
 const tags = ['日常', '摄影', '音乐', '穿搭', '电影', '美食', '旅行', '宠物', '运动', '游戏', '绘画', '科技'];
 const keyOf = (value: string) => value.normalize('NFKC').trim().replace(/^@+/, '').trim().toLowerCase();
-const friendLines = (friends: SparkFriend[]) => friends.map(f => f.name + (f.description ? '|' + f.description : '')).join('\n');
+const worldFields = [
+  ['background', '世界背景', '故事发生在哪里？这里有哪些与现实不同的地方？', 1600, 4],
+  ['timeline', '时间线', '例如，故事发生在毕业后的第二年', 400, 2],
+  ['publicIdentity', '公开身份', '例如，公众只知道 TA 是一名摄影师', 400, 2],
+  ['rules', '公开互动规则', '例如，同事之间只聊工作，家人不在评论里提住址', 800, 3],
+  ['secrets', '本机屏蔽词', '每行一个词，也可以用逗号隔开', 500, 3],
+] as const;
 
 function parseFriends(text: string) {
   const lines = text.split('\n').filter(s => s.trim());
@@ -81,7 +88,9 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   const [page, setPage] = useState<Page>(initial || 'home');
   const [draft, setDraft] = useState(config);
   const [account, setAccount] = useState<SparkAccount>();
-  const [friends, setFriends] = useState('');
+  const [friends, setFriends] = useState<SparkFriend[]>([]);
+  const [manual, setManual] = useState('');
+  const [review, setReview] = useState<CandidateRow[]>();
   const [tag, setTag] = useState('');
   const [confirm, setConfirm] = useState<keyof typeof confirmations>();
   const [error, setError] = useState('');
@@ -97,10 +106,11 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   const active = config.accounts.find(a => a.id === config.activeId);
   const charAccounts = config.accounts.filter(a => a.kind === 'character');
   const canRemove = existing && existing.id !== 'me' && (existing.kind === 'user' || charAccounts.length > 1);
-  const savedFriends = friendLines(char.sparkFriends || []);
+  const savedFriends = char.sparkFriends || [];
   const preset = presets.find(p => p.id === config.presetId);
   const editing = page !== 'home' && page !== 'accounts';
-  const dirty = page === 'friends' ? friends !== savedFriends
+  const dirty = page === 'friends' ? !!manual.trim() || JSON.stringify(friends) !== JSON.stringify(savedFriends)
+    : page === 'world' ? JSON.stringify(draft.world) !== JSON.stringify(config.world)
     : page === 'account' ? JSON.stringify(account) !== JSON.stringify(existing)
     : editing && (draft.presetId !== config.presetId || draft.prompt !== config.prompt || draft.mode !== config.mode
       || draft.onlyChar !== config.onlyChar || draft.pictures !== config.pictures
@@ -111,6 +121,8 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     setAccount(edit);
     setDraft(config);
     setFriends(savedFriends);
+    setManual('');
+    setReview(undefined);
     setTag('');
     setNotice('');
     setError('');
@@ -124,6 +136,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     if (extracting.current) return extracting.current.abort();
     if (lock.current) return;
     if (confirm) setConfirm(undefined);
+    else if (review) { setReview(undefined); setError(''); }
     else if (dirty) setConfirm('discard');
     else leave();
   }
@@ -164,7 +177,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
       frame?.removeEventListener('focusin', reveal);
       viewport?.removeEventListener('resize', resize);
     };
-  }, [page]);
+  }, [page, !!review]);
 
   async function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -205,20 +218,44 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     const avatar = anonymous && account.avatar === primaryAvatar ? '' : account.avatar;
     setAccount({ ...account, anonymous, allowReveal: false, avatar });
   }
+  // Resolve the complete draft only at the action boundary. Filtering, reviewing
+  // and typing in the batch field must never replace the original character data.
+  function roster(extra: SparkFriend[] = []) {
+    const list = [...friends, ...parseFriends(manual), ...extra];
+    if (list.length > 60) throw new Error('最多保留 60 位朋友，请减少勾选或移除一些朋友');
+    const taken = new Set([keyOf(char.name), ...people.filter(p => p.kind !== 'friend').map(p => keyOf(p.handle))]);
+    const original = new Set(savedFriends.map(f => keyOf(f.name)));
+    const seen = new Set<string>();
+    return list.map(f => {
+      const key = keyOf(f.name);
+      if (!key || /[|\r\n]/.test(f.name)) throw new Error('请填写有效的朋友姓名');
+      if (seen.has(key) || (taken.has(key) && !original.has(key))) throw new Error('名单里有重名或已占用的昵称，请修改后再试');
+      seen.add(key);
+      return { ...f, name: f.name.trim(), description: f.description.trim(), ...(f.group && { group: f.group.trim() }) };
+    });
+  }
   async function extract() {
     if (!preset) throw new Error('请先在「独立 API 与更新」里选择方案');
-    const old = parseFriends(friends);
+    const old = roster();
     if (old.length >= 60) throw new Error('名单已满，最多保留 60 位朋友');
     const request = new AbortController();
     extracting.current = request;
     try {
       const result = await onExtract(preset.id, request.signal);
       if (request.signal.aborted) return;
-      const names = new Set([...old.map(o => keyOf(o.name)), ...config.accounts.map(a => keyOf(a.handle))]);
-      const added = parseFriends(result).filter(f => !names.has(keyOf(f.name)));
+      const names = new Set([keyOf(char.name), ...old.map(o => keyOf(o.name)), ...people.map(a => keyOf(a.handle))]);
+      const added: CandidateRow[] = [];
+      let room = 60 - old.length;
+      for (const { name, description, group, source, evidence } of result) {
+        const key = keyOf(name);
+        if (!key || names.has(key) || (source === 'canon' && !config.allowCanon)) continue;
+        names.add(key);
+        const selected = source === 'profile' && room > 0;
+        if (selected) room--;
+        added.push({ friend: { name, description, ...(group && { group }) }, source, evidence, selected });
+      }
       if (!added.length) return setNotice('没找到新的朋友，可以手动补充。');
-      setFriends([friends.trimEnd(), friendLines(added)].filter(Boolean).join('\n'));
-      setNotice('草稿新增 ' + added.length + ' 位朋友，核对后点击保存。');
+      setReview(added);
     } catch (e) {
       if (!request.signal.aborted) throw e;
     } finally {
@@ -248,8 +285,18 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         break;
       }
       case 'friends': {
-        const list = parseFriends(friends);
-        if (!list.length && savedFriends) return setConfirm('friends');
+        if (review) {
+          const selected = review.filter(r => r.selected);
+          if (!selected.length) throw new Error('请先选择要加入的人');
+          if (!config.allowCanon && selected.some(r => r.source === 'canon')) throw new Error('原作补全已关闭，请取消勾选原作建议');
+          setFriends(roster(selected.map(r => r.friend)));
+          setManual('');
+          setReview(undefined);
+          setNotice('已加入草稿 ' + selected.length + ' 人，点「保存」后生效。');
+          return;
+        }
+        const list = roster();
+        if (!list.length && savedFriends.length) return setConfirm('friends');
         await onFriends(list);
         return leave();
       }
@@ -259,6 +306,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         patch = { presetId, mode, prompt };
         break;
       }
+      case 'world': patch = { world: draft.world }; break;
       case 'pictures': patch = { pictures: draft.pictures, onlyChar: draft.onlyChar }; break;
       case 'interests': patch = { interests: tag.trim() ? addInterest(tag) : draft.interests }; break;
       default: return;
@@ -308,19 +356,19 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   }
 
   const options = page === 'api' ? modes : pictures;
-  const title = page === 'account' && !existing ? '添加小号' : titles[page];
+  const title = review ? '核对名单' : page === 'account' && !existing ? '添加小号' : titles[page];
   return <div className="spset-root" ref={panel} onKeyDown={e => {
     if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); back(); }
   }}>
-    <div className="spset-header">
+    <div className={'spset-header' + (review ? ' spset-review-header' : '')}>
       <button aria-label="返回" onClick={back} disabled={!!confirm || (busy && !extracting.current)}><ArrowLeft size={23} /></button>
       <h2>{title}</h2>
       {extracting.current ? <button className="spset-link" onClick={back}>停止</button>
-        : editing && <button className="spset-link" disabled={busy || !!confirm} onClick={() => run(save)}>{busy ? '稍等' : '保存'}</button>}
+        : editing && <button className="spset-link" disabled={busy || !!confirm} onClick={() => run(save)}>{busy ? '稍等' : review ? '确认加入' : '保存'}</button>}
     </div>
     {error && <div role="alert" className="spset-alert">{error}</div>}
     {notice && <div role="status" className="spset-notice">{notice}</div>}
-    <div className="spset-scroll" ref={scroll} key={page}>
+    <div className="spset-scroll" ref={scroll} key={review ? 'review' : page}>
       <fieldset disabled={busy || !!confirm}>
         {page === 'home' && <>
           <div className="spset-profile">
@@ -330,6 +378,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           <section>
             <h3>账号与朋友</h3>
             {menu('accounts', <UserCircle size={23} />, active?.handle || '')}
+            {menu('world', <GlobeHemisphereWest size={23} />, Object.values(config.world || {}).some(v => v?.trim()) ? '已补充' : '沿用角色设定')}
             {menu('friends', <Users size={23} />, (char.sparkFriends?.length || 0) + ' 位朋友')}
           </section>
           <section>
@@ -392,15 +441,32 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           {canRemove && <button className="spset-row spset-danger" onClick={() => setConfirm('remove')}><Trash size={20} />移除账号</button>}
         </>}
 
-        {page === 'friends' && <>
+        {page === 'world' && <>
           <section>
-            <h3>{char.name} 的朋友</h3>
-            <p>每行写一位朋友，用 | 隔开姓名和描述。保存后也可以在朋友圈中选择这些朋友。</p>
-            <textarea aria-label="角色社交网" rows={10} value={friends} onChange={e => setFriends(e.target.value)} placeholder="姓名 | 关系、性格和说话方式" />
-            <button className="spset-pill" onClick={() => run(extract)}><Sparkle size={17} />{busy ? '请稍等…' : '从角色设定和世界书提取'}</button>
-            <p>提取会使用本空间的独立 API，只补充新名字。确认保存后生效。</p>
+            <h3>{char.name} 的世界</h3>
+            <p>沿用神经链接里的设定和已挂载的世界书。只填想为 ins 补充的内容，留空即可沿用原设定。</p>
+            {worldFields.map(([key, label, placeholder, max, rows]) =>
+              <label className="spset-field" key={key}>{label}
+                {key === 'secrets' && <small>只填不可公开的代号或词语。屏蔽词表仅在本机使用，不发送给模型。</small>}
+                <textarea aria-label={label} rows={rows} maxLength={max} placeholder={placeholder}
+                  value={draft.world?.[key] || ''}
+                  onChange={e => setDraft({ ...draft, world: { ...draft.world, [key]: e.target.value } })}/>
+              </label>)}
           </section>
         </>}
+
+        {page === 'friends' && (review
+          ? <CircleReview rows={review} change={setReview} friends={friends} cancel={back}/>
+          : <>
+          <section>
+            <Toggle label="允许原作补全" value={config.allowCanon === true}
+              change={allowCanon => run(() => onSave({ ...config, allowCanon }))} />
+            <p>仅对 {char.name} 生效。开启后，提取时会一并建议原作里的亲友和同伴，等你逐一确认。</p>
+            <button className="spset-pill" onClick={() => run(extract)}><Sparkle size={17} />{busy ? '请稍等…' : '从角色设定和世界书提取'}</button>
+            <p>提取使用独立 API，只补充新名字。会一并查找已启用世界书里的亲友关系，包括关键词条目，仍遵守概率设置。</p>
+          </section>
+          <CircleDraft friends={friends} change={setFriends} manual={manual} setManual={setManual} />
+        </>)}
 
         {page === 'api' && <>
           <label className="spset-field">独立 API 方案

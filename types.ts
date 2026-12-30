@@ -2994,7 +2994,7 @@ export interface CharacterProfile {
   // 小红书 per-character toggle
   xhsEnabled?: boolean;
 
-  sparkFriends?: { name: string; description: string }[];
+  sparkFriends?: { name: string; description: string; group?: string; knowledge?: 'public' | 'close' | 'trusted' }[];
   socialProfile?: {
       handle: string;
       bio?: string;

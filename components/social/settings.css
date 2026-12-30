@@ -192,3 +192,23 @@ body.ios-keyboard-open .spset-scroll { margin-bottom: 52px; }
 .spset-overlay h2 { margin-top: 24px; }
 .spset-overlay p { padding: 0 18px 6px; }
 .spset-overlay button { display: flex; width: 100%; min-height: 47px; border-top: 1px solid var(--sp-line); font-weight: 600; }
+.spset-review-header { grid-template-columns: 84px minmax(0, 1fr) 84px; }
+.spset-review-head, .spset-friend-line, .spset-friend-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.spset-review-head > button { min-height: 40px; color: var(--sp-link); font-size: 14px; font-weight: 600; }
+.spset-filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 12px; }
+.spset-friend { border-top: 1px solid var(--sp-line); }
+.spset-friend-line input { flex: none; width: 21px; height: 21px; accent-color: var(--sp-link); }
+.spset-friend-line .spset-person { padding: 11px 0; }
+.spset-friend-line .spset-avatar { width: 36px; font-size: 15px; font-weight: 600; }
+.spset-person > .spset-summary { min-width: 0; flex: 1; }
+.spset-friend-edit { padding-bottom: 16px; }
+.spset-friend-edit .spset-field { margin: 8px 0; }
+.spset-friend-edit .spset-tags { flex-wrap: nowrap; overflow-x: auto; padding: 0 0 5px; }
+.spset-friend-edit .spset-pill { font-size: 13px; padding: 5px 11px; min-height: 32px; }
+.spset-friend-actions { margin-top: 12px; }
+.spset-friend-actions .spset-mini { margin-left: auto; }

@@ -1,6 +1,7 @@
 import type { CharacterProfile, SocialPost } from '../types';
 import type { SparkConfig } from './sparkTypes';
 import { readSparkConfig, saveSparkImage } from './sparkStore';
+import { sparkPrivacy } from './sparkWorld';
 import { openDB } from './db';
 import { buildNaiRequest, type NaiState } from './nai';
 import { generateNaiImages, loadNaiState } from './naiService';
@@ -44,7 +45,7 @@ async function render(charId: string, config: SparkConfig, post: SocialPost, ind
         || !saved || !inScope(charId, saved) || saved.accountId !== post.accountId
         || saved.prompts?.[index] !== post.prompts?.[index] || saved.images?.[index]) return;
     const prompt = saved.prompts?.[index]?.trim();
-    if (!prompt) return;
+    if (!prompt || sparkPrivacy(current)(prompt)) return;
     const subject = saved.authorType === 'character' && !saved.anonymous && saved.photoType === 'selfie' ? charId : '';
     const state = photoSettings(await loadNaiState(), subject);
     const request = buildNaiRequest(state, subject, prompt, 'watermark, logo', undefined, { photoType: saved.photoType });

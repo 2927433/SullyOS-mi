@@ -1,11 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.74';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_spark_translation_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.74 · ins';
+export const MI_RELEASE_ID='km1.75';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_ins_world_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.75 · ins 的世界与社交圈';
 export const MI_RELEASE_ITEMS=[
- ['看懂外语动态','在 ins 动态、限时动态和评论下点「查看翻译」，可以对照原文看中文。旧帖点「看新回应并补译」，刷新评论时会一起补译。'],
- ['Spark 改名为 ins','点顶部名字切换世界。探索话题、关注博主，看看今天又遇到了谁。原来的动态和账号仍在，推荐在本机排序。'],
- ['认出 TA 了吗？','在「设置 → 账号管理」里允许 TA 悄悄开小号。TA 可以自己决定要不要开，不会通知你。发现眼熟的博主，进主页点「猜身份」，确认后才揭晓。'],
- ['换个身份发动态','大小号分别保存关注和收藏。限时动态可以加投票和音乐，24 小时后去自己的存档翻看。匿名号默认保密，想试探时可以开启掉马，再转发到私聊。'],
- ['决定什么时候刷新','在设置中为每个世界选择独立 API 方案。默认手动刷新、按需配图，也可以选择聊天联动或自主冲浪。没有归属的历史内容收在「旧记录」。'],
+ ['各自的世界','在 ins 设置里打开「世界观」，可以为当前角色补充时间线、公开身份和互动规则。留空会沿用角色设定和已挂载的世界书，敏感代号可放进本机屏蔽词。'],
+ ['谁在 TA 的社交圈里','进入「社交圈」提取亲友。每个角色都能单独开启「允许原作补全」，原作建议默认不勾选。核对后点「确认加入」，再点「保存」才写入名单。'],
+ ['谁知道多少','点朋友的名字设置分组和知情范围，家庭、同事、队友之外也能自定义分组。旧名单会保留，原有朋友默认只了解公开内容。'],
+ ['聊到一起的人','刷新时会根据动态话题、亲疏和最近的互动挑选朋友，也留出偶遇的机会。原作补全与提取共用一次请求，挑选人选在本机完成。'],
 ] as const;
