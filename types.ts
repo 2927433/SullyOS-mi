@@ -63,6 +63,13 @@ export interface AppConfig {
   color: string;
 }
 
+export interface LauncherFolder {
+  id: string;
+  name: string;
+  appIds: string[];
+  cover?: string; // Local image token, otherwise show a preview of the member apps.
+}
+
 export interface DesktopDecoration {
   id: string;
   type: 'image' | 'preset';
@@ -147,6 +154,9 @@ export interface OSTheme {
   launcherAppOrder?: string[];
   /** 已应用朋友圈换位，之后尊重长按拖动的布局。 */
   launcherMomentsPlaced?: boolean;
+  launcherShijiPlaced?: boolean;
+  launcherRows?: 'auto' | 2 | 3 | 4 | 5;
+  launcherFolders?: LauncherFolder[];
   launcherDockOrder?: string[];
   launcherPinwheelOrder?: Array<'music' | 'appsA' | 'appsB' | 'image'>;
   /** 默认桌面组件可见性；旧存档未设置时保持显示。随主题备份。 */

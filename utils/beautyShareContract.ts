@@ -1,4 +1,6 @@
 /** Shared wire format; no browser, database or model dependencies. */
+import { appearanceOnly } from './launcherPrivacy';
+
 export const BEAUTY_MAX_BYTES = 20 * 1024 * 1024;
 export const BEAUTY_PLATFORMS = ['糯米机美化群', '糯米机官方DC'] as const;
 export type BeautyKind = 'chat-decoration' | 'appearance';
@@ -96,7 +98,7 @@ export function validateBeautyPackage(value: unknown): { kind: BeautyKind; data:
     return { kind: 'chat-decoration', data: { format: value.format, version: 1, name: value.name, parts } };
   }
   if (value.type === 'sully_appearance_preset' && value.version === 1 && isRecord(value.theme)) {
-    const data: Record<string, any> = { type: value.type, version: 1, name: value.name, theme: value.theme };
+    const data: Record<string, any> = { type: value.type, version: 1, name: value.name, theme: appearanceOnly(value.theme) };
     for (const key of ['customIcons', 'chatThemes', 'chatLayout']) if (value[key] !== undefined) data[key] = value[key];
     return { kind: 'appearance', data };
   }

@@ -1437,10 +1437,41 @@ const Appearance: React.FC = () => {
                     </div>
                 </section>
 
-                {/* Page 2 Widget Images */}
+                <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
+                    <h2 className="text-sm font-bold text-slate-500 tracking-widest mb-2">桌面密度</h2>
+                    <p className="text-xs text-slate-500 leading-relaxed mb-3">常规桌面从第 3 页起生效。自动模式会利用小组件下方的空间，每页最多排 5 行。</p>
+                    <div role="group" aria-label="桌面密度" className="grid grid-cols-5 gap-1.5">
+                        {(['auto', 2, 3, 4, 5] as const).map(rows => {
+                            const active = (theme.launcherRows ?? 'auto') === rows;
+                            return (
+                                <button
+                                    key={rows}
+                                    type="button"
+                                    aria-pressed={active}
+                                    data-launcher-rows={rows}
+                                    onClick={() => { if (!active) void updateTheme({ launcherRows: rows }); }}
+                                    className={`min-w-0 flex flex-col items-center gap-2 rounded-xl border py-3 text-xs font-bold whitespace-nowrap transition-colors active:scale-[0.98] ${active ? 'border-primary bg-primary/10 text-slate-800 shadow-sm' : 'border-slate-100 bg-slate-50 text-slate-500'}`}
+                                >
+                                    <span aria-hidden="true" className="h-6 flex items-center">
+                                        {rows === 'auto' ? <Sparkle size={20} weight="duotone" /> : (
+                                            <span className="grid grid-cols-4 gap-0.5">
+                                                {Array.from({ length: rows * 4 }, (_, i) => <span key={i} className="w-[3px] h-[3px] rounded-[1px] bg-current" />)}
+                                            </span>
+                                        )}
+                                    </span>
+                                    {rows === 'auto' ? '自动' : `${rows} 行`}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-slate-500">空间不足时会自动减少行数。第 3 页有贴纸时，自动模式最多排两行，手动选择可调高上限。</p>
+                    <p className="mt-4 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">长按桌面图标，点「新建文件夹」，就能挑选应用、自定义名称和封面。</p>
+                </section>
+
+                {/* Page 3 Widget Images */}
                 <section className="bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
                     <h2 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-2">桌面小组件</h2>
-                    <p className="text-[10px] text-slate-400 mb-4">上传小组件图片（如时钟截图、推图等），长按移除</p>
+                    <p className="text-[10px] text-slate-400 mb-4">在桌面第 3 页添加图片，长按下方预览可移除。</p>
                     <input type="file" ref={widgetInputRef} className="hidden" accept="image/*" onChange={(e) => e.target.files?.[0] && handleWidgetUpload(e.target.files[0])} />
                     <div className="space-y-2 bg-slate-50 p-3 rounded-2xl border border-slate-100">
                         <div className="flex gap-2">
@@ -1714,7 +1745,7 @@ const Appearance: React.FC = () => {
                             </button>
                         </div>
                     )}
-                    <div className="text-[10px] text-slate-400 mt-3 px-1">提示: 装饰会叠加显示在桌面第二页上，可自由调节每个装饰的位置、大小、旋转和透明度。支持上传自定义图片或使用预设贴纸。</div>
+                    <div className="text-[10px] text-slate-400 mt-3 px-1">装饰会叠加在桌面第 3 页。可上传图片或使用预设贴纸，自由调整位置、大小、旋转和透明度。</div>
                 </section>
             </>
         ) : activeTab === 'icons' ? (

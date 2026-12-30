@@ -3,11 +3,17 @@ import { isPaperWallpaper, useOS } from '../context/OSContext';
 import { INSTALLED_APPS, DOCK_APPS } from '../constants';
 import { isDevDebugAvailable, subscribeDevDebugAvailability } from '../utils/devDebug';
 import AppIcon from '../components/os/AppIcon';
+import { LauncherFolderIcon, LauncherFolderModal } from '../components/os/LauncherFolder';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+import {
+    launcherEntries, launcherOrder, launcherPages, launcherRows, moveLauncherEntry, orderedIds,
+    saveLauncherFolder, visibleFolders, type LauncherEntry,
+} from '../utils/launcherLayout';
 import TokenImg from '../components/os/TokenImg';
 import { useBlobRefUrl } from '../utils/blobRef';
 import { DB } from '../utils/db';
 import { isChatPreviewMessage, chatPreviewText } from '../utils/chatMessageVisibility';
-import { CharacterProfile, Anniversary, AppID, DailySchedule } from '../types';
+import { CharacterProfile, Anniversary, AppID, DailySchedule, type LauncherFolder } from '../types';
 import { ScheduleHomeWidget, ScheduleFullscreenViewer } from '../components/schedule/ScheduleHomeWidget';
 import NowPlayingSquareWidget from '../components/os/NowPlayingSquareWidget';
 import MobileGameHome from '../components/os/MobileGameHome';
@@ -251,50 +257,29 @@ const CharacterWidget = React.memo(({
     );
 });
 
-// 3. Grid Page Component
-const AppGridPage = React.memo(({
-    apps,
-    openApp,
-    acnh = false,
-    editing = false,
-}: {
-    apps: typeof INSTALLED_APPS,
-    openApp: (id: AppID) => void,
-    acnh?: boolean,
-    editing?: boolean,
-}) => {
-    return (
-        <div className={`grid place-items-center animate-fade-in relative ${acnh ? 'grid-cols-4 gap-y-6 gap-x-2' : 'grid-cols-4 gap-y-6 gap-x-2'}`}>
-             {apps.map(app => (
-                 <div
-                    key={app.id}
-                    data-launcher-item={app.id}
-                    data-launcher-kind="app"
-                    className={`launcher-layout-target relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}
-                 >
-                     <AppIcon
-                        app={app}
-                        onClick={() => { if (!editing) openApp(app.id); }}
-                        size="md"
-                     />
-                 </div>
-             ))}
-        </div>
-    );
-});
+// A folder occupies a single slot in either the regular grid or the two pinwheel cells.
+interface LauncherGridProps {
+    apps: LauncherEntry[];
+    openApp: (id: AppID) => void;
+    openFolder: (folder: LauncherFolder) => void;
+    editing: boolean;
+    quad?: boolean;
+}
 
-// 3b. Small 2x2 app grid for pinwheel cells
-const AppQuadGrid = React.memo(({ apps, openApp, editing = false }: { apps: typeof INSTALLED_APPS, openApp: (id: AppID) => void, editing?: boolean }) => {
-    return (
-        <div className="w-full h-full grid grid-cols-2 grid-rows-2 place-items-center gap-x-2 gap-y-3">
-            {apps.map(app => (
-                <div key={app.id} data-launcher-item={app.id} data-launcher-kind="app" className={`launcher-layout-target relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}>
-                    <AppIcon app={app} onClick={() => { if (!editing) openApp(app.id); }} />
-                </div>
-            ))}
-        </div>
-    );
-});
+const AppGridPage = React.memo(({ apps, openApp, openFolder, editing, quad }: LauncherGridProps) => (
+    <div className={quad
+        ? 'w-full h-full grid grid-cols-2 grid-rows-2 place-items-center gap-x-2 gap-y-3'
+        : 'launcher-grid grid place-items-center animate-fade-in relative grid-cols-4 gap-y-6 gap-x-2'}>
+        {apps.map(app => (
+            <div key={app.id} data-launcher-item={app.id} data-launcher-kind="app"
+                className={`launcher-layout-target relative transition-transform duration-200 active:scale-95 ${editing ? 'launcher-edit-item' : ''}`}>
+                {'appIds' in app
+                    ? <LauncherFolderIcon folder={app} apps={INSTALLED_APPS} onClick={() => openFolder(app)} />
+                    : <AppIcon app={app} onClick={() => openApp(app.id)} />}
+            </div>
+        ))}
+    </div>
+));
 
 // 3c. Square image slot for pinwheel (bottom-right)
 const DesktopSquareImage = React.memo(({ image, contentColor, onClick, acnh = false }: {
@@ -479,8 +464,6 @@ let _lastPageIndex = 0;
 
 // --- Main Launcher ---
 
-const APPS_PER_PAGE = 8;
-
 const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false }) => {
   const { openApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
 
@@ -492,6 +475,9 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   const [scheduleCharId, setScheduleCharId] = useState<string | null>(null);
   const [scheduleViewerOpen, setScheduleViewerOpen] = useState(false);
   const [layoutEditing, setLayoutEditing] = useState(false);
+  const [folderModal, setFolderModal] = useState<LauncherFolder | 'new' | null>(null);
+  const pendingPage = useRef<number | null>(null);
+  const currentFolder = folderModal && folderModal !== 'new' ? folderModal : undefined;
   const layoutPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const layoutPointer = useRef<{
       pointerId: number;
@@ -500,7 +486,9 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       pointerType: string;
       x: number;
       y: number;
+      capture: Element;
       active: boolean;
+      tappedInEdit: boolean;
       element: HTMLElement;
       ghost?: HTMLElement;
       grabOffsetX?: number;
@@ -537,82 +525,42 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
     );
   }, [devDebugVisible]);
 
-  const normalizeOrder = useCallback((saved: string[] | undefined, available: string[]) => {
-      const valid = new Set(available);
-      return [...(saved || []).filter((id, index, all) => valid.has(id) && all.indexOf(id) === index), ...available.filter(id => !(saved || []).includes(id))];
-  }, []);
-
-  // Keep monitoring and 买吗 on page 2, 彼方 on page 3, and 使用帮助 on page 4
-  // for existing users as well as fresh installs. The rest of a user's custom
-  // order is preserved. APPS_PER_PAGE is eight, so these are offsets 8, 16, 24.
-  const placeLauncherSpecialApps = useCallback((order: string[], available: string[]) => {
-      const has = new Set(available);
-      const withoutSpecial = order.filter(id => id !== AppID.Monitor && id !== AppID.PurchaseApproval && id !== AppID.VRWorld && id !== AppID.FAQ);
-      const next = [...withoutSpecial];
-      if (has.has(AppID.Monitor)) next.splice(Math.min(8, next.length), 0, AppID.Monitor);
-      if (has.has(AppID.PurchaseApproval)) next.splice(Math.min(9, next.length), 0, AppID.PurchaseApproval);
-      if (has.has(AppID.Meals) && !theme.launcherAppOrder?.includes(AppID.Meals)) {
-          const index = next.indexOf(AppID.Meals);
-          if (index >= 0) next.splice(index, 1);
-          next.splice(Math.min(10, next.length), 0, AppID.Meals);
-      }
-      // Place 星测 beside its former home on first install, then respect manual moves.
-      if (has.has(AppID.Stellar) && next.includes(AppID.LifeSim) && !theme.launcherAppOrder?.includes(AppID.Stellar)) {
-          const index = next.indexOf(AppID.Stellar);
-          if (index >= 0) next.splice(index, 1);
-          next.splice(next.indexOf(AppID.LifeSim) + 1, 0, AppID.Stellar);
-      }
-      if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
-      if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
-      // 旧桌面已保存了图标顺序。仅在存钱罐还占首页位置时对调一次，保留其余自定义位置。
-      if (!theme.launcherMomentsPlaced) {
-          const bank = next.indexOf(AppID.Bank);
-          const moments = next.indexOf(AppID.Moments);
-          if (bank >= 0 && bank < APPS_PER_PAGE && moments >= APPS_PER_PAGE) {
-              [next[bank], next[moments]] = [next[moments], next[bank]];
-          }
-      }
-      return next;
-  }, [theme.launcherAppOrder, theme.launcherMomentsPlaced]);
-
   const availableGridIds = useMemo(() => availableGridApps.map(app => app.id), [availableGridApps]);
-  const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => {
-      const available = INSTALLED_APPS.filter(app => !DOCK_APPS.includes(app.id)).map(app => app.id);
-      return placeLauncherSpecialApps(normalizeOrder(theme.launcherAppOrder, available), available);
-  });
-  const [launcherDockOrder, setLauncherDockOrder] = useState<string[]>(() => normalizeOrder(theme.launcherDockOrder, DOCK_APPS));
+  const launcherAppOrder = useMemo(() => launcherOrder(theme, availableGridIds),
+      [availableGridIds, theme.launcherAppOrder, theme.launcherMomentsPlaced, theme.launcherShijiPlaced]);
+  const folders = useMemo(() => visibleFolders(theme.launcherFolders, availableGridIds),
+      [theme.launcherFolders, availableGridIds]);
+  const gridApps = useMemo(() => launcherEntries(launcherAppOrder, folders, availableGridApps),
+      [availableGridApps, launcherAppOrder, folders]);
+  const folderChoices = useMemo(() => {
+      const taken = new Set(folders.filter(f => f.id !== currentFolder?.id)
+          .flatMap(f => f.appIds));
+      const byId = new Map<string, typeof INSTALLED_APPS[number]>(availableGridApps.map(app => [app.id, app]));
+      return launcherAppOrder.filter(id => id !== AppID.CharCreatorDev && !taken.has(id)).map(id => byId.get(id)!);
+  }, [launcherAppOrder, folders, currentFolder, availableGridApps]);
+
+  useEffect(() => {
+      if (staticPreview || !isDataLoaded || layoutEditing || (theme.launcherShijiPlaced && theme.launcherMomentsPlaced)) return;
+      void updateTheme({ launcherAppOrder, launcherShijiPlaced: true, launcherMomentsPlaced: true });
+  }, [staticPreview, isDataLoaded, layoutEditing, theme.launcherShijiPlaced, theme.launcherMomentsPlaced, launcherAppOrder]);
+
+  const [launcherDockOrder, setLauncherDockOrder] = useState<string[]>(() => orderedIds(theme.launcherDockOrder, DOCK_APPS));
   const [pinwheelOrder, setPinwheelOrder] = useState<Array<'music' | 'appsA' | 'appsB' | 'image'>>(() => {
       const available = ['music', 'appsA', 'appsB', 'image'] as const;
       const saved = theme.launcherPinwheelOrder || [];
       return [...saved.filter((id, index) => available.includes(id) && saved.indexOf(id) === index), ...available.filter(id => !saved.includes(id))];
   });
-  const launcherAppOrderRef = useRef(launcherAppOrder);
-  const placementMigrationDone = useRef(false);
   const launcherDockOrderRef = useRef(launcherDockOrder);
   const pinwheelOrderRef = useRef(pinwheelOrder);
 
-  useEffect(() => {
-      const normalized = normalizeOrder(theme.launcherAppOrder || launcherAppOrderRef.current, availableGridIds);
-      const shouldMigrate = !placementMigrationDone.current;
-      const next = shouldMigrate ? placeLauncherSpecialApps(normalized, availableGridIds) : normalized;
-      placementMigrationDone.current = true;
-      setLauncherAppOrder(prev => {
-          launcherAppOrderRef.current = next;
-          return prev.length === next.length && prev.every((id, index) => id === next[index]) ? prev : next;
-      });
-      if (shouldMigrate && !layoutEditing && (!theme.launcherMomentsPlaced || theme.launcherAppOrder?.length !== next.length || theme.launcherAppOrder?.some((id, index) => id !== next[index]))) {
-          void updateTheme({ launcherAppOrder: next, launcherMomentsPlaced: true });
-      }
-  }, [availableGridIds, layoutEditing, normalizeOrder, placeLauncherSpecialApps, theme.launcherAppOrder, theme.launcherMomentsPlaced, updateTheme]);
-  useEffect(() => { launcherAppOrderRef.current = launcherAppOrder; }, [launcherAppOrder]);
   useEffect(() => { launcherDockOrderRef.current = launcherDockOrder; }, [launcherDockOrder]);
   useEffect(() => { pinwheelOrderRef.current = pinwheelOrder; }, [pinwheelOrder]);
   useEffect(() => {
       if (layoutEditing) return;
-      const next = normalizeOrder(theme.launcherDockOrder, DOCK_APPS);
+      const next = orderedIds(theme.launcherDockOrder, DOCK_APPS);
       launcherDockOrderRef.current = next;
       setLauncherDockOrder(next);
-  }, [layoutEditing, normalizeOrder, theme.launcherDockOrder]);
+  }, [layoutEditing, theme.launcherDockOrder]);
   useEffect(() => {
       if (layoutEditing) return;
       const available = ['music', 'appsA', 'appsB', 'image'] as const;
@@ -622,27 +570,49 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       setPinwheelOrder(next);
   }, [layoutEditing, theme.launcherPinwheelOrder]);
 
-  const gridApps = useMemo(() => {
-      const byId = new Map(availableGridApps.map(app => [app.id, app]));
-      return launcherAppOrder.map(id => byId.get(id as AppID)).filter(Boolean) as typeof INSTALLED_APPS;
-  }, [availableGridApps, launcherAppOrder]);
-
   const dockAppsConfig = useMemo(() => {
       const byId = new Map(INSTALLED_APPS.map(app => [app.id, app]));
       return launcherDockOrder.map(id => byId.get(id as AppID)).filter(Boolean) as typeof INSTALLED_APPS;
   }, [launcherDockOrder]);
 
-  // Split apps into pages of 8 (4 cols x 2 rows fit comfortably below widget)
-  // Pages: 0 = clock+chat+music+grid (original), 1 = pinwheel, 2 = widget images + grid,
-  //        3+ = plain grid. Pad to at least 3 slots so the pinwheel/widget pages always exist.
-  const appPages = useMemo(() => {
-      const pages: typeof INSTALLED_APPS[] = [];
-      for (let i = 0; i < gridApps.length; i += APPS_PER_PAGE) {
-          pages.push(gridApps.slice(i, i + APPS_PER_PAGE));
-      }
-      while (pages.length < 3) pages.push([]);
-      return pages;
-  }, [gridApps]);
+  const widgets = theme.launcherWidgets;
+  const squarePhoto = !!(widgets?.tl || widgets?.tr);
+  const widePhoto = !!widgets?.wide;
+  const decorated = !!theme.desktopDecorations?.length;
+  const [capacity, setCapacity] = useState({ third: 2, plain: 2 });
+  // Measure the phone frame, not the browser window. Offscreen pages with
+  // content-visibility:auto cannot reliably report their children’s dimensions.
+  useLayoutEffect(() => {
+      const container = scrollContainerRef.current;
+      const first = container?.querySelector<HTMLElement>('.launcher-page');
+      const grid = first?.querySelector<HTMLElement>('.launcher-grid');
+      if (!container || !first || !grid || layoutEditing) return;
+      const measure = () => {
+          if (!container.clientWidth || !container.clientHeight) return;
+          const style = getComputedStyle(first);
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const gap = parseFloat(getComputedStyle(grid).rowGap) || 1.5 * rem;
+          const icon = grid.firstElementChild?.clientHeight || 4.875 * rem;
+          const width = Math.min(container.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+              window.matchMedia('(orientation: landscape)').matches ? 680 : Infinity);
+          const photoHeight = (squarePhoto ? (width - rem / 2) / 2 : 0) + (widePhoto ? 8 * rem : 0)
+              + (squarePhoto && widePhoto ? rem / 2 : 0) + (squarePhoto || widePhoto ? .75 * rem : 0);
+          const space = container.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 2.5 * rem;
+          const plain = launcherRows(space, icon, gap, theme.launcherRows);
+          // Old stickers have free coordinates. Keep the two-row canvas in auto
+          // mode so additional icons don't unexpectedly appear under a sticker.
+          const preferred = decorated && (!theme.launcherRows || theme.launcherRows === 'auto') ? 2 : theme.launcherRows;
+          const third = launcherRows(space - photoHeight, icon, gap, preferred);
+          setCapacity(old => old.third === third && old.plain === plain ? old : { third, plain });
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(container);
+      observer.observe(grid);
+      return () => observer.disconnect();
+  }, [theme.launcherRows, theme.skin, squarePhoto, widePhoto, decorated, layoutEditing]);
+  const appPages = useMemo(() => launcherPages(gridApps, capacity.third, capacity.plain, squarePhoto || widePhoto || decorated),
+      [gridApps, capacity, squarePhoto, widePhoto, decorated]);
 
   // Page 2 (pinwheel) uses appPages[1]: split into two 2x2 quads
   const page2Apps = appPages[1] || [];
@@ -651,8 +621,23 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
 
   // Total pages = App Pages + 1 Widget Page
   const totalPages = appPages.length + 1;
+  const showFolder = useCallback((folder: LauncherFolder) => setFolderModal(folder), []);
+  const finishFolder = (folder: LauncherFolder, dissolve = false) => {
+      const other = folders.filter(f => f.id !== folder.id);
+      const nextFolders = dissolve ? other : [...other, folder];
+      const nextOrder = saveLauncherFolder(gridApps, dissolve ? { ...folder, appIds: [] } : folder);
+      const next = launcherEntries(nextOrder, nextFolders, availableGridApps);
+      const target = dissolve ? folder.appIds[0] : folder.id;
+      const slot = next.findIndex(entry => entry.id === target);
+      let end = 0;
+      const page = launcherPages(next, capacity.third, capacity.plain, squarePhoto || widePhoto || decorated)
+          .findIndex(group => (end += group.length) > slot);
+      pendingPage.current = Math.max(0, page);
+      void updateTheme({ launcherAppOrder: nextOrder, launcherFolders: nextFolders });
+      setFolderModal(null);
+      setLayoutEditing(false);
+  };
 
-  useEffect(() => { activePageIndexRef.current = activePageIndex; }, [activePageIndex]);
 
   useEffect(() => {
       let cancelled = false;
@@ -705,31 +690,37 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       getDailyScheduleForChar(scheduleChar).then(s => setScheduleData(s)).catch(() => {});
   }, [scheduleChar, isDataLoaded, scheduleDateKey]);
 
-  // Restore scroll position BEFORE paint to avoid visible flash/slide
+  // Re-align after folding or resizing, without landing on an empty page.
   useLayoutEffect(() => {
       const el = scrollContainerRef.current;
       if (!el) return;
       let frame = 0;
       const alignPage = () => {
-          if (!el.clientWidth || pageWidthRef.current === el.clientWidth) return;
+          if (!el.clientWidth) return;
+          const index = Math.max(0, Math.min(pendingPage.current ?? activePageIndexRef.current, totalPages - 1));
+          pendingPage.current = null;
           pageWidthRef.current = el.clientWidth;
+          setActivePageIndex(index);
+          activePageIndexRef.current = _lastPageIndex = index;
           el.style.scrollBehavior = 'auto';
-          el.scrollLeft = el.clientWidth * activePageIndexRef.current;
+          el.scrollLeft = el.clientWidth * index;
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => { el.style.scrollBehavior = 'smooth'; });
       };
       alignPage();
-      const observer = new ResizeObserver(alignPage);
+      const observer = new ResizeObserver(() => {
+          if (pageWidthRef.current !== el.clientWidth) alignPage();
+      });
       observer.observe(el);
       return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [totalPages, theme.skin, theme.launcherFolders]);
 
   const handleScroll = () => {
       if (scrollContainerRef.current) {
           const width = scrollContainerRef.current.clientWidth;
           if (!width || width !== pageWidthRef.current) return;
           const scrollLeft = scrollContainerRef.current.scrollLeft;
-          const index = Math.round(scrollLeft / width);
+          const index = Math.max(0, Math.min(totalPages - 1, Math.round(scrollLeft / width)));
           setActivePageIndex(index);
           activePageIndexRef.current = index;
           _lastPageIndex = index; // Persist across remounts
@@ -775,7 +766,10 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   };
 
   const handleClickCapture = (e: React.MouseEvent) => {
-      if (dragMoved.current > 5 || Date.now() < suppressLayoutClickUntil.current) {
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-launcher-control]') || !target.closest('[data-launcher-item]')) return;
+      if (layoutEditing ||
+          (dragMoved.current > 5 && target.closest('.launcher-pages')) || Date.now() < suppressLayoutClickUntil.current) {
           e.stopPropagation();
           e.preventDefault();
       }
@@ -793,19 +787,19 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           return next;
       };
       if (kind === 'app') {
-          const next = reorder(launcherAppOrderRef.current);
-          launcherAppOrderRef.current = next;
-          setLauncherAppOrder(next);
+          void updateTheme({ launcherAppOrder: moveLauncherEntry(gridApps, source, target) });
       } else if (kind === 'dock') {
           const next = reorder(launcherDockOrderRef.current);
           launcherDockOrderRef.current = next;
           setLauncherDockOrder(next);
+          void updateTheme({ launcherDockOrder: next });
       } else if (kind === 'widget') {
           const next = reorder(pinwheelOrderRef.current) as Array<'music' | 'appsA' | 'appsB' | 'image'>;
           pinwheelOrderRef.current = next;
           setPinwheelOrder(next);
+          void updateTheme({ launcherPinwheelOrder: next });
       }
-  }, []);
+  }, [gridApps, updateTheme]);
 
   const clearLayoutPressTimer = useCallback(() => {
       if (layoutPressTimer.current) clearTimeout(layoutPressTimer.current);
@@ -883,21 +877,20 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   }, [clearLayoutPageTurn, clearLayoutPressTimer]);
 
   const handleLayoutPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-      if ((e.target as HTMLElement).closest('[data-launcher-control]')) return;
+      if (folderModal || layoutPointer.current || (e.target as HTMLElement).closest('[data-launcher-control]')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      const launcherRoot = e.currentTarget;
       const item = (e.target as HTMLElement).closest<HTMLElement>('[data-launcher-item]');
       if (!item) return;
       const key = item.dataset.launcherItem;
       const kind = item.dataset.launcherKind;
       if (!key || !kind) return;
       clearLayoutPressTimer();
-      layoutPointer.current = { pointerId: e.pointerId, key, kind, pointerType: e.pointerType, x: e.clientX, y: e.clientY, active: layoutEditing, element: item };
-      // Keep receiving the same pointer while the long-press timer is
-      // pending. Without capture, a tiny native scroll gesture can move the
-      // event stream to the scroller and cancel the timer before the user has
-      // a chance to enter layout mode.
-      try { launcherRoot.setPointerCapture(e.pointerId); } catch { /* pointer may already have ended */ }
+      // Capture on the actual button for taps. Capturing on the root here
+      // retargets the click and can swallow taps on apps and folders.
+      const capture = (e.target as HTMLElement).closest('button') || item;
+      layoutPointer.current = { pointerId: e.pointerId, key, kind, pointerType: e.pointerType, x: e.clientX, y: e.clientY,
+          active: layoutEditing, tappedInEdit: layoutEditing, element: item, capture };
+      try { capture.setPointerCapture(e.pointerId); } catch { /* already released */ }
       if (layoutEditing) {
           activateLayoutDrag(layoutPointer.current);
           e.preventDefault();
@@ -924,12 +917,13 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           const cancelDistance = pointer.pointerType === 'mouse' ? 9 : 24;
           if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > cancelDistance) {
               clearLayoutPressTimer();
-              try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+              try { pointer.capture.releasePointerCapture(e.pointerId); } catch { /* already released */ }
               layoutPointer.current = null;
           }
           return;
       }
       e.preventDefault();
+      if (Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 8) pointer.tappedInEdit = false;
       if (pointer.ghost) {
           pointer.ghost.style.left = `${e.clientX - (pointer.grabOffsetX || 0)}px`;
           pointer.ghost.style.top = `${e.clientY - (pointer.grabOffsetY || 0)}px`;
@@ -966,15 +960,16 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           pointer.element.classList.remove('launcher-dragging');
           pointer.ghost?.remove();
           pointer.targetElement?.classList.remove('launcher-drop-target');
-          if (pointer.lastTarget) reorderByTarget(pointer.kind, pointer.key, pointer.lastTarget);
-          void updateTheme({
-              launcherAppOrder: launcherAppOrderRef.current,
-              launcherDockOrder: launcherDockOrderRef.current,
-              launcherPinwheelOrder: pinwheelOrderRef.current,
-          });
+          if (e?.type === 'pointerup') {
+              if (pointer.lastTarget) reorderByTarget(pointer.kind, pointer.key, pointer.lastTarget);
+              else if (pointer.tappedInEdit && pointer.kind === 'app') {
+                  const folder = folders.find(f => f.id === pointer.key);
+                  if (folder) setFolderModal(folder);
+              }
+          }
       }
-      if (e) {
-          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      if (pointer) {
+          try { pointer.capture.releasePointerCapture(pointer.pointerId); } catch { /* already released */ }
       }
       layoutPointer.current = null;
   };
@@ -983,6 +978,15 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       finishLayoutPointer();
       setLayoutEditing(false);
   };
+  useLocalBackHandler(() => { finishLayoutEditing(); return true; }, 10, layoutEditing && !folderModal);
+  useEffect(() => {
+      if (!layoutEditing || folderModal) return;
+      const escape = (e: KeyboardEvent) => {
+          if (e.key === 'Escape') { e.preventDefault(); finishLayoutEditing(); }
+      };
+      window.addEventListener('keydown', escape);
+      return () => window.removeEventListener('keydown', escape);
+  }, [layoutEditing, folderModal]);
 
   const contentColor = theme.contentColor || '#ffffff';
   const acnh = theme.skin === 'animalcrossing'; // 动森彩蛋：Dock 换奶油木质底
@@ -1019,6 +1023,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   return (
     <div
       className={`launcher-desktop h-full w-full flex flex-col relative z-10 overflow-hidden font-sans select-none ${layoutEditing ? 'launcher-editing' : ''}`}
+      onClickCapture={handleClickCapture}
       onPointerDown={handleLayoutPointerDown}
       onPointerMove={handleLayoutPointerMove}
       onPointerUp={finishLayoutPointer}
@@ -1079,10 +1084,13 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       `}</style>
 
       {layoutEditing && (
-          <div className="absolute top-[calc(var(--safe-top)+0.65rem)] left-4 right-4 z-50 flex items-center justify-between rounded-full px-3 py-2"
+          <div data-launcher-control className="absolute top-[calc(var(--safe-top)+0.65rem)] left-4 right-4 z-50 flex items-center justify-between rounded-full px-3 py-2"
               style={{ background: 'rgba(75,65,54,0.88)', color: '#fffdf8', boxShadow: '0 8px 24px rgba(75,65,54,0.20)' }}>
-              <span className="text-[10px] font-semibold tracking-wide">按住拖动，松手交换位置</span>
-              <button onClick={finishLayoutEditing} className="ml-3 px-3 py-1 rounded-full text-[10px] font-bold bg-white/15 active:scale-95">完成</button>
+              <button type="button" data-create-folder disabled={folderChoices.length < 2}
+                  onClick={() => setFolderModal('new')}
+                  className="rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">＋ 新建文件夹</button>
+              <span className="text-[10px] font-semibold tracking-wide">{folderChoices.length < 2 ? '点文件夹可编辑' : '拖动换位'}</span>
+              <button data-launcher-control type="button" onClick={finishLayoutEditing} className="ml-3 px-3 py-1 rounded-full text-[10px] font-bold bg-white/15 active:scale-95">完成</button>
           </div>
       )}
       
@@ -1104,7 +1112,6 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseLeave}
-        onClickCapture={handleClickCapture}
         className="launcher-pages flex-1 flex overflow-x-auto snap-x snap-mandatory no-scrollbar cursor-grab active:cursor-grabbing"
         style={{
             scrollBehavior: 'smooth',
@@ -1137,7 +1144,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                             paper={paper}
                         />
                         <div className="flex-1">
-                            <AppGridPage apps={pageApps} openApp={openApp} acnh={acnh} editing={layoutEditing} />
+                            <AppGridPage apps={pageApps} openApp={openApp} openFolder={showFolder} editing={layoutEditing} />
                         </div>
                       </>
                   ) : idx === 1 ? (
@@ -1172,9 +1179,9 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                                       {cell === 'music' ? (
                                           <NowPlayingSquareWidget contentColor={contentColor} />
                                       ) : cell === 'appsA' ? (
-                                          <AppQuadGrid apps={page2QuadA} openApp={openApp} editing={layoutEditing} />
+                                          <AppGridPage quad openFolder={showFolder} apps={page2QuadA} openApp={openApp} editing={layoutEditing} />
                                       ) : cell === 'appsB' ? (
-                                          <AppQuadGrid apps={page2QuadB} openApp={openApp} editing={layoutEditing} />
+                                          <AppGridPage quad openFolder={showFolder} apps={page2QuadB} openApp={openApp} editing={layoutEditing} />
                                       ) : (
                                           <DesktopSquareImage
                                               image={theme.launcherWidgets?.['dsq']}
@@ -1244,7 +1251,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                           <AppGridPage
                                 apps={pageApps}
                                 openApp={openApp}
-                                acnh={acnh}
+                                openFolder={showFolder}
                                 editing={layoutEditing}
                           />
                           <div className="flex-1"></div>
@@ -1308,6 +1315,12 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                ))}
            </div>
       </div>
+
+      {folderModal && <LauncherFolderModal key={currentFolder?.id || 'create'}
+          folder={currentFolder} apps={folderChoices} editing={layoutEditing}
+          onSave={finishFolder} onDissolve={() => currentFolder && finishFolder(currentFolder, true)}
+          onClose={() => setFolderModal(null)} onLaunch={id => { setFolderModal(null); openApp(id); }}
+      />}
 
       <ScheduleFullscreenViewer
           open={scheduleViewerOpen}

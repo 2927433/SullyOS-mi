@@ -26,7 +26,8 @@ import { dataUrlToBlob, blobToDataUrl, hashBlob } from '@rei-standard/blob-store
 import { DB } from './db';
 import { blobStore } from './blobStore';
 import { REF_SOURCE_STORES } from './blobGc';
-import type { AppearancePreset, ChatTheme } from '../types';
+import { appearanceOnly } from './launcherPrivacy';
+import type { AppearancePreset, ChatTheme, OSTheme } from '../types';
 import { resolveBuiltinRoomAssetUrl } from './roomTemplateAssets';
 
 // 与 SDK 默认前缀一致（DEFAULT_PREFIX），保留字面量避免消费方多绕一层。
@@ -233,6 +234,19 @@ export async function migrateDataUrlToRef(dataUrl: string): Promise<string> {
     }
 }
 
+// Full v3 backups restore original blobrefs. Convert any inline covers from
+// older imports, without putting failed ZIP paths or temporary URLs in os_theme.
+export async function restoreLauncherCovers(theme: Pick<OSTheme, 'launcherFolders'>): Promise<void> {
+    if (!Array.isArray(theme.launcherFolders)) return;
+    for (const folder of theme.launcherFolders) {
+        if (!folder || typeof folder !== 'object') continue;
+        if (typeof folder.cover === 'string' && folder.cover.startsWith('data:image/')) {
+            folder.cover = await migrateDataUrlToRef(folder.cover);
+        }
+        if (!isBlobRef(folder.cover)) delete folder.cover;
+    }
+}
+
 /**
  * 气泡主题里参与令牌迁移的图片字段名。user / ai 两侧字段完全一样，共用这一份清单——
  * 分开写两份的结果一定是其中一侧漏掉某个字段，而漏掉的那侧不报错也不破图，只是没省下来。
@@ -278,7 +292,7 @@ export async function migrateAppearancePresetBlobRefs(
         return await migrateDataUrlToRef(value);
     };
 
-    const theme = { ...preset.theme };
+    const theme = appearanceOnly(preset.theme);
     theme.wallpaper = (await migrate(theme.wallpaper)) || theme.wallpaper;
     if ('lockWallpaper' in theme) theme.lockWallpaper = await migrate(theme.lockWallpaper);
 

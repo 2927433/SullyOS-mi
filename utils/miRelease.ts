@@ -1,12 +1,11 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.80';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_nest_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.80 · 小小窝，窗边留着灯';
+export const MI_RELEASE_ID='km1.81';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_desktop_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.81 · 整理一下桌面';
 export const MI_RELEASE_ITEMS=[
- ['公寓门牌','按住户当地的时间和日程显示近况。原来的装修、家园和 3D 拜访都还在。'],
- ['桌上的生活','翻翻 TA 的计划、餐桌、交换日记和随笔。送给 TA 的拾集实物签收后，还可以摆进房间。'],
- ['偷偷来过','日程确认 TA 外出时，可以留便签、放水果捞、整理书桌或把咖啡换成牛奶。回家后 TA 未必会发现。'],
- ['悄悄联系','每位住户的「发现后可以主动私聊」默认关闭。留痕前可单独开启。判断随小屋更新准备，回家时在本机揭晓。'],
- ['梦境剧场','给梦留个意象，听听偶尔的梦呓，也能按关键词找回喜欢的梦、收藏梦的残页。'],
- ['小屋设置','小屋和梦境分别选择独立 API 和预设。只有手动更新小屋或开启新梦时才请求，留痕、查看记录和重温旧梦都不另调 API。'],
+ ['桌面扩容','常规桌面保留前两页的小组件布局。从第三页开始，根据可用空间自动排列，每页最多五行。'],
+ ['桌面密度','在「外观 → 系统主题 → 桌面密度」里，可以选自动或每页最多 2 至 5 行。第三页有贴纸时，自动模式会为装饰留出空间。'],
+ ['新建文件夹','长按桌面图标，点「新建文件夹」，选好应用、写下名字。可以上传本地图片做封面，也可以直接用应用图标预览。'],
+ ['随心整理','打开文件夹，点右上角的笔就能改名、换封面、增减应用或调整顺序。解散后应用会回到桌面。长按拖到屏幕边缘可以跨页换位。'],
+ ['常用位置','第二页的拾集和自习室交换了位置。只调整一次，之后可以自由移动。'],
 ] as const;

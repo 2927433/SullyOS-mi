@@ -1,0 +1,154 @@
+.lf-icon {
+    display:flex; flex-direction:column; align-items:center; gap:.375rem;
+    width:3.5rem; padding:0; -webkit-tap-highlight-color:transparent;
+}
+.lf-label {
+    font-size:10px; font-weight:700; line-height:1.5; letter-spacing:.06em;
+    width:calc(100% + .3rem); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-shadow:0 1px 4px #0002; opacity:.85;
+}
+.lf-cover {
+    position:relative; display:grid; grid-template:repeat(2,1fr) / repeat(2,1fr); gap:3px;
+    width:100%; aspect-ratio:1; padding:10%; border-radius:32%; overflow:hidden;
+    background:#ffffff4d; box-shadow:0 4px 12px #0002,inset 0 0 0 1px #ffffff55;
+    pointer-events:none;
+}
+.lf-cover .lf-photo {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lf-cover .lf-empty {position:absolute;width:48%;height:48%;top:26%;left:26%}
+.lf-tile {
+    display:grid; place-items:center; aspect-ratio:1; min-width:0; width:100%;
+    border-radius:30%; overflow:hidden; background:var(--lf-tile,#ffffff59);
+    pointer-events:none;
+}
+.lf-tile img {width:100%;height:100%}
+.lf-tile svg {width:58%;height:58%}
+[data-nook=true] .lf-tile svg {width:78%;height:78%}
+.lf-icon[data-paper=true] .lf-label,
+.lf-icon[data-nook=true] .lf-label {text-shadow:none}
+.lf-icon[data-paper=true] .lf-cover {
+    background:#c3b9a952; box-shadow:0 4px 12px #5b48330e,inset 0 0 0 1px #5b483314;
+}
+.lf-icon[data-nook=true] .lf-cover {background:#e7c98f;box-shadow:none}
+.lf-icon[data-nook=true] .lf-tile {background:#fff5d6}
+
+.lf-dialog {
+    --lf-accent:hsl(var(--primary-hue,214),34%,39%);
+    --lf-bg:#f9f9fb; --lf-ink:#323138; --lf-sub:#646572; --lf-red:#ae4242;
+    --lf-panel:#ffffffd9; --lf-mute:#55557b0f; --lf-line:#56577c16;
+    --lf-tile:#69698513; --lf-tint:hsl(var(--primary-hue,214),40%,91%);
+    --lf-gap:18px;
+    --lf-top:max(10px,var(--chrome-top,0px));
+    --lf-base:max(12px,var(--lf-toolbar,0px),var(--safe-bottom,0px));
+    --lf-off:max(0px,calc(100% - var(--lf-bottom,100%)));
+    position:fixed; inset:auto 0 calc(var(--lf-off) + var(--lf-base));
+    width:min(440px,calc(100% - 22px)); margin:0 auto; padding:0;
+    height:min(700px,calc(var(--lf-height,100%) - var(--lf-base) - var(--lf-top) - 14px));
+    max-height:none; max-width:none;
+    font:inherit; font-size:14px; text-align:left; line-height:1.45;
+    border:1px solid #ffffff29; border-radius:28px;
+    overflow:hidden; color:var(--lf-ink); background:var(--lf-bg);
+    box-shadow:0 24px 75px #17121929;
+}
+.lf-dialog[data-paper=true] {
+    --lf-accent:#735541; --lf-bg:#faf7f1; --lf-ink:#49382a; --lf-sub:#786355;
+    --lf-mute:#785c3b0e; --lf-line:#7b64411f; --lf-tint:#f2e4d5; --lf-tile:#96794a13;
+}
+.lf-dialog[data-nook=true] {
+    --lf-accent:#376853; --lf-bg:#fff9e8; --lf-ink:#614831; --lf-sub:#78614b;
+    --lf-mute:#785c3b10; --lf-tile:#ecd6ac; --lf-tint:#d8ebd9;
+}
+.lf-dialog[data-night=true] {
+    --lf-bg:#28272c; --lf-ink:#f5f3f7; --lf-sub:#c6c1ca; --lf-red:#ffadab;
+    --lf-panel:#ffffff0e; --lf-mute:#ffffff0e; --lf-line:#ffffff17;
+    --lf-tile:#ffffff13; --lf-tint:hsl(var(--primary-hue,214),14%,31%);
+    --lf-accent:hsl(var(--primary-hue,214),49%,83%);
+}
+.lf-dialog[open] {display:flex;flex-direction:column}
+.lf-dialog::backdrop {background:#201b2461;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.lf-dialog[data-edit=false], .lf-dialog[data-confirm=true] {
+    height:fit-content; max-height:calc(var(--lf-height,100%) - var(--lf-top) - var(--lf-base) - 20px);
+    margin:auto; top:calc(var(--lf-bottom,100%) - var(--lf-height,100%) + var(--lf-top));
+    width:min(380px,calc(100% - 34px));
+}
+.lf-dialog button {touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.lf-dialog button:disabled {opacity:.5}
+.lf-dialog button:focus-visible {outline:2px solid var(--lf-accent);outline-offset:-2px}
+.lf-dialog button:active:not(:disabled) {opacity:.72}
+.lf-dialog header {
+    flex:none; padding:13px var(--lf-gap) 12px; display:grid; align-items:center;
+    grid-template-columns:36px minmax(0,1fr) 36px; gap:10px;
+}
+.lf-dialog h2 {margin:0;font-size:17px;font-weight:650;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lf-round {display:grid;place-items:center;width:36px;height:36px;background:var(--lf-mute);border-radius:50%;font-size:18px}
+.lf-body {
+    min-height:0; flex:auto; padding:0 var(--lf-gap) var(--lf-gap); overflow-y:auto;
+    overscroll-behavior:contain; scrollbar-width:thin;
+}
+.lf-basics {display:flex;align-items:center;gap:14px;border-radius:20px;background:var(--lf-panel);padding:13px 14px 10px}
+.lf-art {width:66px;flex:none;color:var(--lf-accent)}
+.lf-art .lf-cover {background:var(--lf-tint);box-shadow:none;--lf-tile:var(--lf-panel)}
+.lf-basics>div {min-width:0;flex:1}
+.lf-basics input:not([type=file]) {
+    background:none; width:100%; min-width:0; padding:6px 0; border-radius:0; color:inherit;
+    font-size:16px; line-height:1.5; font-weight:600; user-select:text; outline:0;
+    border:0; border-bottom:1px solid var(--lf-line);
+}
+.lf-basics input:not([type=file]):focus {border-color:var(--lf-accent)}
+.lf-basics input::placeholder {font-weight:400;color:var(--lf-sub)}
+.lf-cover-options,.lf-cover-options button {display:flex;align-items:center;gap:6px}
+.lf-cover-options button {font-size:13px;color:var(--lf-accent);font-weight:600;min-height:34px}
+.lf-cover-options button+button {color:var(--lf-sub);margin-left:auto}
+.lf-cover-options svg {font-size:17px}
+.lf-tabs {
+    position:sticky; top:0; display:flex; gap:4px; z-index:1;
+    padding:13px 0 10px; background:var(--lf-bg);
+}
+.lf-tabs button {
+    font-size:13px; font-weight:600; min-height:38px; text-align:center;
+    color:var(--lf-sub); flex:1; background:var(--lf-mute); border-radius:12px;
+}
+.lf-tabs button[aria-pressed=true] {background:var(--lf-tint);color:var(--lf-accent)}
+.lf-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.lf-grid button {
+    position:relative; display:flex; flex-direction:column; gap:7px; align-items:center;
+    min-width:0; padding:10px 0 9px; border-radius:16px; font-size:11px; font-weight:500;
+}
+.lf-grid button>span+span,.lf-row>span+span {max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lf-grid .lf-tile {width:42px;color:var(--lf-accent)}
+.lf-choice[aria-pressed=true] {background:var(--lf-tint);color:var(--lf-accent);font-weight:650}
+.lf-choice[aria-pressed=true] .lf-tile {background:var(--lf-panel)}
+.lf-choice i {
+    display:grid; place-items:center; position:absolute; top:4px; right:4px;
+    width:17px; height:17px; box-shadow:0 0 0 2px var(--lf-tint); border-radius:50%;
+    background:var(--lf-accent); color:var(--lf-bg); font-size:12px;
+}
+.lf-open {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}
+.lf-open .lf-tile {width:56px;box-shadow:inset 0 0 0 1px var(--lf-line)}
+.lf-open button {font-size:12px}
+.lf-row {
+    display:grid; grid-template-columns:38px minmax(0,1fr) repeat(3,38px); gap:6px; align-items:center;
+    border-bottom:1px solid var(--lf-line); padding:7px 0; font-size:13px;
+}
+.lf-row>button {display:grid;place-items:center;min-height:38px;border-radius:12px;background:var(--lf-mute);font-size:17px}
+.lf-row>button:last-child {color:var(--lf-red)}
+.lf-row>button:disabled {opacity:.25}
+.lf-dialog footer {flex:none;padding:12px var(--lf-gap) 15px;border-top:1px solid var(--lf-line)}
+.lf-dialog footer>div,.lf-warning>div {display:flex;align-items:center;gap:16px}
+.lf-dialog footer button,.lf-warning button {min-height:44px;font-weight:600;border-radius:16px}
+.lf-dialog footer p {color:var(--lf-red);font-size:13px;margin:0 0 8px}
+.lf-dissolve {color:var(--lf-red);font-size:13px}
+.lf-save {flex:1;background:var(--lf-accent);color:var(--lf-bg)}
+.lf-warning {text-align:center}
+.lf-warning h3 {font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.lf-warning p {margin:6px 0 20px;color:var(--lf-sub);font-size:13px}
+.lf-warning button {flex:1;background:var(--lf-mute)}
+.lf-warning .lf-confirm {background:#aa4341;color:#fff}
+@media(max-width:360px){
+    .lf-dialog{--lf-gap:12px}
+    .lf-selection{gap:4px;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .lf-label{width:100%}
+}
+.lf-dialog[data-compact] header,.lf-dialog[data-compact] footer {padding-block:4px}
+.lf-dialog[data-compact] footer button {min-height:36px}
+.lf-dialog[data-compact] .lf-tabs {position:static}
+.lf-dialog[data-compact] {--lf-top:4px}
