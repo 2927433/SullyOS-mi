@@ -1,8 +1,8 @@
 import React from 'react';
 import { ArrowClockwise, CaretRight, Heart, NotePencil, PencilSimple, MagicWand, PaperPlaneTilt, Trophy } from '@phosphor-icons/react';
 import type { CharacterProfile as Person, GuidebookSession as Game, GuideTurn } from '../../types';
-import { isSolo, label, opening, scoreFor, standings, task } from '../../utils/guideGame';
-import { Avatar, endingName, PixelHeart } from './Arcade';
+import { gameAwards, isSolo, label, opening, scoreFor, standings, task } from '../../utils/guideGame';
+import { Avatar, AwardBody, endingName, PixelHeart } from './Arcade';
 
 export const ABC = ['A','B','C'];
 const findName = (profiles:Person[],id:string) => profiles.find(c=>c.id===id)?.name || '已离开的角色';
@@ -80,7 +80,7 @@ export function Challenge({g,turn,selected,select,edit,direction,submit,assist,e
         {!!g.currentRound&&<button className="gb-link gb-wide" onClick={end}>就到这里 · 生成结算卡</button>}
     </article>;
 }
-export function Ending({g,share,memory}:{g:Game;share:()=>void;memory:()=>void}) {
+export function Ending({g,people,share,memory}:{g:Game;people:Person[];share:()=>void;memory:()=>void}) {
     const card=g.endCard;
     if(!card)return null;
     return <article className="gb-box gb-ending">
@@ -89,6 +89,9 @@ export function Ending({g,share,memory}:{g:Game;share:()=>void;memory:()=>void})
         <p>{card.charVerdict}</p>
         {card.highlights?.length>0&&<><h3>本局名场面</h3>{card.highlights.map((v,i)=><p key={i}>✦ {v}</p>)}</>}
         {card.charSummary&&<p className="gb-quote">{card.charSummary}</p>}
+        {gameAwards(g).map(award=><div className="gb-award" key={award.charId+'-'+(award.fixedIndex??award.title)}>
+            <AwardBody award={award} owner={findName(people,award.charId)}/>
+        </div>)}
         {isSolo(g)&&<>{card.charNewInsight&&<><h3>这局游戏让我发现的你</h3>
             <p>{card.charNewInsight}</p>
             <button className="gb-link" onClick={memory}>选入记忆宫殿 <CaretRight/></button></>}

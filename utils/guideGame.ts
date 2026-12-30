@@ -1,4 +1,4 @@
-import type { GuidebookSession as Game, GuidebookRound, GuideStyle, GuideTurn, GuidePick } from '../types';
+import type { GuidebookSession as Game, GuidebookRound, GuideStyle, GuideTurn, GuidePick, GuideAward } from '../types';
 
 export const games = [
     { id: 'reverse', name: '反向攻略', sub: '你出题，TA 来猜', intro: '为三个行动偷偷打分。TA 只能看到题目，交卷后才揭晓好感度。' },
@@ -171,17 +171,19 @@ export function rewind(g: Game, i: number): Game {
         turn:{scene:r.scenario, options:r.options, favorite:r.favorite}, lastPlayedAt:Date.now() };
 }
 
-export function closeGame(g: Game, raw: unknown, allowNote: boolean): Game {
+export function closeGame(g: Game, raw: unknown, allowNote: boolean, history: Game[] = []): Game {
     if (g.status === 'ended') throw Error('该存档已结算。');
     const data = record(raw);
     const title = str(data.title,100), verdict = str(data.verdict || data.charVerdict);
     if (!title || !verdict || !g.rounds.length) throw Error('结局内容不完整，进度已保留。');
     const highlights = Array.isArray(data.highlights) ? data.highlights.map(x=>str(x,220)).filter(Boolean).slice(0,3) : [];
     const pts = standings(g)[0].points;
+    const awards = settlementAwards(g, data, history);
     return { ...g, status:'ended', lastPlayedAt: Date.now(), turn:undefined,
         ending:pts >= 80 ? 'true' : pts < 30 ? 'bad' : 'normal',
         research:allowNote && isSolo(g) ? str(data.note,600) || undefined : undefined,
         endCard:{ finalAffinity:pts, title, charVerdict:verdict, highlights,
+            ...(awards.length ? { awards } : {}),
             charNewInsight:isSolo(g) ? str(data.insight || data.charNewInsight,360) : undefined,
             charSummary:str(data.summary || data.charSummary) } };
 }
@@ -214,4 +216,117 @@ export function trophies(list: Game[]) {
         }
     }
     return result;
+}
+
+// Only the game rules award a fixed badge. The model may supply its speech.
+// Repeating a badge never requires another request or replaces a saved speech.
+export function fixedForSettlement(g: Game, history: Game[]) {
+    const won = trophies([g]);
+    const scene = g.scenarioHint?.trim();
+    return castIds(g).flatMap((charId,i) => {
+        const previous = history.filter(s => s.id !== g.id && s.status === 'ended' && castIds(s).includes(charId));
+        const already = trophies(previous);
+        const active = new Set(won);
+        // Other games' scenes are private in first meetings and shared games.
+        if (scene && isSolo(g) && g.playStyle !== 'first' &&
+            previous.some(s => isSolo(s) && s.scenarioHint?.trim() === scene)) active.add(4);
+        return [...active].filter(index => !already.has(index)).map(index => ({ seat:i+1, index }));
+    });
+}
+
+const compact = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+function awardText(value: unknown, max: number) {
+    if (typeof value !== 'string' || value.length > max) return '';
+    const line = value.trim().replace(/\s+/g,' ');
+    return /^(?:无|暂无|没有|略|null|undefined|none|n\/a|获奖感言|感言|成就名|标题|原因|一句话)$/i.test(line) || !compact(line) ? '' : line;
+}
+
+function specialAward(g: Game, charId: string, row: Record<string,unknown>): GuideAward | undefined {
+    const round = row.round;
+    if (typeof round !== 'number' || !Number.isInteger(round) || round<1 || round>g.rounds.length) return;
+    const r = g.rounds[round-1];
+    const pick = r.picks?.find(p => p.charId === charId);
+    if (!pick && (!isSolo(g) || g.charId !== charId)) return;
+    const title = awardText(row.title,32), reason = awardText(row.reason,160);
+    const speech = awardText(row.speech,180), anchor = awardText(row.anchor,32);
+    if (!title || !speech || !reason || !anchor || speech===reason || compact(title).length<2 ||
+        badges.some(([name]) => compact(name)===compact(title)) ||
+        /^(?:首次?通关|初次见面|完成游戏|参与奖|默契十足|再接再厉|最佳玩家|初次尝试|普通结局|第一次游戏|谢谢参与|游戏达人|初次通关)$/.test(compact(title))) return;
+
+    // Match a short quote against this seat's public turn, never memory, private
+    // thoughts, another seat's line, an unchosen option or the hidden next question.
+    const key = compact(anchor);
+    const action = g.playStyle === 'story' ? '' : r.options[pick?.index ?? r.charChoice]?.text;
+    if (key.length<2 || !/\p{L}/u.test(key) || !compact(reason).includes(key) ||
+        ![action, pick?.reaction ?? r.charReaction].some(s => s && compact(s).includes(key))) return;
+    return { charId, round, anchor, title, reason, speech };
+}
+
+function fixedAward(charId: string, index: number, speech: string): GuideAward {
+    return { charId, fixedIndex:index, title:badges[index][0], reason:badges[index][1], speech };
+}
+
+function settlementAwards(g: Game, data: Record<string,unknown>, history: Game[]) {
+    const ids = castIds(g);
+    const allowed = fixedForSettlement(g,history);
+    const awards: GuideAward[] = [];
+    const lines = Array.isArray(data.fixed) ? data.fixed.slice(0,allowed.length) : [];
+    for (const { seat, index } of allowed) {
+        const line = lines.find(item => record(item).seat===seat && record(item).index===index);
+        const speech = awardText(record(line).speech,180);
+        if (speech) awards.push(fixedAward(ids[seat-1],index,speech));
+    }
+
+    // One optional moment for the whole game. An absent/invalid field must
+    // not spoil the ending, make up a consolation prize or trigger a retry.
+    const row = record(data.special);
+    const charId = ids.find((_,i) => row.seat===i+1);
+    if (charId) {
+        const special = specialAward(g,charId,row);
+        if (special && !awardAlbum(history,charId).some(({award}) =>
+            compact(award.title)===compact(special.title) || compact(award.reason)===compact(special.reason))) {
+            awards.push(special);
+        }
+    }
+    return awards;
+}
+
+// Revalidate optional data on import without rejecting an otherwise valid old save.
+export function gameAwards(g: Game): GuideAward[] {
+    const source = g.endCard?.awards;
+    if (g.status!=='ended' || !Array.isArray(source) || !g.rounds.length) return [];
+    const ids = castIds(g);
+    const awards: GuideAward[] = [];
+    for (const item of source.slice(0,ids.length*badges.length+1)) {
+        const row = record(item);
+        const charId = ids.find(id => row.charId===id);
+        if (!charId) continue;
+        const index = row.fixedIndex;
+        if (index===undefined) {
+            const special = specialAward(g,charId,row);
+            if (special && !awards.some(a=>a.fixedIndex===undefined)) awards.push(special);
+        } else if (typeof index==='number' && Number.isInteger(index) && badges[index] &&
+            !awards.some(a=>a.charId===charId && a.fixedIndex===index)) {
+            const speech = awardText(row.speech,180);
+            if (speech && (index===4 ? !!g.scenarioHint?.trim() : trophies([g]).has(index))) {
+                awards.push(fixedAward(charId,index,speech));
+            }
+        }
+    }
+    return awards;
+}
+
+export function awardAlbum(items: Game[], charId: string) {
+    const seen = new Set<string>();
+    const results: { award:GuideAward; game:Game }[] = [];
+    for (const game of items) {
+        if (!castIds(game).includes(charId)) continue;
+        for (const award of gameAwards(game)) {
+            const key = compact(award.title);
+            if (award.charId!==charId || seen.has(key)) continue;
+            seen.add(key);
+            results.push({award,game});
+        }
+    }
+    return results;
 }

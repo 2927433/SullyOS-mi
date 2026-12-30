@@ -3,6 +3,8 @@ import React, { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
+import { awardAlbum, closeGame, gameAwards, newGame, resolveRound } from './guideGame';
+import { endPrompt } from './guidebookPrompts';
 import PresetApp from '../apps/PresetApp';
 import * as range from './chatContextRange';
 import { MemoryNodeDB, RoomPlateDB } from './memoryPalace/db';
@@ -133,6 +135,40 @@ describe('攻略本独立请求', () => {
         }
         expect(text).not.toMatch(/没触发|旧召回|旧门牌|群里|别人|归档玉兰|隐藏消息|见面记录|系统日志|blobref:|未来消息|私聊规则|记者私规|已停用|not-this|上一局印象/);
         expect(a.memoryPalaceInjection).toBe('旧召回');
+    });
+
+    const special = {
+        seat: 1, round: 1, anchor: '柚子灯', title: '灯下侦探',
+        reason: '用柚子灯给迷路的纸船指了路。', speech: '我小时候也想过，纸船应该有座灯塔。',
+    };
+    const fixed = { seat: 1, index: 0, speech: '从负一百分出发，第一步就算是向上了。' };
+    it.each([
+        { label: '旧版无成就字段', initial: 50, extra: {}, expected: [] },
+        { label: '普通一局无奖', initial: 50, extra: { special: null }, expected: [] },
+        { label: '成就格式错误', initial: 50, extra: { special: '无效', fixed: [null] }, expected: [] },
+        { label: '角色未在场', initial: 50, extra: { special: { ...special, seat: 2 } }, expected: [] },
+        { label: '固定奖感言', initial: -100, extra: { fixed: [fixed], special: null },
+            expected: [{ charId: a.id, fixedIndex: 0, speech: fixed.speech }] },
+        { label: '本局专属奖', initial: 50, extra: { special },
+            expected: [{ charId: a.id, round: 1, title: special.title, reason: special.reason, speech: special.speech }] },
+    ])('$label 仅调用一次结算，回放和图鉴无需再请求', async ({ initial, extra, expected }) => {
+        const game = resolveRound(newGame([a.id], 'reverse', initial, 3, '灯会'), {
+            scene: '河面上有一艘迷路的纸船。',
+            options: ['点亮柚子灯', '借来手电筒', '折一艘小船'].map((text, i) => ({ text, affinity: 10 - i })),
+        }, undefined, { choice: 'A', line: '柚子灯在这儿，沿着光走吧。' });
+        const data = { title: '夜航', verdict: '纸船靠岸了。', ...extra };
+        vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+            choices: [{ message: { content: JSON.stringify(data) } }],
+        }));
+        const raw = await requestGuide({ ...input, prompt: endPrompt(game, [a.name], false) });
+        expect(JSON.stringify(body().messages)).toContain('special');
+        const ended = closeGame(game, raw, false);
+        expect(ended.endCard?.title).toBe(data.title);
+        const replay = JSON.parse(JSON.stringify(ended));
+        expect(gameAwards(replay)).toMatchObject(expected);
+        expect(awardAlbum([replay], a.id).map(row => row.award)).toMatchObject(expected);
+        expect(awardAlbum([replay], b.id)).toEqual([]);
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it('修罗场只发选定成员的名字、简介和本局资料，一次生成，只有全局文风', async () => {

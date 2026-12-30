@@ -1,8 +1,8 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { CaretRight, X, Play, Heart, Trophy, LockKey, GameController, BookmarkSimple, NotePencil, FolderOpen, FloppyDisk, Star, Sparkle, CalendarBlank } from '@phosphor-icons/react';
+import { CaretRight, X, Play, Heart, Trophy, Medal, LockKey, GameController, BookmarkSimple, NotePencil, FolderOpen, FloppyDisk, Star, Sparkle, CalendarBlank } from '@phosphor-icons/react';
 import { fitEditorViewport } from '../../utils/fitEditorViewport';
-import type { CharacterProfile as Person, GuidebookSession as Game, GuideStyle } from '../../types';
-import { badges, gameType, games, isSolo, label, standings, trophies } from '../../utils/guideGame';
+import type { CharacterProfile as Person, GuidebookSession as Game, GuideStyle, GuideAward } from '../../types';
+import { awardAlbum, badges, gameType, games, isSolo, label, standings, trophies } from '../../utils/guideGame';
 import TokenImg from '../os/TokenImg';
 
 export const cat = import.meta.env.BASE_URL + 'assets/guidebook/siam.webp';
@@ -118,14 +118,49 @@ export function Archive({items,person,notes,settings,memory}:{items:Game[];perso
         })}
     </>;
 }
-export function Collection({items,select}:{items:Game[];select:(s:Game)=>void}) {
+function Speech({text}:{text:string}) {
+    return text ? <span className="gb-award-speech"><b>获奖感言</b>{text}</span> : null;
+}
+
+export function AwardBody({award,owner}:{award:GuideAward;owner?:string}) {
+    return <>
+        <span className="gb-award-head">
+            <Medal weight="duotone" aria-hidden="true"/>
+            <span><small>{owner && owner+' · '}{award.fixedIndex===undefined?'专属成就':'固定成就'}
+                {award.round!==undefined && ' · 第 '+award.round+' 回合'}</small>
+                <b>{award.title}</b>
+            </span>
+        </span>
+        <span className="gb-award-reason">{award.reason}</span>
+        <Speech text={award.speech}/>
+    </>;
+}
+
+export function Collection({items,charId,select}:{items:Game[];charId:string;select:(s:Game)=>void}) {
     const won=trophies(items);
+    const album=awardAlbum(items,charId);
+    const special=album.filter(({award})=>award.fixedIndex===undefined);
     const cards=items.filter(g=>g.status==='ended'&&g.endCard);
     return <>
-        <div className="gb-heading gb-row"><h2><Trophy weight="duotone"/>隐藏成就</h2><small>{won.size} / {badges.length}</small></div>
-        <div className="gb-box">{badges.map(([name,hint],i)=><div key={name} className={'gb-prize '+(won.has(i)?'won':'')}>
-            {won.has(i)?<Star weight="fill"/>:<LockKey weight="duotone"/>}
-            <span><b>{won.has(i)?name:'未解锁'}</b><small>{hint}</small></span></div>)}</div>
+        <div className="gb-heading gb-row"><h2><Medal weight="duotone"/>专属隐藏成就</h2><small>{special.length} 枚</small></div>
+        {special.length===0 && <p>偶尔，一局里的小插曲会变成你们专属的奖章。</p>}
+        {special.map(({award,game})=><button key={game.id+'-'+award.title} className="gb-award" onClick={()=>select(game)}>
+            <AwardBody award={award}/>
+            <small className="gb-award-replay">{dateLabel(game.lastPlayedAt)} · 回放本局 <CaretRight/></small>
+        </button>)}
+        <div className="gb-heading gb-row"><h2><Trophy weight="duotone"/>固定成就</h2><small>{won.size} / {badges.length}</small></div>
+        <div className="gb-box">{badges.map(([name,hint],i)=>{
+            const earned=won.has(i);
+            const entry=earned && album.find(({award})=>award.fixedIndex===i && award.speech);
+            return <div key={name} className={'gb-prize '+(earned?'won':'')}>
+                {earned?<Star weight="fill"/>:<LockKey weight="duotone"/>}
+                <span><b>{earned?name:'未解锁'}</b><small>{hint}</small>
+                    {entry&&<button className="gb-fixed-replay" onClick={()=>select(entry.game)}>
+                        <Speech text={entry.award.speech}/><small className="gb-award-replay">回放本局 <CaretRight/></small>
+                    </button>}
+                </span>
+            </div>;
+        })}</div>
         <div className="gb-heading gb-row"><h2><FolderOpen weight="duotone"/>结局图鉴</h2><small>{cards.length} 份结局</small></div>
         {cards.length===0&&<p>第一张结算卡会放在这里。</p>}
         {cards.map(g=><button className="gb-box gb-row" key={g.id} onClick={()=>select(g)}><span className="gb-endtag">{endingName(g)}</span><b>{g.endCard?.title}</b><CaretRight/></button>)}

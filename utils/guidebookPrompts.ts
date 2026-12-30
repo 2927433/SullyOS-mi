@@ -1,8 +1,12 @@
 import type { GuidebookSession as Game, GuideTurn } from '../types';
-import { gameType, isSolo, opening, standings, task } from './guideGame';
+import { badges, fixedForSettlement, gameType, isSolo, opening, standings, task } from './guideGame';
 
-function context(g: Game, names: string[]) {
-    const history = g.rounds.slice(-5).map(r => ({
+function context(g: Game, names: string[], settling=false) {
+    const limit = settling ? 10 : 5;
+    const start = Math.max(0,g.rounds.length-limit);
+    const history = g.rounds.slice(start).map((r,i) => ({
+        round: settling ? start+i+1 : undefined,
+        replies: settling ? (r.picks?.map(p=>p.reaction) || [r.charReaction]).map(v=>v?.slice(0,90)) : undefined,
         scene: r.scenario.slice(0,140),
         action: r.picks?.map((p,i)=>[names[i],r.options[p.index]?.text]) || [r.options[r.charChoice]?.text],
         user: r.playerChoice !== undefined ? r.options[r.playerChoice]?.text : undefined,
@@ -63,13 +67,19 @@ export function roundPrompt(g:Game,names:string[],turn:GuideTurn,userChoice:numb
         '"next":'+turnShape(next)+'}',
     ].filter(Boolean).join('\n');
 }
-export function endPrompt(g:Game,names:string[],study:boolean) {
+export function endPrompt(g:Game,names:string[],study:boolean,history:Game[] = []) {
     const pts=standings(g)[0].points;
-    return [context(g,names),
+    const fixed=fixedForSettlement(g,history).map(({seat,index})=>({seat,index,title:badges[index][0],reason:badges[index][1],speech:'…'}));
+    return [context(g,names,true),
         '结局 '+(pts>=80?'True End':pts<30?'Bad End':'Normal End')+'。回顾已发生的选择，给结局起中文标题，不写前缀。'+
         (isSolo(g)?'根据用户实际行动和亲手评分提炼偏好；依据不足时 insight 留空，别把游戏剧情当成现实。':'总结每位角色的表现，不把单人隐私带到多人场。'),
         isSolo(g) && study && '如果确有心得，用角色第一人称写一则私下的攻略复盘便签，写具体的猜测、失误或下次想试的事。没有心得可留空。',
+        '默认 special 为 null。仅当本局已揭晓回合有独特反转、意外默契或只属于你们的梗，才可给一位角色一枚专属成就。普通互动、分数、输赢不颁奖，不复述固定奖，不虚构往事。'+
+        '若有，special 改为对象，含 seat（从1起）、round（实际回合号）、title（短奖名）、reason（一句话讲清这次经历）、anchor（逐字摘取该回合该座位的'+
+        (g.playStyle==='story'?'replies':'action 或 replies')+'中2至16字的独特片段，原样写进 reason）、speech（获奖角色用自己口吻说一句真心话或吐槽）。',
+        fixed.length && 'fixed 是已解锁的固定成就，仅填写 speech。每位获奖角色按人设说一句感言，不增改奖项。',
         '返回 {"title":"…","verdict":"角色评语","highlights":["名场面"],"summary":"结局独白"'+
-        (isSolo(g)?',"insight":"关于对方的发现"':'')+(isSolo(g)&&study?',"note":"复盘便签"':'')+'}',
+        (isSolo(g)?',"insight":"关于对方的发现"':'')+(isSolo(g)&&study?',"note":"复盘便签"':'')+
+        (fixed.length?',"fixed":'+JSON.stringify(fixed):'')+',"special":null}',
     ].filter(Boolean).join('\n');
 }

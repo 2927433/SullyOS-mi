@@ -4372,7 +4372,18 @@ export interface GuidebookRound {
     timestamp: number;
 }
 
+export interface GuideAward {
+    charId: string;
+    title: string;
+    reason: string;
+    speech: string;
+    fixedIndex?: number;
+    round?: number;
+    anchor?: string;
+}
+
 export interface GuidebookEndCard {
+    awards?: GuideAward[];
     finalAffinity: number;
     charVerdict: string;
     title: string;

@@ -109,7 +109,8 @@ export default function GuidebookApp() {
     const configError=()=>addToast('本机设置保存失败，请检查空间后重试。','error');
     const dismiss=(id:string)=>{try{dismissGuideInvite(id)}catch{configError()}};
     const openSave=(s:Game)=>{
-        clear();setSetup(null);setActive(s.charId);
+        clear();setSetup(null);
+        if(tab!==3 || !person || !castIds(s).includes(person.id))setActive(s.charId);
         setGame(!s.turn&&s.status!=='ended'?{...s,turn:fallback(s)}:s);
         trackEvent('回放历史攻略存档');
     };
@@ -178,8 +179,8 @@ export default function GuidebookApp() {
         if(!game)return;
         const study=isSolo(game)&&studies(game.charId);
         trackEvent('结束本局出结算卡');
-        const result=await ask(game,signal,n=>endPrompt(game,n,study));
-        await save(closeGame(game,result,study&&studies(game.charId)));
+        const result=await ask(game,signal,n=>endPrompt(game,n,study,list));
+        await save(closeGame(game,result,study&&studies(game.charId),list));
     });
     const edit=(i:number)=>{
         if(!game?.turn)return;
@@ -253,7 +254,7 @@ export default function GuidebookApp() {
             {loadError&&<button className="gb-box" onClick={load}>部分存档未能读取，原内容已保留。点此重试</button>}
             {game?<><Score game={game} people={people}/><Book game={game} people={people} edit={i=>{setIndex(i);setModal('rewind')}}/>
                 {!ended&&issue&&<button className="gb-box gb-row" onClick={settings}>{issue}<CaretRight/></button>}
-                {ended?<div ref={jump}><Ending g={game} share={()=>setModal('share')} memory={()=>memory(game)}/>
+                {ended?<div ref={jump}><Ending g={game} people={people} share={()=>setModal('share')} memory={()=>memory(game)}/>
                     <button className="gb-link gb-wide" onClick={()=>{setGame(null);setTab(2)}}>翻翻攻略档案 <CaretRight/></button></div>
                 :done?<div className="gb-box gb-stack"><h2>已完成 {game.currentRound} 回合</h2>
                     <button className="gb-primary" onClick={end}>揭晓结局</button>
@@ -276,7 +277,7 @@ export default function GuidebookApp() {
             :!person?<Blank text="还没有可以一起玩的角色。"/>:<>
                 <Picker people={people} id={person.id} choose={setActive}/>
                 {tab===2?<Archive person={person} notes={findings} items={items} settings={settings} memory={memory}/>
-                    :<Collection items={items} select={openSave}/>}
+                    :<Collection items={items} charId={person.id} select={openSave}/>}
             </>}
         </div></main>
         {!modal&&(error||retry)&&<div className={retry?"gb-notice gb-save-error":"gb-notice"}>{problem}
@@ -295,6 +296,7 @@ export default function GuidebookApp() {
                 {games.map(k=><div key={k.id}><b>{k.name}</b><p>{k.intro}</p></div>)}
                 <p>行动分数先在手机上随机排好，点选项即可按你的偏好修改。提交时不会发送本轮分数，猜中和落空的感言在本地择一揭晓。</p>
                 <p>游戏好感独立计算。结算满 80 为 True End，低于 30 为 Bad End，其余为 Normal End。多人按最高分判定。</p>
+                <p>固定成就按图鉴里的条件解锁。只有遇到值得纪念的小插曲，结算时才可能多出一枚专属奖章。点图鉴里的奖章就能重温当时的获奖感言，不会重新生成。</p>
                 <p>单人局可参考当前角色近期私聊、设定和本地记忆。平行初遇另起故事。主动邀请和研究请在设置里按角色开启。</p>
             </>}
             {modal==='edit'&&<>

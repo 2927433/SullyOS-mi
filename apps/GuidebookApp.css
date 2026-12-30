@@ -132,9 +132,26 @@
 .gb-app .gb-save small {flex:none}
 .gb-prize {display:flex;align-items:center;gap:14px;padding:12px 0;color:#8d7c89}
 .gb-prize.won {color:#ab3e68}
-.gb-prize svg {font-size:24px}
-.gb-prize.won svg {color:#df9821}
+.gb-prize>span {flex:1}
+.gb-prize>svg {font-size:24px}
+.gb-prize.won>svg {color:#df9821}
 .gb-prize+.gb-prize {border-top:1px dashed var(--line)}
+.gb-app .gb-award,.gb-app .gb-fixed-replay {
+  display:grid;grid-template-columns:minmax(0,1fr);width:100%;text-align:left;gap:8px;overflow-wrap:anywhere;
+}
+.gb-app .gb-award {
+  padding:14px;border:1px solid #edcd96;border-radius:17px;box-shadow:0 3px 0 #f6e4c8;
+  background:linear-gradient(120deg,#fff3d8,var(--paper) 75%);color:#75462e;
+}
+.gb-award-head {display:flex;align-items:center;gap:10px}
+.gb-award-head>svg {width:36px;height:36px;padding:5px;border-radius:50%;color:#b66b16;background:#ffe4a2}
+.gb-award-head b {font-size:16px}
+.gb-award-head small {color:#89573d}
+.gb-award-reason,.gb-award-speech {font-size:14px;line-height:1.65;color:#654858}
+.gb-award-speech {background:#fff0f4;border-radius:4px 13px 13px 13px;padding:9px 12px;white-space:pre-wrap}
+.gb-award-speech b {display:block;font-size:12px;color:var(--hot);margin-bottom:3px}
+.gb-app .gb-fixed-replay {margin-top:8px;gap:4px}
+.gb-app .gb-award-replay {display:flex;align-items:center;justify-content:flex-end;gap:3px;color:var(--hot)}
 .gb-endtag {background:#fee1eb;color:#ad365f;border-radius:8px;padding:6px;font:bold 11px monospace;flex:none}
 .gb-score>div+div {margin-top:10px}
 .gb-score .gb-row b {max-width:50%;font-size:14px}
