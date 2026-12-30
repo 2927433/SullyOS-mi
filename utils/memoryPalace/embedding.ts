@@ -5,6 +5,7 @@
  * 支持硅基流动 / 阿里云 / 字节等端点。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import { waitForPalaceRequest, readMaintenanceSettings } from './maintenanceMode';
 import type { EmbeddingConfig } from './types';
 
@@ -47,7 +48,7 @@ export async function getEmbeddings(texts: string[], config: EmbeddingConfig): P
     const truncatedNotes: string[] = [];
     const safeTexts = texts.map((t, i) => {
         if (t.length <= MAX_ITEM_CHARS) return t;
-        truncatedNotes.push(`第${i + 1}条(${t.length}字, 开头"${t.slice(0, 30).replace(/\n/g, ' ')}")`);
+        truncatedNotes.push(`第${i + 1}条(${t.length}字, 仅保留前 ${MAX_ITEM_CHARS} 字)`);
         return t.slice(0, MAX_ITEM_CHARS);
     });
     // 正常聊天 query（≤2000 字）和记忆内容（LLM 总结, 几百字）都够不着这条线，
@@ -136,14 +137,11 @@ async function callEmbeddingAPI(
         });
 
         if (!response.ok) {
-            const errorText = await response.text().catch(() => 'Unknown error');
-            // 完整响应 + 请求形状落日志（设置里的日志面板抓 console.error）——
-            // 400 类排查全靠这条：能看出是哪一批、每条多长
+            // 服务商可能将某一段输入嵌入错误体；仅报告该批条数、长度和状态码。
             console.error(
-                `❌ [Embedding] API ${response.status} (model=${config.model}, batch=${input.length} 条, 各条字符数=[${input.map(s => s.length).join(', ')}])`,
-                errorText,
+                `❌ [Embedding] API ${response.status} (batch=${input.length} 条, 各条字符数=[${input.map(s => s.length).join(', ')}])`,
             );
-            const err = new Error(`Embedding API error ${response.status}: ${errorText}`) as Error & { status?: number };
+            const err = new Error(`Embedding API error ${response.status}`) as Error & { status?: number };
             err.status = response.status;
             throw err;
         }
@@ -151,7 +149,7 @@ async function callEmbeddingAPI(
         const data = await response.json();
 
         if (!data.data || !Array.isArray(data.data)) {
-            throw new Error(`Embedding API returned unexpected format: ${JSON.stringify(data).slice(0, 200)}`);
+            throw new Error(`Embedding API returned unexpected format`);
         }
 
         // OpenAI 格式: data[].embedding[]
@@ -164,7 +162,7 @@ async function callEmbeddingAPI(
         // 参数类 4xx 重试同样的请求不会变好；网络错误 / 5xx / 429 才值得重试一次
         const retryable = status === undefined || status >= 500 || status === 429;
         if (retryable && retryCount < 1 && !(status === 429 && readMaintenanceSettings().enabled)) {
-            console.warn(`⚡ [Embedding] Retry after error: ${err.message}`);
+            console.warn(`⚡ [Embedding] Retry after error: ${diagnosticError(err)}`);
             await new Promise(r => setTimeout(r, 1000));
             return callEmbeddingAPI(input, config, retryCount + 1);
         }
@@ -179,9 +177,8 @@ async function callEmbeddingAPI(
                     const single = await callEmbeddingAPI([input[i]], config, 1);
                     results.push(single[0]);
                 } catch (itemErr: any) {
-                    const preview = input[i].slice(0, 80).replace(/\n/g, ' ');
                     throw new Error(
-                        `Embedding 逐条降级后第 ${i + 1}/${input.length} 条仍失败（${input[i].length} 字，开头："${preview}"）: ${itemErr.message}`,
+                        `Embedding 逐条降级后第 ${i + 1}/${input.length} 条仍失败（${input[i].length} 字）: ${diagnosticError(itemErr)}`,
                     );
                 }
             }
@@ -189,7 +186,7 @@ async function callEmbeddingAPI(
             // 用户才知道"报了 400 但已自动恢复、结果完整"，不然只看到 400 会
             // 以为这轮记忆丢了。频繁出现则说明有异常输入或服务商校验变严。
             console.error(
-                `⚠️ [Embedding] 上面的批量 400 已自动降级为逐条向量化并全部成功，本次结果完整无缺。若频繁出现，请把日志里 400 那条的完整响应反馈给开发者`,
+                `⚠️ [Embedding] 上面的批量 400 已自动降级为逐条向量化并全部成功，本次结果完整无缺。若频繁出现，请反馈批次大小和 HTTP 状态码`,
             );
             return results;
         }

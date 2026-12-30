@@ -7,6 +7,7 @@
  * 旧数据不删不改。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { MemoryFragment } from '../../types';
 import type { MemoryNode, MemoryRoom, EmbeddingConfig } from './types';
 import type { LightLLMConfig } from './pipeline';
@@ -170,7 +171,7 @@ date 字段填记忆对应的大概日期。`;
 
         if (!Array.isArray(parsed) || parsed.length === 0) {
             if (reply.trim().length > 0) {
-                console.warn(`🏰 [Migration] ${monthKey}: LLM 返回了内容但解析为空，原始回复前200字: ${reply.slice(0, 200)}`);
+                console.warn(`🏰 [Migration] ${monthKey}: LLM 返回了内容但解析为空，响应长度 ${reply.length} 字`);
             } else {
                 console.warn(`🏰 [Migration] ${monthKey}: LLM 返回空内容`);
             }
@@ -239,7 +240,7 @@ date 字段填记忆对应的大概日期。`;
         return { items, rawRelated };
 
     } catch (err: any) {
-        console.error(`❌ [Migration] ${monthKey} LLM 提取失败:`, err.message);
+        console.error(`❌ [Migration] ${monthKey} LLM 提取失败:`, diagnosticError(err));
         return { items: [], rawRelated: [] };
     }
 }
@@ -505,7 +506,7 @@ export async function migrateOldMemories(
                     for (const id of touched) allTouchedBoxIds.add(id);
                     console.log(`📦 [Migration] [${i + 1}/${total}] EventBox 绑定：${crossLinks.length} 条 → 触达 ${touched.size} 个事件盒`);
                 } catch (e: any) {
-                    console.warn(`📦 [Migration] [${i + 1}/${total}] EventBox 绑定失败（不影响已存记忆）: ${e.message}`);
+                    console.warn(`📦 [Migration] [${i + 1}/${total}] EventBox 绑定失败（不影响已存记忆）: ${diagnosticError(e)}`);
                 }
             }
         }
@@ -534,7 +535,7 @@ export async function migrateOldMemories(
         try {
             await maybeCompressEventBoxes(allTouchedBoxIds, llmConfig, embeddingConfig, charName, userName);
         } catch (e: any) {
-            console.warn(`🗜️ [Migration] 压缩失败（不影响已存记忆）: ${e.message}`);
+            console.warn(`🗜️ [Migration] 压缩失败（不影响已存记忆）: ${diagnosticError(e)}`);
         }
     }
 
@@ -573,7 +574,7 @@ export async function migrateOldMemories(
             console.log(`✅ [Migration] 迁移后巩固：${consolidationResult.promoted.length} 条晋升到 bedroom，${consolidationResult.evicted.length} 条因客厅容量转入 attic`);
         }
     } catch (e: any) {
-        console.warn(`🏰 [Migration] 巩固失败（不影响已存记忆）: ${e.message}`);
+        console.warn(`🏰 [Migration] 巩固失败（不影响已存记忆）: ${diagnosticError(e)}`);
     }
 
     onProgress?.({ phase: 'done', current: migrated, total: migrated + skipped });

@@ -23,6 +23,7 @@
  * 这不是分区域轮流审查，而是一次 LLM 调用，角色作为一个整体去"回想"。
  */
 
+import { diagnosticError, summarizeChatResponse } from '../logPrivacy';
 import { readMaintenanceSettings } from './maintenanceMode';
 import { isPenMemory } from './penSource';
 import type { MemoryNode, Anticipation, PersonalityStyle, EmbeddingConfig, RemoteVectorConfig, PlateRoom, DigestReport, DigestReportSection } from './types';
@@ -431,7 +432,7 @@ ${material.recentEpisodes.length > 0 ? `
         });
 
     } catch (err: any) {
-        console.warn('⚡ [Digest] LLM call failed:', err.message);
+        console.warn('⚡ [Digest] LLM call failed:', diagnosticError(err));
         return [];
     }
 }
@@ -534,7 +535,6 @@ async function executeActions(
                         }
                         await MemoryNodeDB.save(node);
                         result.resolved.push({ id: node.id, content: node.content });
-                        console.log(`🕊️ [Digest] Resolved → bedroom: "${node.content.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -549,7 +549,6 @@ async function executeActions(
                         }
                         await MemoryNodeDB.save(node);
                         result.deepened.push({ id: node.id, content: node.content });
-                        console.log(`💢 [Digest] Deepened (imp→${node.importance}): "${node.content.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -561,7 +560,6 @@ async function executeActions(
                         node.importance = Math.max(1, node.importance - 2);
                         await MemoryNodeDB.save(node);
                         result.faded.push({ id: node.id, content: node.content });
-                        console.log(`🌫️ [Digest] Fading (imp→${node.importance}): "${node.content.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -591,7 +589,6 @@ async function executeActions(
                         await MemoryNodeDB.save(node);
                         result.internalized.push({ id: node.id, content: action.reflection });
                         submitToPlate('self_room', action.reflection);
-                        console.log(`🪞 [Digest] Internalize → 门牌候选(self_room): "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -606,7 +603,6 @@ async function executeActions(
                         const category = action.category || '综合';
                         result.synthesizedUser.push({ id: node.id, content: action.reflection, category });
                         submitToPlate('user_room', `[${category}] ${action.reflection}`);
-                        console.log(`👤 [Digest] Synthesize user → 门牌候选(user_room) [${category}]: "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -621,7 +617,6 @@ async function executeActions(
                         await MemoryNodeDB.save(node);
                         result.selfInsights.push(action.insight);
                         submitToPlate('self_room', action.insight);
-                        console.log(`💡 [Digest] Self insight → 门牌候选(self_room): "${action.insight.slice(0, 40)}..."`);
                     }
                     break;
                 }
@@ -636,7 +631,6 @@ async function executeActions(
                         await MemoryNodeDB.save(node);
                         const dup = findNearDuplicateInRoom(existingNodes, 'attic', action.reflection);
                         if (dup) {
-                            console.log(`🌀 [Digest] Skip self_confuse (dup of ${dup.id}): "${action.reflection.slice(0, 30)}..."`);
                             break;
                         }
                         const confuseMemory: MemoryNode = {
@@ -659,7 +653,6 @@ async function executeActions(
                         await MemoryNodeDB.save(confuseMemory);
                         existingNodes.push(confuseMemory);
                         result.selfConfused.push({ id: confuseMemory.id, content: confuseMemory.content });
-                        console.log(`🌀 [Digest] Self confused → attic: "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -670,7 +663,6 @@ async function executeActions(
                     if (episode && action.reflection && worryCount < REFLECT_MAX_WORRIES) {
                         const dup = findNearDuplicateInRoom(existingNodes, 'attic', action.reflection);
                         if (dup) {
-                            console.log(`😟 [Digest] Skip worry (dup of ${dup.id}): "${action.reflection.slice(0, 30)}..."`);
                             break;
                         }
                         worryCount++;
@@ -692,7 +684,6 @@ async function executeActions(
                         await MemoryNodeDB.save(worryMemory);
                         existingNodes.push(worryMemory);
                         result.worries.push({ id: worryMemory.id, content: worryMemory.content });
-                        console.log(`😟 [Digest] Worry → attic: "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -704,7 +695,6 @@ async function executeActions(
                         aspireCount++;
                         const ant = await createAnticipation(charId, action.reflection);
                         result.aspirations.push({ id: ant.id, content: ant.content });
-                        console.log(`🌟 [Digest] Aspire → windowsill: "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
@@ -715,19 +705,18 @@ async function executeActions(
                     const room = String(action.plate_room || '').trim();
                     if (episode && action.reflection && distillCount < REFLECT_MAX_DISTILLS) {
                         if (!(PLATE_ROOMS as string[]).includes(room)) {
-                            console.warn(`🚪 [Digest] Skip distill（plate_room 无效: "${room}"）: "${action.reflection.slice(0, 30)}..."`);
+                            console.warn(`🚪 [Digest] Skip distill（plate_room 无效）`);
                             break;
                         }
                         distillCount++;
                         submitToPlate(room as PlateRoom, action.reflection);
                         result.distilled.push({ id: episode.id, content: action.reflection, category: room });
-                        console.log(`🚪 [Digest] Distill → 门牌候选(${room}): "${action.reflection.slice(0, 30)}..."`);
                     }
                     break;
                 }
             }
         } catch (err: any) {
-            console.warn(`⚡ [Digest] Action ${action.action} failed for ${action.id}:`, err.message);
+            console.warn(`⚡ [Digest] Action failed:`, diagnosticError(err));
         }
     }
 
@@ -771,7 +760,7 @@ async function vectorizeOrphanedNodes(charId: string, embeddingConfig: Embedding
         const { stored, skipped } = await vectorizeAndStore(unembedded, embeddingConfig, getRemoteVectorConfig());
         console.log(`🔗 [Digest] 向量化完成：${stored} 入库，${skipped} 去重跳过`);
     } catch (err: any) {
-        console.warn(`🔗 [Digest] 孤儿节点向量化失败（不影响消化结果）: ${err.message}`);
+        console.warn(`🔗 [Digest] 孤儿节点向量化失败（不影响消化结果）: ${diagnosticError(err)}`);
     }
 }
 
@@ -838,7 +827,7 @@ async function saveDigestReport(
         };
         await DigestReportDB.save(report);
     } catch (e: any) {
-        console.warn(`📋 [Digest] 消化日志保存失败: ${e?.message || e}`);
+        console.warn(`📋 [Digest] 消化日志保存失败: ${diagnosticError(e)}`);
     }
 }
 
@@ -895,7 +884,7 @@ export async function runCognitiveDigestion(
         return emptyResult;
     }
 
-    console.log(`🧠 [Digest] Starting cognitive digestion for ${charName}: ${material.atticNodes.length} attic, ${material.anticipations.length} anticipations, ${material.studyNodes.length} study, ${material.userRoomNodes.length} user, ${material.selfRoomNodes.length} self, ${material.recentEpisodes.length} episodes(回看)`);
+    console.log(`🧠 [Digest] Starting cognitive digestion: ${material.atticNodes.length} attic, ${material.anticipations.length} anticipations, ${material.studyNodes.length} study, ${material.userRoomNodes.length} user, ${material.selfRoomNodes.length} self, ${material.recentEpisodes.length} episodes(回看)`);
 
     // LLM 统一消化
     onProgress?.('正在审视记忆…');
@@ -919,7 +908,7 @@ export async function runCognitiveDigestion(
         }
         if (toMark.length > 0) console.log(`🧠 [Digest] ${toMark.length} 条送审候选打标退场（含 keep）`);
     } catch (e: any) {
-        console.warn(`🧠 [Digest] 候选打标失败（下轮会重新送审，无害）: ${e?.message || e}`);
+        console.warn(`🧠 [Digest] 候选打标失败（下轮会重新送审，无害）: ${diagnosticError(e)}`);
     }
 
     // 向量化本次新建的节点 + 任何历史遗留的孤儿节点
@@ -946,7 +935,7 @@ export async function runCognitiveDigestion(
             console.log('🚪 [Digest] 门牌整理已交云端，结果稍后落地');
         }
     } catch (e: any) {
-        console.warn(`🚪 [Digest] 门牌整理失败（不影响消化结果）: ${e?.message || e}`);
+        console.warn(`🚪 [Digest] 门牌整理失败（不影响消化结果）: ${diagnosticError(e)}`);
     }
     result.plateUpdated = plateUpdated;
     // 手动消化的调用方要拿它跟用户交代一句（见 MemoryPalaceApp 的结果摘要）：
@@ -1025,7 +1014,7 @@ ${memoryContext}
 严格 JSON 格式回复：
 {"style": "emotional", "ruminationTendency": 0.3, "reasoning": "理由"}`;
 
-    console.log(`🎭 [PersonalityDetect] ${charName} → 调用 LLM（model=${llmConfig.model}, max_tokens=8000）`);
+    console.log('🎭 [PersonalityDetect] 调用 LLM');
     try {
         const data = await safeFetchJson(
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
@@ -1052,8 +1041,7 @@ ${memoryContext}
 
         const reply = data.choices?.[0]?.message?.content || '';
         const finishReason = data.choices?.[0]?.finish_reason;
-        const usage = data.usage;
-        console.log(`🎭 [PersonalityDetect] ${charName} LLM 原始返回 (finish=${finishReason}, usage=${JSON.stringify(usage || {})}):\n${reply}`);
+        console.log('🎭 [PersonalityDetect] LLM 返回', summarizeChatResponse(data));
 
         // 带引号意识的大括号栈扫描：从 reply 里提取所有顶层 {...} 候选
         // 老版本用 /\{[\s\S]*?\}/ 非贪婪匹配，遇到思考型模型 reasoning 里的
@@ -1092,25 +1080,21 @@ ${memoryContext}
 
         // 在候选里挑第一个真正带 style 或 ruminationTendency 字段的
         let parsed: any = null;
-        let pickedCandidate: string | null = null;
-        const parseErrors: string[] = [];
+        let parseErrorCount = 0;
         for (const cand of jsonCandidates) {
             try {
                 const p = JSON.parse(cand);
                 if (p && typeof p === 'object' && ('style' in p || 'ruminationTendency' in p)) {
                     parsed = p;
-                    pickedCandidate = cand;
                     break;
                 }
             } catch (e: any) {
-                parseErrors.push(e?.message || String(e));
+                parseErrorCount++;
             }
         }
 
-        if (parsed) {
-            console.log(`🎭 [PersonalityDetect] ${charName} 从 ${jsonCandidates.length} 个 JSON 候选中命中目标：${pickedCandidate}`);
-        } else {
-            console.warn(`🎭 [PersonalityDetect] ${charName} 在 ${jsonCandidates.length} 个 JSON 候选里找不到含 style/ruminationTendency 的块。候选：${JSON.stringify(jsonCandidates)}，解析错误：${JSON.stringify(parseErrors)}`);
+        if (!parsed) {
+            console.warn(`🎭 [PersonalityDetect] ${jsonCandidates.length} 个候选未命中，${parseErrorCount} 处 JSON 解析失败`);
             throw new Error(`性格检测: 回复里找不到含 style/ruminationTendency 的 JSON${finishReason === 'length' ? '（疑似输出被截断 finish_reason=length）' : ''}`);
         }
 
@@ -1121,7 +1105,6 @@ ${memoryContext}
             const reasoning = parsed.reasoning || '';
 
             const styleLabel = style === 'emotional' ? '情感型' : style === 'narrative' ? '叙事型' : style === 'imagery' ? '意象型' : '分析型';
-            console.log(`🎭 [PersonalityDetect] ${charName} → ${styleLabel}，反刍倾向 ${ruminationTendency}（${reasoning}）`);
 
             // 写入 self_room 作为角色自我认知的一部分
             const selfMemory: MemoryNode = {
@@ -1145,10 +1128,10 @@ ${memoryContext}
             return { style, ruminationTendency, reasoning };
         }
     } catch (err: any) {
-        console.warn(`🎭 [PersonalityDetect] ${charName} LLM 调用失败:`, err?.message || err, err?.stack || '');
+        console.warn(`🎭 [PersonalityDetect] LLM 调用失败:`, diagnosticError(err));
         throw new Error(`性格检测失败: ${err?.message || err}`);
     }
 
-    console.warn(`🎭 [PersonalityDetect] ${charName} LLM 未返回有效 JSON（回复中找不到 {...} 片段）`);
+    console.warn(`🎭 [PersonalityDetect] LLM 未返回有效 JSON（回复中找不到 {...} 片段）`);
     throw new Error('性格检测: LLM 未返回有效 JSON');
 }

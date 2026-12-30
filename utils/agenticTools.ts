@@ -13,6 +13,7 @@
 
 // 值 import 只允许环境无关叶子（realtimeFetchCore / xhsMcpClient / localDate）——这份文件会被
 // amsg worker bundle 原样打包跑在服务端工具循环里；类型统一 import type，不进 bundle。
+import { diagnosticError } from './logPrivacy';
 import type { CharacterProfile, RealtimeConfig, UserProfile } from '../types';
 import type { XhsNote } from './realtimeContext';
 import {
@@ -401,7 +402,6 @@ async function xhsBrowseImpl(conf: { mcpUrl: string }, signal?: AbortSignal): Pr
     const r = await XhsMcpClient.getRecommend(conf.mcpUrl, signal);
     if (!r.success) return { success: false, notes: [], message: r.error };
     const unwrapped = r.data?.data && typeof r.data.data === 'object' && !Array.isArray(r.data.data) ? r.data.data : r.data;
-    console.log(`📕 [XHS] getRecommend 响应类型: ${typeof r.data}, 是否有 data 嵌套: ${unwrapped !== r.data}, unwrapped keys: ${unwrapped && typeof unwrapped === 'object' ? Object.keys(unwrapped).join(',') : 'N/A'}`);
     const raw = extractNotesFromMcpData(unwrapped);
     if (raw.length === 0 && unwrapped !== r.data) {
         console.log(`📕 [XHS] getRecommend unwrapped 提取为空，用原始数据重试`);
@@ -476,7 +476,7 @@ export async function runXhsBrowse(
         return { ok: false, reason: 'not_enabled', category: args.category };
     }
     const result = await xhsBrowseImpl(xhsConf, ctx.signal);
-    console.log('📕 [XHS] 浏览结果:', result.success, result.message, result.notes?.length || 0);
+    console.log('📕 [XHS] 浏览结果:', result.success, result.notes?.length || 0);
     // 同 runXhsSearch：连不上 ≠ 刷了但首页是空的。
     if (!result.success) {
         return { ok: false, reason: 'unreachable', category: args.category, message: result.message };
@@ -519,7 +519,7 @@ export async function runXhsMyProfile(
     let collectedNotes: XhsNote[] = [];
 
     if (userId) {
-            console.log(`📕 [XHS] 用 getUserProfile(${userId}) 获取主页...`);
+            console.log(`📕 [XHS] 用 getUserProfile 获取主页...`);
             ctx.onProgress?.('xhs', '正在获取主页信息...');
             try {
                 const profileResult = await XhsMcpClient.getUserProfile(xhsConf.mcpUrl, userId, xhsConf.userXsecToken, ctx.signal);
@@ -540,31 +540,27 @@ export async function runXhsMyProfile(
                         }
                         gotProfile = true;
                         const unwrapped = d.data && typeof d.data === 'object' && !Array.isArray(d.data) ? d.data : d;
-                        console.log(`📕 [XHS] profile unwrapped keys:`, Object.keys(unwrapped), 'notes isArray:', Array.isArray(unwrapped.notes), 'notes length:', unwrapped.notes?.length);
                         const notes = extractNotesFromMcpData(unwrapped);
                         console.log(`📕 [XHS] extractNotesFromMcpData 返回 ${notes.length} 条笔记`);
                         if (notes.length > 0) {
-                            console.log(`📕 [XHS] 第一条笔记原始 keys:`, Object.keys(notes[0]), 'noteCard?', !!notes[0].noteCard, 'id?', notes[0].id || notes[0].noteId);
                             const normalized = notes.map(n => normalizeNote(n) as XhsNote);
-                            console.log(`📕 [XHS] 归一化后第一条:`, JSON.stringify(normalized[0]).slice(0, 300));
                             const validNotes = normalized.filter(n => n.noteId);
                             if (validNotes.length === 0) {
-                                console.warn(`📕 [XHS] ⚠️ 所有笔记归一化后 noteId 为空！原始数据:`, JSON.stringify(notes[0]).slice(0, 500));
+                                console.warn(`📕 [XHS] ⚠️ 所有笔记归一化后 noteId 为空！`);
                             }
                             collectedNotes = validNotes.length > 0 ? validNotes : normalized;
                             cacheXsecTokensImpl(ctx.xhsCaches, collectedNotes);
                             feedsStr = collectedNotes.slice(0, 8).map((n, i) =>
                                 `${i + 1}. [noteId=${n.noteId}]「${n.title || '无标题'}」by ${n.author || '未知'} (${n.likes || 0}赞)\n   ${n.desc || '（无描述）'}`
                             ).join('\n\n');
-                            console.log(`📕 [XHS] feedsStr 预览:`, feedsStr.slice(0, 300));
                         } else {
-                            console.warn(`📕 [XHS] ⚠️ extractNotesFromMcpData 返回空数组! unwrapped:`, JSON.stringify(unwrapped).slice(0, 500));
+                            console.warn(`📕 [XHS] ⚠️ extractNotesFromMcpData 返回空数组!`);
                         }
                     }
                     console.log(`📕 [XHS] getUserProfile 成功，数据长度: ${profileStr.length}`);
                 }
             } catch (e) {
-                console.warn('📕 [XHS] getUserProfile 失败，降级到搜索:', e);
+                console.warn('📕 [XHS] getUserProfile 失败，降级到搜索:', diagnosticError(e));
             }
         }
 
@@ -577,7 +573,7 @@ export async function runXhsMyProfile(
             // 只有 userId，主页请求又挂了，连降级都没得降 —— 这一趟什么都没读到。
             return { ok: false, reason: 'unreachable' };
         }
-        console.log(`📕 [XHS] 降级: 用昵称「${nickname}」搜索...`);
+        console.log(`📕 [XHS] 降级: 用昵称搜索...`);
         ctx.onProgress?.('xhs', '正在搜索你的笔记...');
         const searchResult = await xhsSearchImpl(xhsConf, nickname, ctx.signal);
         if (!searchResult.success) {
@@ -618,14 +614,14 @@ export async function runXhsDetail(
 
     const lastNotes = ctx.lastXhsNotesRef?.current ?? [];
     let xsecToken = findXsecToken(ctx.xhsCaches, lastNotes, args.noteId);
-    console.log(`📕 [XHS] AI要查看笔记详情:`, args.noteId, xsecToken ? '(有xsecToken)' : '(无xsecToken)');
+    console.log(`📕 [XHS] AI要查看笔记详情:`, xsecToken ? '(有xsecToken)' : '(无xsecToken)');
 
     let result = await XhsMcpClient.getNoteDetail(xhsConf.mcpUrl, args.noteId, xsecToken, { loadAllComments: true }, ctx.signal);
 
         if (!result.success || !result.data) {
             const cachedTitle = ctx.xhsCaches?.noteTitleCache.get(args.noteId);
             if (cachedTitle) {
-                console.log(`📕 [XHS] 详情失败，尝试重新搜索「${cachedTitle}」以刷新 xsecToken...`);
+                console.log(`📕 [XHS] 详情失败，尝试重新搜索以刷新 xsecToken...`);
                 ctx.onProgress?.('xhs', '正在刷新访问凭证...');
                 const refreshResult = await xhsSearchImpl(xhsConf, cachedTitle, ctx.signal);
                 if (refreshResult.success && refreshResult.notes.length > 0) {
@@ -638,10 +634,10 @@ export async function runXhsDetail(
                         ctx.onProgress?.('xhs', '正在查看笔记详情...');
                         result = await XhsMcpClient.getNoteDetail(xhsConf.mcpUrl, args.noteId, xsecToken, { loadAllComments: true }, ctx.signal);
                     } else {
-                        console.warn(`📕 [XHS] 重新搜索结果中未找到 noteId=${args.noteId}`);
+                        console.warn(`📕 [XHS] 重新搜索结果中未找到 noteId`);
                     }
                 } else {
-                    console.warn(`📕 [XHS] 重新搜索「${cachedTitle}」失败:`, refreshResult.message);
+                    console.warn(`📕 [XHS] 重新搜索失败`);
                 }
             } else {
                 console.warn(`📕 [XHS] 详情失败且无缓存标题，无法重试`);
@@ -657,7 +653,6 @@ export async function runXhsDetail(
                 || (d as any).xsecToken || (d as any).xsec_token;
             if (detailToken && args.noteId && ctx.xhsCaches) {
                 ctx.xhsCaches.xsecTokenCache.set(args.noteId, detailToken);
-                console.log(`📕 [XHS] 从 detail 缓存 xsecToken: ${args.noteId}`);
             }
 
             const normalizedComments = normalizeXhsComments(d);
@@ -677,7 +672,7 @@ export async function runXhsDetail(
                     cacheComments(normalizedComments);
                     console.log(`📕 [XHS] 缓存了 ${caches.commentUserIdCache.size} 条评论的 userId, ${caches.commentAuthorNameCache.size} 条 authorName`);
                 } else {
-                    console.warn(`📕 [XHS] 未找到评论数组, d keys:`, Object.keys(d as any), 'd.note keys:', (d as any).note ? Object.keys((d as any).note) : 'N/A');
+                    console.warn(`📕 [XHS] 未找到评论数组`);
                 }
             }
 

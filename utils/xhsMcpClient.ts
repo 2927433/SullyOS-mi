@@ -10,6 +10,7 @@
  * Skills Server: https://github.com/autoclaw-cc/xiaohongshu-skills
  */
 
+import { diagnosticError } from './logPrivacy';
 import { classifyFetchFailure, parseTargetUrl } from './networkFailureDiagnosis';
 
 export interface McpToolResult {
@@ -415,7 +416,7 @@ const mcpInitialize = async (serverUrl: string, signal?: AbortSignal): Promise<v
         }
     } catch (e) {
         signal?.throwIfAborted();
-        console.warn('[MCP] tools/list 调用失败，将使用默认工具名', e);
+        console.warn('[MCP] tools/list 调用失败，将使用默认工具名', diagnosticError(e));
     }
 
     mcpInitialized = true;
@@ -670,7 +671,7 @@ export const XhsMcpClient = {
                 }
             } catch (e) {
                 signal?.throwIfAborted();
-                console.warn('[MCP] 获取登录状态失败，跳过:', e);
+                console.warn('[MCP] 获取登录状态失败，跳过:', diagnosticError(e));
             }
             // 自动获取 xsecToken：从首页推荐中提取（同时验证 get_recommend 工具可用性）
             let xsecToken: string | undefined;
@@ -684,7 +685,7 @@ export const XhsMcpClient = {
                     }
                 } catch (e) {
                     signal?.throwIfAborted();
-                    console.warn('[MCP] 自动获取 xsecToken 失败（不影响连接）:', e);
+                    console.warn('[MCP] 自动获取 xsecToken 失败（不影响连接）:', diagnosticError(e));
                 }
             }
             return { connected: true, tools, nickname, userId, loggedIn, xsecToken };
@@ -910,7 +911,7 @@ export const extractNotesFromMcpData = (data: any): any[] => {
         }
     }
     if (typeof data === 'string') {
-        console.warn('[XHS] extractNotes: data 是纯文本，无法提取笔记:', data.slice(0, 200));
+        console.warn('[XHS] extractNotes: data 是纯文本，无法提取笔记:', { chars: data.length });
         return [];
     }
     console.warn('[XHS] extractNotes: 未找到笔记数组, data keys:', Object.keys(data));

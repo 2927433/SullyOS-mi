@@ -83,7 +83,7 @@ async function saveCached(key: string, blob: Blob, mimeType: string): Promise<vo
   try {
     const now = Date.now();
     await DB.saveAssetRaw(key, { blob, mimeType, createdAt: now, lastUsedAt: now } as CacheEntry);
-  } catch (e) { console.warn('[MiniMax music cache] save failed', e); }
+  } catch (e) { console.warn('[MiniMax music cache] save failed'); }
 }
 
 /** Read previously-saved blob (used by Songwriting App on app reload). */
@@ -245,7 +245,7 @@ export async function synthesizeSongMinimax(
 
   const audio = data?.data?.audio;
   if (!audio) {
-    console.error('[MiniMax music] no audio in response:', JSON.stringify(data).slice(0, 500));
+    console.error('[MiniMax music] no audio in response');
     throw new Error('MiniMax 没返回音频数据');
   }
 

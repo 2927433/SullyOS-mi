@@ -1,3 +1,4 @@
+import { diagnosticError } from './logPrivacy';
 import { rememberStellarSecret } from './stellarChat';
 import { extractStellarAction, parseStellarAction, stripStellarTags, type StellarAction, type StellarTurn } from './stellarDirective';
 import { deliverTrpgInvitation, takeTrpgTicket } from './trpgInvite';
@@ -293,7 +294,7 @@ async function xhsPublish(
             });
         } catch (error) {
             // 远端已经发布成功，不能因为本地索引写入失败把它误报成“发帖失败”。
-            console.warn('[XHS] 发帖成功，但保存角色主页索引失败:', error);
+            console.warn('[XHS] 发帖成功，但保存角色主页索引失败:', diagnosticError(error));
         }
     }
     return { success: r.success, noteId: noteId || undefined, message: r.error || (r.success ? '发布成功' : '发布失败') };
@@ -443,7 +444,7 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
                 break;
             }
             default:
-                console.warn('[directive-replay] unknown directive type, skipping', d);
+                console.warn('[directive-replay] unknown directive type, skipping');
         }
     }
     return parts.length > 0 ? `${parts.join('\n')}\n\n` : '';
@@ -887,7 +888,7 @@ export async function applyAssistantPostProcessing(
             if (foundEmoji) {
                 await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'emoji', content: foundEmoji.url, metadata: takeMeta(mcdInheritMeta) } as any));
             } else {
-                console.warn('[emoji] 表情库里没有这个名字，落降级文本气泡', { name, charId: char.id });
+                console.warn('[emoji] 表情库里没有这个名字，落降级文本气泡');
                 await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'text', content: `[表情：${name}]`, metadata: takeMeta(mcdInheritMeta) } as any));
             }
             setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
@@ -1089,7 +1090,7 @@ export async function applyAssistantPostProcessing(
         const rr = await replyStep(async () => runRecall({ year, month }, agenticCtx));
 
         if (rr.ok && rr.alreadyActive) {
-            console.log(`♻️ [Recall] ${rr.yearMonth} already in activeMemoryMonths, skipping duplicate recall`);
+            console.log(`♻️ [Recall] Month already in activeMemoryMonths, skipping duplicate recall`);
             aiContent = aiContent.replace(/\[\[RECALL:\s*\d{4}[-/年]\d{1,2}\]\]/g, '').trim();
         } else if (rr.ok && rr.logsText) {
             setRecallStatus(`正在调阅 ${year}年${month}月 的详细档案...`);
@@ -1106,7 +1107,7 @@ export async function applyAssistantPostProcessing(
                 addToast(`已调用 ${year}-${month} 详细记忆`, 'info');
             } catch (recallErr: any) {
                 ctx.replyRun?.check();
-                console.error('Recall API failed:', recallErr.message);
+                console.error('Recall API failed:', diagnosticError(recallErr));
             }
         } else {
             // !rr.ok && rr.reason === 'no_logs' — matches original "set status, no-op, clear" path
@@ -1119,12 +1120,12 @@ export async function applyAssistantPostProcessing(
     const searchMatch = aiContent.match(/\[\[SEARCH:\s*(.+?)\]\]/);
     if (!skipSecondPassLLM && searchMatch) {
         const searchQuery = searchMatch[1].trim();
-        console.log('🔍 [Search] AI触发搜索:', searchQuery);
+        console.log('🔍 [Search] AI触发搜索', { chars: searchQuery.length });
         setSearchStatus(`正在搜索: ${searchQuery}...`);
 
         try {
             const sr = await replyStep(async () => runSearch({ query: searchQuery }, agenticCtx));
-            console.log('🔍 [Search] 搜索结果:', sr);
+            console.log('🔍 [Search] 搜索结果', { ok: sr.ok });
 
             if (sr.ok) {
                 console.log('🔍 [Search] 注入结果到AI，重新生成回复...');
@@ -1143,7 +1144,7 @@ export async function applyAssistantPostProcessing(
                 }, 2, 0, { ...apiLogMeta, purpose: '联网搜索' }));
                 updateTokenUsage(data, historyMsgCount, 'search');
                 aiContent = data.choices?.[0]?.message?.content || '';
-                console.log('🔍 [Search] AI基于搜索结果生成的新回复:', aiContent.slice(0, 100) + '...');
+                console.log('🔍 [Search] AI基于搜索结果生成的新回复', { chars: aiContent.length });
                 aiContent = normalizeAiContent(aiContent);
                 addToast(`🔍 搜索完成: ${searchQuery}`, 'success');
             } else if (sr.reason === 'no_api_key') {
@@ -1151,13 +1152,13 @@ export async function applyAssistantPostProcessing(
                 aiContent = aiContent.replace(searchMatch[0], '').trim();
             } else {
                 // sr.reason === 'no_results'
-                console.log('🔍 [Search] 搜索失败或无结果:', sr.message);
+                console.log('🔍 [Search] 搜索失败或无结果');
                 addToast(`搜索失败: ${sr.message}`, 'error');
                 aiContent = aiContent.replace(searchMatch[0], '').trim();
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('Search execution failed:', e);
+            console.error('Search execution failed:', diagnosticError(e));
             aiContent = aiContent.replace(searchMatch[0], '').trim();
         }
     } else if (searchMatch) {
@@ -1188,10 +1189,10 @@ export async function applyAssistantPostProcessing(
             } else {
                 title = header;
             }
-            console.log('📔 [Diary] AI写了一篇长日记:', title, '心情:', mood);
+            console.log('📔 [Diary] AI写了一篇长日记');
         } else {
             const diaryRaw = diaryMatch[1].trim();
-            console.log('📔 [Diary] AI想写日记:', diaryRaw);
+            console.log('📔 [Diary] AI想写日记', { chars: diaryRaw.length });
 
             if (diaryRaw.includes('|')) {
                 const parts = diaryRaw.split('|');
@@ -1223,7 +1224,7 @@ export async function applyAssistantPostProcessing(
 
                 if (result.success) {
                     removePendingDiary(pendingDiaryId);
-                    console.log('📔 [Diary] 写入成功:', result.url);
+                    console.log('📔 [Diary] 写入成功');
                     await replyStep(async () => persistMessage({
                         charId: char.id,
                         role: 'system',
@@ -1234,13 +1235,13 @@ export async function applyAssistantPostProcessing(
                 } else {
                     // API 明确拒绝 (配置/权限问题, 重试也没用) → 丢弃 + 报错.
                     removePendingDiary(pendingDiaryId);
-                    console.error('📔 [Diary] 写入失败:', result.message);
+                    console.error('📔 [Diary] 写入失败');
                     addToast(`日记写入失败: ${result.message}`, 'error');
                 }
             } catch (e) {
                 ctx.replyRun?.check();
                 // 网络异常 (可恢复). 保留待写队列, 回前台 drainPendingDiaries 补打.
-                console.error('📔 [Diary] 写入异常, 留待回前台重试:', e);
+                console.error('📔 [Diary] 写入异常, 留待回前台重试:', diagnosticError(e));
             }
         } else {
             console.log('📔 [Diary] 当前后台, 已入队待写, 回前台补打');
@@ -1284,7 +1285,7 @@ export async function applyAssistantPostProcessing(
             aiContent = normalizeAiContent(aiContent);
         } catch (fallbackErr) {
             ctx.replyRun?.check();
-            console.error('📖 [Diary Fallback] 也失败了:', fallbackErr);
+            console.error('📖 [Diary Fallback] 也失败了:', diagnosticError(fallbackErr));
             aiContent = aiContent.replace(tagPattern, '').trim();
         }
     };
@@ -1306,7 +1307,7 @@ export async function applyAssistantPostProcessing(
 
     if (!skipSecondPassLLM && readDiaryMatch) {
         const dateInput = readDiaryMatch[1].trim();
-        console.log('📖 [ReadDiary] AI想翻阅日记:', dateInput);
+        console.log('📖 [ReadDiary] AI想翻阅日记');
 
         if (realtimeConfig?.notionEnabled && realtimeConfig?.notionApiKey && realtimeConfig?.notionDatabaseId) {
             const targetDate = parseDiaryDate(dateInput);
@@ -1345,7 +1346,7 @@ export async function applyAssistantPostProcessing(
                         // 「查过了，那天没写」和「压根没查成」是两回事。传输就没跑通时说成
                         // 「那天没写日记」，等于替用户认下一件没发生的事，之后角色还会顺着这个
                         // 假前提聊下去。跟读取异常走同一条圆场路：只说没查成，不下结论。
-                        console.log('📖 [ReadDiary] 日记服务连不上，这次没查成:', targetDate);
+                        console.log('📖 [ReadDiary] 日记服务连不上，这次没查成');
                         setDiaryStatus('日记服务连不上，继续对话...');
                         await replyStep(async () => diaryFallbackCall(
                             `你想翻 ${targetDate} 的日记，但日记服务连不上，这次没查成（不知道那天到底写没写）`,
@@ -1353,7 +1354,7 @@ export async function applyAssistantPostProcessing(
                         ));
                     } else {
                         // rdr.reason === 'not_found'  (parse_error / not_configured 被外层 if 拦住)
-                        console.log('📖 [ReadDiary] 该日期没有日记:', targetDate);
+                        console.log('📖 [ReadDiary] 该日期没有日记');
                         setDiaryStatus(`${targetDate} 没有找到日记...`);
                         const cleanedForNoDiary = aiContent.replace(/\[\[READ_DIARY:.*?\]\]/g, '').trim() || '让我翻翻日记...';
                         const nodiaryMessages = [
@@ -1373,12 +1374,12 @@ export async function applyAssistantPostProcessing(
                     }
                 } catch (e) {
                     ctx.replyRun?.check();
-                    console.error('📖 [ReadDiary] 读取异常:', e);
+                    console.error('📖 [ReadDiary] 读取异常:', diagnosticError(e));
                     setDiaryStatus('日记读取失败，继续对话...');
                     await replyStep(async () => diaryFallbackCall('你想翻阅日记但读取出了问题（可能是网络问题）', /\[\[READ_DIARY:.*?\]\]/g));
                 }
             } else {
-                console.log('📖 [ReadDiary] 无法解析日期:', dateInput);
+                console.log('📖 [ReadDiary] 无法解析日期');
                 await replyStep(async () => diaryFallbackCall(`你想翻阅日记但没能理解要找哪天的（"${dateInput}"）`, /\[\[READ_DIARY:.*?\]\]/g));
             }
         } else {
@@ -1409,10 +1410,10 @@ export async function applyAssistantPostProcessing(
             } else {
                 fsTitle = header;
             }
-            console.log('📒 [Feishu] AI写了一篇长日记:', fsTitle, '心情:', fsMood);
+            console.log('📒 [Feishu] AI写了一篇长日记');
         } else {
             const diaryRaw = fsDiaryMatch[1].trim();
-            console.log('📒 [Feishu] AI想写日记:', diaryRaw);
+            console.log('📒 [Feishu] AI想写日记', { chars: diaryRaw.length });
             if (diaryRaw.includes('|')) {
                 const parts = diaryRaw.split('|');
                 fsTitle = parts[0].trim();
@@ -1442,7 +1443,7 @@ export async function applyAssistantPostProcessing(
 
                 if (result.success) {
                     removePendingDiary(pendingFsDiaryId);
-                    console.log('📒 [Feishu] 写入成功:', result.recordId);
+                    console.log('📒 [Feishu] 写入成功');
                     await replyStep(async () => persistMessage({
                         charId: char.id,
                         role: 'system',
@@ -1452,13 +1453,13 @@ export async function applyAssistantPostProcessing(
                     addToast(`📒 ${char.name}写了一篇日记! (飞书)`, 'success');
                 } else {
                     removePendingDiary(pendingFsDiaryId);
-                    console.error('📒 [Feishu] 写入失败:', result.message);
+                    console.error('📒 [Feishu] 写入失败');
                     addToast(`飞书日记写入失败: ${result.message}`, 'error');
                 }
             } catch (e) {
                 ctx.replyRun?.check();
                 // 网络异常: 保留待写队列, 回前台 drainPendingDiaries 补打.
-                console.error('📒 [Feishu] 写入异常, 留待回前台重试:', e);
+                console.error('📒 [Feishu] 写入异常, 留待回前台重试:', diagnosticError(e));
             }
         } else {
             console.log('📒 [Feishu] 当前后台, 已入队待写, 回前台补打');
@@ -1484,7 +1485,7 @@ export async function applyAssistantPostProcessing(
     const fsReadDiaryMatch = aiContent.match(/\[\[FS_READ_DIARY:\s*(.+?)\]\]/);
     if (!skipSecondPassLLM && fsReadDiaryMatch) {
         const dateInput = fsReadDiaryMatch[1].trim();
-        console.log('📖 [Feishu ReadDiary] AI想翻阅飞书日记:', dateInput);
+        console.log('📖 [Feishu ReadDiary] AI想翻阅飞书日记');
 
         if (realtimeConfig?.feishuEnabled && realtimeConfig?.feishuAppId && realtimeConfig?.feishuAppSecret && realtimeConfig?.feishuBaseId && realtimeConfig?.feishuTableId) {
             const targetDate = parseDiaryDate(dateInput);
@@ -1518,7 +1519,7 @@ export async function applyAssistantPostProcessing(
                         addToast(`📖 ${char.name}翻阅了${targetDate}的飞书日记`, 'info');
                     } else if (fsrdr.reason === 'unreachable') {
                         // 同 Notion：没查成不等于那天没写，别把没跑成说成没写。
-                        console.log('📖 [Feishu ReadDiary] 飞书连不上，这次没查成:', targetDate);
+                        console.log('📖 [Feishu ReadDiary] 飞书连不上，这次没查成');
                         setDiaryStatus('飞书日记服务连不上，继续对话...');
                         await replyStep(async () => diaryFallbackCall(
                             `你想翻 ${targetDate} 的飞书日记，但飞书连不上，这次没查成（不知道那天到底写没写）`,
@@ -1545,12 +1546,12 @@ export async function applyAssistantPostProcessing(
                     }
                 } catch (e) {
                     ctx.replyRun?.check();
-                    console.error('📖 [Feishu ReadDiary] 读取异常:', e);
+                    console.error('📖 [Feishu ReadDiary] 读取异常:', diagnosticError(e));
                     setDiaryStatus('飞书日记读取失败，继续对话...');
                     await replyStep(async () => diaryFallbackCall('你想翻阅飞书日记但读取出了问题（可能是网络问题）', /\[\[FS_READ_DIARY:.*?\]\]/g));
                 }
             } else {
-                console.log('📖 [Feishu ReadDiary] 无法解析日期:', dateInput);
+                console.log('📖 [Feishu ReadDiary] 无法解析日期');
                 await replyStep(async () => diaryFallbackCall(`你想翻阅飞书日记但没能理解要找哪天的（"${dateInput}"）`, /\[\[FS_READ_DIARY:.*?\]\]/g));
             }
         } else {
@@ -1566,7 +1567,7 @@ export async function applyAssistantPostProcessing(
     const readNoteMatch = aiContent.match(/\[\[READ_NOTE:\s*(.+?)\]\]/);
     if (!skipSecondPassLLM && readNoteMatch) {
         const keyword = readNoteMatch[1].trim();
-        console.log('📝 [ReadNote] AI想翻阅用户笔记:', keyword);
+        console.log('📝 [ReadNote] AI想翻阅用户笔记');
 
         if (realtimeConfig?.notionEnabled && realtimeConfig?.notionApiKey && realtimeConfig?.notionNotesDatabaseId) {
             try {
@@ -1600,7 +1601,7 @@ export async function applyAssistantPostProcessing(
                     await replyStep(async () => diaryFallbackCall('你翻阅了笔记但内容是空的', /\[\[READ_NOTE:.*?\]\]/g));
                 } else if (rnr.reason === 'unreachable') {
                     // 同日记：没查成不等于没有这篇笔记。说成「没找到」，用户会以为自己没写过。
-                    console.log('📝 [ReadNote] 笔记服务连不上，这次没查成:', keyword);
+                    console.log('📝 [ReadNote] 笔记服务连不上，这次没查成');
                     setDiaryStatus('笔记服务连不上，继续对话...');
                     await replyStep(async () => diaryFallbackCall(
                         `你想翻${userProfile.name}关于"${keyword}"的笔记，但笔记服务连不上，这次没查成（不知道到底有没有这篇）`,
@@ -1608,7 +1609,7 @@ export async function applyAssistantPostProcessing(
                     ));
                 } else {
                     // rnr.reason === 'not_found'
-                    console.log('📝 [ReadNote] 没有找到匹配的笔记:', keyword);
+                    console.log('📝 [ReadNote] 没有找到匹配的笔记');
                     setDiaryStatus(`没有找到关于"${keyword}"的笔记...`);
                     const cleanedForNoNote = aiContent.replace(/\[\[READ_NOTE:.*?\]\]/g, '').trim() || '让我看看...';
                     const nonoteMessages = [
@@ -1628,7 +1629,7 @@ export async function applyAssistantPostProcessing(
                 }
             } catch (e) {
                 ctx.replyRun?.check();
-                console.error('📝 [ReadNote] 读取异常:', e);
+                console.error('📝 [ReadNote] 读取异常:', diagnosticError(e));
                 setDiaryStatus('笔记读取失败，继续对话...');
                 await replyStep(async () => diaryFallbackCall('你想翻阅笔记但读取出了问题（可能是网络问题）', /\[\[READ_NOTE:.*?\]\]/g));
             }
@@ -1648,7 +1649,7 @@ export async function applyAssistantPostProcessing(
     const xhsSearchMatch = aiContent.match(/\[\[XHS_SEARCH:\s*(.+?)\]\]/);
     if (!skipSecondPassLLM && xhsSearchMatch && xhsConf.enabled) {
         const keyword = xhsSearchMatch[1].trim();
-        console.log(`📕 [XHS] AI想搜索小红书:`, keyword);
+        console.log(`📕 [XHS] AI想搜索小红书`);
         setXhsStatus(`正在小红书搜索: ${keyword}...`);
 
         try {
@@ -1678,12 +1679,12 @@ export async function applyAssistantPostProcessing(
                 addToast(`📕 ${char.name}搜索了小红书: ${keyword}`, 'info');
             } else {
                 // xsr.reason === 'no_results' (not_enabled 已被外层 if 排除)
-                console.log('📕 [XHS] 搜索无结果:', xsr.message);
+                console.log('📕 [XHS] 搜索无结果');
                 aiContent = aiContent.replace(xhsSearchMatch[0], '').trim();
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 搜索异常:', e);
+            console.error('📕 [XHS] 搜索异常:', diagnosticError(e));
             aiContent = aiContent.replace(xhsSearchMatch[0], '').trim();
         }
         setXhsStatus('');
@@ -1696,7 +1697,7 @@ export async function applyAssistantPostProcessing(
     const xhsBrowseMatch = aiContent.match(/\[\[XHS_BROWSE(?::\s*(.+?))?\]\]/);
     if (!skipSecondPassLLM && xhsBrowseMatch && xhsConf.enabled) {
         const category = xhsBrowseMatch[1]?.trim();
-        console.log(`📕 [XHS] AI想刷小红书:`, category || '首页推荐');
+        console.log(`📕 [XHS] AI想刷小红书`);
         setXhsStatus('正在刷小红书...');
 
         try {
@@ -1724,7 +1725,7 @@ export async function applyAssistantPostProcessing(
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 浏览异常:', e);
+            console.error('📕 [XHS] 浏览异常:', diagnosticError(e));
             aiContent = aiContent.replace(xhsBrowseMatch[0], '').trim();
         }
         setXhsStatus('');
@@ -1748,7 +1749,7 @@ export async function applyAssistantPostProcessing(
         const note = idx >= 0 && idx < lastXhsNotesRef.current.length ? lastXhsNotesRef.current[idx] : undefined;
         if (note) {
             sharedXhsCardKeys.add(normalizeXhsCardKey(note.title));
-            console.log('📕 [XHS] AI分享笔记卡片:', note.title);
+            console.log('📕 [XHS] AI分享笔记卡片');
             await replyStep(async () => persistMessage({
                 charId: char.id,
                 role: 'assistant',
@@ -1796,7 +1797,7 @@ export async function applyAssistantPostProcessing(
             commentCount: cachedNote.commentCount ?? parsedNote.commentCount,
             shareCount: cachedNote.shareCount ?? parsedNote.shareCount,
         } : parsedNote;
-        console.warn('📕 [XHS] 检测到仿卡片文本，已恢复为 xhs_card:', note.title, cachedNote ? '(命中缓存)' : '(文本兜底)');
+        console.warn('📕 [XHS] 检测到仿卡片文本，已恢复为 xhs_card', cachedNote ? '(命中缓存)' : '(文本兜底)');
         await replyStep(async () => persistMessage({
             charId: char.id,
             role: 'assistant',
@@ -1818,13 +1819,13 @@ export async function applyAssistantPostProcessing(
         const postContent = parts[1] || '';
         const postTags = (parts[2] || '').match(/#(\S+)/g)?.map(t => t.replace('#', '')) || [];
 
-        console.log(`📕 [XHS] AI要发小红书:`, postTitle);
+        console.log(`📕 [XHS] AI要发小红书`);
         setXhsStatus(`正在发布小红书: ${postTitle}...`);
 
         try {
             const result = await replyStep(async () => xhsPublish(xhsConf, char, postTitle, postContent, postTags, ctx.replyRun?.signal));
             if (result.success) {
-                console.log('📕 [XHS] 发布成功:', result.noteId);
+                console.log('📕 [XHS] 发布成功');
                 const tagsStr = postTags.length > 0 ? ` #${postTags.join(' #')}` : '';
                 await replyStep(async () => persistMessage({
                     charId: char.id,
@@ -1834,12 +1835,12 @@ export async function applyAssistantPostProcessing(
                 }));
                 addToast(`📕 ${char.name}发了一条小红书!`, 'success');
             } else {
-                console.error('📕 [XHS] 发布失败:', result.message);
+                console.error('📕 [XHS] 发布失败');
                 addToast(`小红书发布失败: ${result.message}`, 'error');
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 发布异常:', e);
+            console.error('📕 [XHS] 发布异常:', diagnosticError(e));
         }
         aiContent = aiContent.replace(xhsPostMatch[0], '').trim();
         setXhsStatus('');
@@ -1857,7 +1858,7 @@ export async function applyAssistantPostProcessing(
             const noteId = commentRaw.slice(0, sepIdx).trim();
             const commentContent = commentRaw.slice(sepIdx + 1).trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要评论笔记:`, noteId, commentContent.slice(0, 30), xsecToken ? '(有xsecToken)' : '(无xsecToken)');
+            console.log(`📕 [XHS] AI要评论笔记`, { chars: commentContent.length, hasToken: !!xsecToken });
             setXhsStatus('正在评论...');
 
             try {
@@ -1875,7 +1876,7 @@ export async function applyAssistantPostProcessing(
                 }
             } catch (e) {
                 ctx.replyRun?.check();
-                console.error('📕 [XHS] 评论异常:', e);
+                console.error('📕 [XHS] 评论异常:', diagnosticError(e));
             }
         }
         aiContent = aiContent.replace(xhsCommentMatch[0], '').trim();
@@ -1897,21 +1898,17 @@ export async function applyAssistantPostProcessing(
             const commentAuthorName = commentAuthorNameCacheRef.get(commentId);
             const parentCommentId = commentParentIdCacheRef.get(commentId);
             if (replyContent) {
-                console.log(`📕 [XHS] AI要回复评论:`, noteId, commentId, replyContent.slice(0, 30),
-                    xsecToken ? '(有xsecToken)' : '(bridge自动获取)',
-                    commentUserId ? `(userId=${commentUserId})` : '(无userId)',
-                    commentAuthorName ? `(author=${commentAuthorName})` : '',
-                    parentCommentId ? `(parentId=${parentCommentId})` : '(顶级评论)');
+                console.log(`📕 [XHS] AI要回复评论`, { chars: replyContent.length, hasToken: !!xsecToken, nested: !!parentCommentId });
                 setXhsStatus('正在回复评论...');
                 try {
                     let result = await replyStep(async () => xhsReplyComment(xhsConf, noteId, xsecToken || '', replyContent, commentId, commentUserId, parentCommentId, ctx.replyRun?.signal));
                     const selectorBroken = !result.success && result.message?.includes('未找到评论');
                     if (selectorBroken) {
-                        console.warn(`📕 [XHS] 回复失败(DOM选择器不匹配)，跳过重试直接降级:`, result.message);
+                        console.warn(`📕 [XHS] 回复失败(DOM选择器不匹配)，跳过重试直接降级`);
                     } else {
                         const replyRetries = [3000, 4000, 5000];
                         for (let i = 0; i < replyRetries.length && !result.success; i++) {
-                            console.warn(`📕 [XHS] 回复失败(${i + 1}/${replyRetries.length})，${replyRetries[i] / 1000}秒后重试:`, result.message);
+                            console.warn(`📕 [XHS] 回复失败(${i + 1}/${replyRetries.length})，${replyRetries[i] / 1000}秒后重试`);
                             await replyStep(async () => new Promise(r => setTimeout(r, replyRetries[i])));
                             result = await replyStep(async () => xhsReplyComment(xhsConf, noteId, xsecToken || '', replyContent, commentId, commentUserId, parentCommentId, ctx.replyRun?.signal));
                         }
@@ -1919,13 +1916,13 @@ export async function applyAssistantPostProcessing(
                     if (result.success) {
                         addToast(`📕 ${char.name}回复了一条评论`, 'success');
                     } else {
-                        console.warn(`📕 [XHS] 回复失败，降级为 @提及 评论:`, result.message);
+                        console.warn(`📕 [XHS] 回复失败，降级为 @提及 评论`);
                         const fallbackContent = commentAuthorName
                             ? `@${commentAuthorName} ${replyContent}`
                             : replyContent;
                         let fallback = await replyStep(async () => xhsComment(xhsConf, noteId, fallbackContent, xsecToken, ctx.replyRun?.signal));
                         if (!fallback.success) {
-                            console.warn(`📕 [XHS] 顶级评论也失败，3秒后重试:`, fallback.message);
+                            console.warn(`📕 [XHS] 顶级评论也失败，3秒后重试`);
                             await replyStep(async () => new Promise(r => setTimeout(r, 3000)));
                             fallback = await replyStep(async () => xhsComment(xhsConf, noteId, fallbackContent, xsecToken, ctx.replyRun?.signal));
                         }
@@ -1935,7 +1932,7 @@ export async function applyAssistantPostProcessing(
                             addToast(`回复失败: ${result.message}`, 'error');
                         }
                     }
-                } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 回复异常:', e); }
+                } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 回复异常:', diagnosticError(e)); }
 
                 setXhsStatus('');
             } else {
@@ -1954,15 +1951,15 @@ export async function applyAssistantPostProcessing(
         if (xhsConf.enabled) {
             const noteId = xhsLikeMatch[1].trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要点赞笔记:`, noteId, xsecToken ? '(有xsecToken)' : '(bridge自动获取)');
+            console.log(`📕 [XHS] AI要点赞笔记`, { hasToken: !!xsecToken });
             try {
                 const result = await replyStep(async () => xhsLike(xhsConf, noteId, xsecToken || '', ctx.replyRun?.signal));
                 if (result.success) {
                     addToast(`📕 ${char.name}点赞了一条笔记`, 'success');
                 } else {
-                    console.warn('📕 [XHS] 点赞失败:', result.message);
+                    console.warn('📕 [XHS] 点赞失败');
                 }
-            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 点赞异常:', e); }
+            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 点赞异常:', diagnosticError(e)); }
 
         }
     }
@@ -1974,15 +1971,15 @@ export async function applyAssistantPostProcessing(
         if (xhsConf.enabled) {
             const noteId = xhsFavMatch[1].trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要收藏笔记:`, noteId, xsecToken ? '(有xsecToken)' : '(bridge自动获取)');
+            console.log(`📕 [XHS] AI要收藏笔记`, { hasToken: !!xsecToken });
             try {
                 const result = await replyStep(async () => xhsFavorite(xhsConf, noteId, xsecToken || '', ctx.replyRun?.signal));
                 if (result.success) {
                     addToast(`📕 ${char.name}收藏了一条笔记`, 'success');
                 } else {
-                    console.warn('📕 [XHS] 收藏失败:', result.message);
+                    console.warn('📕 [XHS] 收藏失败');
                 }
-            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 收藏异常:', e); }
+            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 收藏异常:', diagnosticError(e)); }
 
         }
     }
@@ -2028,7 +2025,7 @@ export async function applyAssistantPostProcessing(
                 };
             } catch (localProfileError) {
                 ctx.replyRun?.check();
-                console.warn('[XHS] 角色主页读取失败，回退到真实账号主页:', localProfileError);
+                console.warn('[XHS] 角色主页读取失败，回退到真实账号主页:', diagnosticError(localProfileError));
                 xmpr = await replyStep(async () => runXhsMyProfile({}, agenticCtx));
             }
 
@@ -2096,7 +2093,7 @@ export async function applyAssistantPostProcessing(
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 查看主页异常:', e);
+            console.error('📕 [XHS] 查看主页异常:', diagnosticError(e));
             aiContent = aiContent.replace(xhsProfileMatch[0], '').trim();
         }
         setXhsStatus('');
@@ -2150,7 +2147,7 @@ export async function applyAssistantPostProcessing(
             }  // end of else (xdr.ok)
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 查看详情异常:', e);
+            console.error('📕 [XHS] 查看详情异常:', diagnosticError(e));
             aiContent = aiContent.replace(xhsDetailMatch[0], '').trim();
         }
         setXhsStatus('');
@@ -2169,7 +2166,7 @@ export async function applyAssistantPostProcessing(
             const noteId = commentRaw.slice(0, sepIdx).trim();
             const commentContent = commentRaw.slice(sepIdx + 1).trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要评论笔记(detail后):`, noteId, commentContent.slice(0, 30), xsecToken ? '(有xsecToken)' : '(无xsecToken)');
+            console.log(`📕 [XHS] AI要评论笔记(detail后)`, { chars: commentContent.length, hasToken: !!xsecToken });
             setXhsStatus('正在评论...');
             try {
                 const result = await replyStep(async () => xhsComment(xhsConf, noteId, commentContent, xsecToken, ctx.replyRun?.signal));
@@ -2186,7 +2183,7 @@ export async function applyAssistantPostProcessing(
                 }
             } catch (e) {
                 ctx.replyRun?.check();
-                console.error('📕 [XHS] 评论异常(detail后):', e);
+                console.error('📕 [XHS] 评论异常(detail后):', diagnosticError(e));
             }
         }
         setXhsStatus('');
@@ -2205,21 +2202,17 @@ export async function applyAssistantPostProcessing(
             const commentAuthorName = commentAuthorNameCacheRef.get(commentId);
             const parentCommentId = commentParentIdCacheRef.get(commentId);
             if (replyContent) {
-                console.log(`📕 [XHS] AI要回复评论(detail后):`, noteId, commentId, replyContent.slice(0, 30),
-                    commentUserId ? `(userId=${commentUserId})` : '(无userId)',
-                    commentAuthorName ? `(author=${commentAuthorName})` : '',
-                    parentCommentId ? `(parentId=${parentCommentId})` : '(顶级评论)',
-                    xsecToken ? '(有xsecToken)' : '(bridge自动获取)');
+                console.log(`📕 [XHS] AI要回复评论(detail后)`, { chars: replyContent.length, hasToken: !!xsecToken, nested: !!parentCommentId });
                 setXhsStatus('正在回复评论...');
                 try {
                     let result = await replyStep(async () => xhsReplyComment(xhsConf, noteId, xsecToken || '', replyContent, commentId, commentUserId, parentCommentId, ctx.replyRun?.signal));
                     const selectorBroken = !result.success && result.message?.includes('未找到评论');
                     if (selectorBroken) {
-                        console.warn(`📕 [XHS] 回复失败(detail后)(DOM选择器不匹配)，跳过重试直接降级:`, result.message);
+                        console.warn(`📕 [XHS] 回复失败(detail后)(DOM选择器不匹配)，跳过重试直接降级`);
                     } else {
                         const replyRetries = [3000, 4000, 5000];
                         for (let i = 0; i < replyRetries.length && !result.success; i++) {
-                            console.warn(`📕 [XHS] 回复失败(detail后)(${i + 1}/${replyRetries.length})，${replyRetries[i] / 1000}秒后重试:`, result.message);
+                            console.warn(`📕 [XHS] 回复失败(detail后)(${i + 1}/${replyRetries.length})，${replyRetries[i] / 1000}秒后重试`);
                             await replyStep(async () => new Promise(r => setTimeout(r, replyRetries[i])));
                             result = await replyStep(async () => xhsReplyComment(xhsConf, noteId, xsecToken || '', replyContent, commentId, commentUserId, parentCommentId, ctx.replyRun?.signal));
                         }
@@ -2227,13 +2220,13 @@ export async function applyAssistantPostProcessing(
                     if (result.success) {
                         addToast(`📕 ${char.name}回复了一条评论`, 'success');
                     } else {
-                        console.warn(`📕 [XHS] 回复失败(detail后)，降级为 @提及 评论:`, result.message);
+                        console.warn(`📕 [XHS] 回复失败(detail后)，降级为 @提及 评论`);
                         const fallbackContent = commentAuthorName
                             ? `@${commentAuthorName} ${replyContent}`
                             : replyContent;
                         let fallback = await replyStep(async () => xhsComment(xhsConf, noteId, fallbackContent, xsecToken || '', ctx.replyRun?.signal));
                         if (!fallback.success) {
-                            console.warn(`📕 [XHS] 顶级评论也失败(detail后)，3秒后重试:`, fallback.message);
+                            console.warn(`📕 [XHS] 顶级评论也失败(detail后)，3秒后重试`);
                             await replyStep(async () => new Promise(r => setTimeout(r, 3000)));
                             fallback = await replyStep(async () => xhsComment(xhsConf, noteId, fallbackContent, xsecToken, ctx.replyRun?.signal));
                         }
@@ -2243,7 +2236,7 @@ export async function applyAssistantPostProcessing(
                             addToast(`回复失败: ${result.message}`, 'error');
                         }
                     }
-                } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 回复异常(detail后):', e); }
+                } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 回复异常(detail后):', diagnosticError(e)); }
 
                 setXhsStatus('');
             } else {
@@ -2259,15 +2252,15 @@ export async function applyAssistantPostProcessing(
         if (xhsConf.enabled) {
             const noteId = xhsLikeMatch[1].trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要点赞笔记(detail后):`, noteId, xsecToken ? '(有xsecToken)' : '(bridge自动获取)');
+            console.log(`📕 [XHS] AI要点赞笔记(detail后)`, { hasToken: !!xsecToken });
             try {
                 const result = await replyStep(async () => xhsLike(xhsConf, noteId, xsecToken || '', ctx.replyRun?.signal));
                 if (result.success) {
                     addToast(`📕 ${char.name}点赞了一条笔记`, 'success');
                 } else {
-                    console.warn('📕 [XHS] 点赞失败(detail后):', result.message);
+                    console.warn('📕 [XHS] 点赞失败(detail后)');
                 }
-            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 点赞异常(detail后):', e); }
+            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 点赞异常(detail后):', diagnosticError(e)); }
 
         }
     }
@@ -2279,15 +2272,15 @@ export async function applyAssistantPostProcessing(
         if (xhsConf.enabled) {
             const noteId = xhsFavMatch[1].trim();
             const xsecToken = findXsecToken(noteId, lastXhsNotesRef.current);
-            console.log(`📕 [XHS] AI要收藏笔记(detail后):`, noteId, xsecToken ? '(有xsecToken)' : '(bridge自动获取)');
+            console.log(`📕 [XHS] AI要收藏笔记(detail后)`, { hasToken: !!xsecToken });
             try {
                 const result = await replyStep(async () => xhsFavorite(xhsConf, noteId, xsecToken || '', ctx.replyRun?.signal));
                 if (result.success) {
                     addToast(`📕 ${char.name}收藏了一条笔记`, 'success');
                 } else {
-                    console.warn('📕 [XHS] 收藏失败(detail后):', result.message);
+                    console.warn('📕 [XHS] 收藏失败(detail后)');
                 }
-            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 收藏异常(detail后):', e); }
+            } catch (e) { ctx.replyRun?.check(); console.error('📕 [XHS] 收藏异常(detail后):', diagnosticError(e)); }
 
         }
     }
@@ -2301,12 +2294,12 @@ export async function applyAssistantPostProcessing(
         const postTitle = parts[0] || '';
         const postContent = parts[1] || '';
         const postTags = (parts[2] || '').match(/#(\S+)/g)?.map(t => t.replace('#', '')) || [];
-        console.log(`📕 [XHS] AI要发小红书(profile后):`, postTitle);
+        console.log(`📕 [XHS] AI要发小红书(profile后)`);
         setXhsStatus(`正在发布小红书: ${postTitle}...`);
         try {
             const result = await replyStep(async () => xhsPublish(xhsConf, char, postTitle, postContent, postTags, ctx.replyRun?.signal));
             if (result.success) {
-                console.log('📕 [XHS] 发布成功(profile后):', result.noteId);
+                console.log('📕 [XHS] 发布成功(profile后)');
                 const tagsStr = postTags.length > 0 ? ` #${postTags.join(' #')}` : '';
                 await replyStep(async () => persistMessage({
                     charId: char.id,
@@ -2316,12 +2309,12 @@ export async function applyAssistantPostProcessing(
                 }));
                 addToast(`📕 ${char.name}发了一条小红书!`, 'success');
             } else {
-                console.error('📕 [XHS] 发布失败(profile后):', result.message);
+                console.error('📕 [XHS] 发布失败(profile后)');
                 addToast(`小红书发布失败: ${result.message}`, 'error');
             }
         } catch (e) {
             ctx.replyRun?.check();
-            console.error('📕 [XHS] 发布异常(profile后):', e);
+            console.error('📕 [XHS] 发布异常(profile后):', diagnosticError(e));
         }
         setXhsStatus('');
     }
@@ -2411,7 +2404,7 @@ export async function applyAssistantPostProcessing(
                 await replyStep(async () => new Promise(r => setTimeout(r, 300)));
             } catch (e) {
                 ctx.replyRun?.check();
-                console.error('[HTML] 落库 html_card 失败', e);
+                console.error('[HTML] 落库 html_card 失败', diagnosticError(e));
             }
         }
         aiContent = cleanedContent;
@@ -2419,7 +2412,7 @@ export async function applyAssistantPostProcessing(
         // HTML 卡片开关关着（打包时开着、送达前用户关掉，或角色本来就没这个能力却硬输出）。
         // 这一段源码 sanitize 和 hasDisplayContent 都不剥，不处理就整块 <div ...> 原样漏进气泡。
         // 降级成占位文本，跟锁屏横幅那边（utils/sanitize.ts 的 [HTML 卡片]）看到的一致。
-        console.warn('[HTML] HTML 卡片没开，源码降级成占位文本', { charId: char.id });
+        console.warn('[HTML] HTML 卡片没开，源码降级成占位文本');
         aiContent = aiContent.replace(/\[html\][\s\S]*?\[\/html\]/gi, '[HTML 卡片]').trim();
     }
 

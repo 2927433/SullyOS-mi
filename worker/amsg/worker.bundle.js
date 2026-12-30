@@ -98,19 +98,28 @@ function parseLocalDateKey(key) {
 }
 
 // utils/timezone.ts
+var zoneFormatters = /* @__PURE__ */ new Map();
+function wallClockFormatter(tz) {
+  const cached = zoneFormatters.get(tz);
+  if (cached) return cached;
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  });
+  if (zoneFormatters.size >= 32) zoneFormatters.delete(zoneFormatters.keys().next().value);
+  zoneFormatters.set(tz, formatter);
+  return formatter;
+}
 var nowInTimeZone = (tz, base = /* @__PURE__ */ new Date()) => {
   if (!tz) return base;
   try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false
-    }).formatToParts(base);
+    const parts = wallClockFormatter(tz).formatToParts(base);
     const map = {};
     for (const p of parts) map[p.type] = p.value;
     let hour = parseInt(map.hour, 10);
@@ -14201,6 +14210,45 @@ var buildMcpFireBlock = (resolve, opts) => {
   ].join("\n");
 };
 
+// utils/logPrivacy.ts
+var ERROR_TYPES = /* @__PURE__ */ new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "URIError",
+  "ReferenceError",
+  "SyntaxError",
+  "AggregateError",
+  "AbortError",
+  "TimeoutError",
+  "NetworkError",
+  "SecurityError",
+  "NotAllowedError",
+  "QuotaExceededError",
+  "DataError",
+  "DataCloneError",
+  "ConstraintError",
+  "InvalidStateError",
+  "NotFoundError",
+  "UnknownError",
+  "TransactionInactiveError",
+  "VersionError",
+  "OperationError",
+  "NotSupportedError"
+]);
+function diagnosticError(error) {
+  try {
+    const e = error;
+    const errorName = typeof error === "string" ? error : e?.name;
+    const name = errorName && ERROR_TYPES.has(errorName) ? errorName : "Error";
+    const text2 = typeof error === "string" ? error : e?.message;
+    const status = typeof e?.status === "number" && Number.isInteger(e.status) && e.status >= 100 && e.status < 600 ? e.status : typeof text2 === "string" && text2.slice(0, 120).match(/\b(?:HTTP|API(?: error)?)\s+([1-5]\d{2})\b/i)?.[1];
+    return status ? `${name} (HTTP ${status})` : name;
+  } catch {
+    return "Error";
+  }
+}
+
 // utils/realtimeFetchCore.ts
 var performSearch = async (query, apiKey, signal) => {
   signal?.throwIfAborted();
@@ -14219,7 +14267,7 @@ var performSearch = async (query, apiKey, signal) => {
     });
     const text2 = await response.text();
     if (!response.ok) {
-      console.error("Search API error:", response.status, text2);
+      console.error("Search API error:", response.status);
       try {
         const errJson = JSON.parse(text2);
         return { success: false, results: [], message: `\u641C\u7D22\u5931\u8D25: ${errJson.error || response.status}`, reached: false };
@@ -14233,7 +14281,7 @@ var performSearch = async (query, apiKey, signal) => {
       data = JSON.parse(text2);
     } catch (e) {
       signal?.throwIfAborted();
-      console.error("Search response not JSON:", text2.slice(0, 200));
+      console.error("Search response not JSON:", { chars: text2.length });
       return { success: false, results: [], message: "\u641C\u7D22\u8FD4\u56DE\u683C\u5F0F\u9519\u8BEF", reached: false };
     }
     if (data.web?.results && data.web.results.length > 0) {
@@ -14247,7 +14295,7 @@ var performSearch = async (query, apiKey, signal) => {
     return { success: false, results: [], message: "\u6CA1\u6709\u627E\u5230\u76F8\u5173\u7ED3\u679C", reached: true };
   } catch (e) {
     signal?.throwIfAborted();
-    console.error("Search failed:", e);
+    console.error("Search failed:", diagnosticError(e));
     return { success: false, results: [], message: `\u641C\u7D22\u51FA\u9519: ${e.message}`, reached: false };
   }
 };
@@ -14281,7 +14329,7 @@ var notionGetDiaryByDate = async (apiKey, databaseId, characterName, date, signa
     });
     const text2 = await response.text();
     if (!response.ok) {
-      console.error("Query diary by date failed:", response.status, text2);
+      console.error("Query diary by date failed:", response.status);
       return { success: false, entries: [], message: `\u67E5\u8BE2\u5931\u8D25: ${response.status}` };
     }
     const data = JSON.parse(text2);
@@ -14301,7 +14349,7 @@ var notionGetDiaryByDate = async (apiKey, databaseId, characterName, date, signa
     return { success: true, entries, message: `\u627E\u5230 ${entries.length} \u7BC7\u65E5\u8BB0` };
   } catch (e) {
     signal?.throwIfAborted();
-    console.error("Get diary by date failed:", e);
+    console.error("Get diary by date failed:", diagnosticError(e));
     return { success: false, entries: [], message: `\u67E5\u8BE2\u5931\u8D25: ${e.message}` };
   }
 };
@@ -14317,7 +14365,7 @@ var notionReadDiaryContent = async (apiKey, pageId, signal) => {
     });
     const text2 = await response.text();
     if (!response.ok) {
-      console.error("Read diary content failed:", response.status, text2);
+      console.error("Read diary content failed:", response.status);
       return { success: false, content: "", message: `\u8BFB\u53D6\u5931\u8D25: ${response.status}` };
     }
     const data = JSON.parse(text2);
@@ -14328,7 +14376,7 @@ var notionReadDiaryContent = async (apiKey, pageId, signal) => {
     return { success: true, content, message: "\u8BFB\u53D6\u6210\u529F" };
   } catch (e) {
     signal?.throwIfAborted();
-    console.error("Read diary content failed:", e);
+    console.error("Read diary content failed:", diagnosticError(e));
     return { success: false, content: "", message: `\u8BFB\u53D6\u5931\u8D25: ${e.message}` };
   }
 };
@@ -14374,7 +14422,7 @@ var notionSearchUserNotes = async (apiKey, notesDatabaseId, keyword, limit = 5, 
     return { success: true, entries, message: `\u627E\u5230 ${entries.length} \u7BC7\u7B14\u8BB0` };
   } catch (e) {
     signal?.throwIfAborted();
-    console.error("Search user notes failed:", e);
+    console.error("Search user notes failed:", diagnosticError(e));
     return { success: false, entries: [], message: `\u641C\u7D22\u5931\u8D25: ${e.message}` };
   }
 };
@@ -14880,7 +14928,7 @@ var mcpInitialize = async (serverUrl, signal) => {
     }
   } catch (e) {
     signal?.throwIfAborted();
-    console.warn("[MCP] tools/list \u8C03\u7528\u5931\u8D25\uFF0C\u5C06\u4F7F\u7528\u9ED8\u8BA4\u5DE5\u5177\u540D", e);
+    console.warn("[MCP] tools/list \u8C03\u7528\u5931\u8D25\uFF0C\u5C06\u4F7F\u7528\u9ED8\u8BA4\u5DE5\u5177\u540D", diagnosticError(e));
   }
   mcpInitialized = true;
 };
@@ -15080,7 +15128,7 @@ var XhsMcpClient = {
         }
       } catch (e) {
         signal?.throwIfAborted();
-        console.warn("[MCP] \u83B7\u53D6\u767B\u5F55\u72B6\u6001\u5931\u8D25\uFF0C\u8DF3\u8FC7:", e);
+        console.warn("[MCP] \u83B7\u53D6\u767B\u5F55\u72B6\u6001\u5931\u8D25\uFF0C\u8DF3\u8FC7:", diagnosticError(e));
       }
       let xsecToken;
       if (loggedIn) {
@@ -15093,7 +15141,7 @@ var XhsMcpClient = {
           }
         } catch (e) {
           signal?.throwIfAborted();
-          console.warn("[MCP] \u81EA\u52A8\u83B7\u53D6 xsecToken \u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u8FDE\u63A5\uFF09:", e);
+          console.warn("[MCP] \u81EA\u52A8\u83B7\u53D6 xsecToken \u5931\u8D25\uFF08\u4E0D\u5F71\u54CD\u8FDE\u63A5\uFF09:", diagnosticError(e));
         }
       }
       return { connected: true, tools, nickname, userId, loggedIn, xsecToken };
@@ -15293,7 +15341,7 @@ var extractNotesFromMcpData = (data) => {
     }
   }
   if (typeof data === "string") {
-    console.warn("[XHS] extractNotes: data \u662F\u7EAF\u6587\u672C\uFF0C\u65E0\u6CD5\u63D0\u53D6\u7B14\u8BB0:", data.slice(0, 200));
+    console.warn("[XHS] extractNotes: data \u662F\u7EAF\u6587\u672C\uFF0C\u65E0\u6CD5\u63D0\u53D6\u7B14\u8BB0:", { chars: data.length });
     return [];
   }
   console.warn("[XHS] extractNotes: \u672A\u627E\u5230\u7B14\u8BB0\u6570\u7EC4, data keys:", Object.keys(data));
@@ -15581,7 +15629,6 @@ async function xhsBrowseImpl(conf, signal) {
   const r = await XhsMcpClient.getRecommend(conf.mcpUrl, signal);
   if (!r.success) return { success: false, notes: [], message: r.error };
   const unwrapped = r.data?.data && typeof r.data.data === "object" && !Array.isArray(r.data.data) ? r.data.data : r.data;
-  console.log(`\u{1F4D5} [XHS] getRecommend \u54CD\u5E94\u7C7B\u578B: ${typeof r.data}, \u662F\u5426\u6709 data \u5D4C\u5957: ${unwrapped !== r.data}, unwrapped keys: ${unwrapped && typeof unwrapped === "object" ? Object.keys(unwrapped).join(",") : "N/A"}`);
   const raw = extractNotesFromMcpData(unwrapped);
   if (raw.length === 0 && unwrapped !== r.data) {
     console.log(`\u{1F4D5} [XHS] getRecommend unwrapped \u63D0\u53D6\u4E3A\u7A7A\uFF0C\u7528\u539F\u59CB\u6570\u636E\u91CD\u8BD5`);
@@ -15628,7 +15675,7 @@ async function runXhsBrowse(args, ctx) {
     return { ok: false, reason: "not_enabled", category: args.category };
   }
   const result = await xhsBrowseImpl(xhsConf, ctx.signal);
-  console.log("\u{1F4D5} [XHS] \u6D4F\u89C8\u7ED3\u679C:", result.success, result.message, result.notes?.length || 0);
+  console.log("\u{1F4D5} [XHS] \u6D4F\u89C8\u7ED3\u679C:", result.success, result.notes?.length || 0);
   if (!result.success) {
     return { ok: false, reason: "unreachable", category: args.category, message: result.message };
   }
@@ -15656,7 +15703,7 @@ async function runXhsMyProfile(_args, ctx) {
   let gotProfile = false;
   let collectedNotes = [];
   if (userId) {
-    console.log(`\u{1F4D5} [XHS] \u7528 getUserProfile(${userId}) \u83B7\u53D6\u4E3B\u9875...`);
+    console.log(`\u{1F4D5} [XHS] \u7528 getUserProfile \u83B7\u53D6\u4E3B\u9875...`);
     ctx.onProgress?.("xhs", "\u6B63\u5728\u83B7\u53D6\u4E3B\u9875\u4FE1\u606F...");
     try {
       const profileResult = await XhsMcpClient.getUserProfile(xhsConf.mcpUrl, userId, xhsConf.userXsecToken, ctx.signal);
@@ -15675,16 +15722,13 @@ async function runXhsMyProfile(_args, ctx) {
           }
           gotProfile = true;
           const unwrapped = d.data && typeof d.data === "object" && !Array.isArray(d.data) ? d.data : d;
-          console.log(`\u{1F4D5} [XHS] profile unwrapped keys:`, Object.keys(unwrapped), "notes isArray:", Array.isArray(unwrapped.notes), "notes length:", unwrapped.notes?.length);
           const notes = extractNotesFromMcpData(unwrapped);
           console.log(`\u{1F4D5} [XHS] extractNotesFromMcpData \u8FD4\u56DE ${notes.length} \u6761\u7B14\u8BB0`);
           if (notes.length > 0) {
-            console.log(`\u{1F4D5} [XHS] \u7B2C\u4E00\u6761\u7B14\u8BB0\u539F\u59CB keys:`, Object.keys(notes[0]), "noteCard?", !!notes[0].noteCard, "id?", notes[0].id || notes[0].noteId);
             const normalized = notes.map((n) => normalizeNote(n));
-            console.log(`\u{1F4D5} [XHS] \u5F52\u4E00\u5316\u540E\u7B2C\u4E00\u6761:`, JSON.stringify(normalized[0]).slice(0, 300));
             const validNotes = normalized.filter((n) => n.noteId);
             if (validNotes.length === 0) {
-              console.warn(`\u{1F4D5} [XHS] \u26A0\uFE0F \u6240\u6709\u7B14\u8BB0\u5F52\u4E00\u5316\u540E noteId \u4E3A\u7A7A\uFF01\u539F\u59CB\u6570\u636E:`, JSON.stringify(notes[0]).slice(0, 500));
+              console.warn(`\u{1F4D5} [XHS] \u26A0\uFE0F \u6240\u6709\u7B14\u8BB0\u5F52\u4E00\u5316\u540E noteId \u4E3A\u7A7A\uFF01`);
             }
             collectedNotes = validNotes.length > 0 ? validNotes : normalized;
             cacheXsecTokensImpl(ctx.xhsCaches, collectedNotes);
@@ -15692,22 +15736,21 @@ async function runXhsMyProfile(_args, ctx) {
               (n, i) => `${i + 1}. [noteId=${n.noteId}]\u300C${n.title || "\u65E0\u6807\u9898"}\u300Dby ${n.author || "\u672A\u77E5"} (${n.likes || 0}\u8D5E)
    ${n.desc || "\uFF08\u65E0\u63CF\u8FF0\uFF09"}`
             ).join("\n\n");
-            console.log(`\u{1F4D5} [XHS] feedsStr \u9884\u89C8:`, feedsStr.slice(0, 300));
           } else {
-            console.warn(`\u{1F4D5} [XHS] \u26A0\uFE0F extractNotesFromMcpData \u8FD4\u56DE\u7A7A\u6570\u7EC4! unwrapped:`, JSON.stringify(unwrapped).slice(0, 500));
+            console.warn(`\u{1F4D5} [XHS] \u26A0\uFE0F extractNotesFromMcpData \u8FD4\u56DE\u7A7A\u6570\u7EC4!`);
           }
         }
         console.log(`\u{1F4D5} [XHS] getUserProfile \u6210\u529F\uFF0C\u6570\u636E\u957F\u5EA6: ${profileStr.length}`);
       }
     } catch (e) {
-      console.warn("\u{1F4D5} [XHS] getUserProfile \u5931\u8D25\uFF0C\u964D\u7EA7\u5230\u641C\u7D22:", e);
+      console.warn("\u{1F4D5} [XHS] getUserProfile \u5931\u8D25\uFF0C\u964D\u7EA7\u5230\u641C\u7D22:", diagnosticError(e));
     }
   }
   if (!gotProfile) {
     if (!nickname) {
       return { ok: false, reason: "unreachable" };
     }
-    console.log(`\u{1F4D5} [XHS] \u964D\u7EA7: \u7528\u6635\u79F0\u300C${nickname}\u300D\u641C\u7D22...`);
+    console.log(`\u{1F4D5} [XHS] \u964D\u7EA7: \u7528\u6635\u79F0\u641C\u7D22...`);
     ctx.onProgress?.("xhs", "\u6B63\u5728\u641C\u7D22\u4F60\u7684\u7B14\u8BB0...");
     const searchResult = await xhsSearchImpl(xhsConf, nickname, ctx.signal);
     if (!searchResult.success) {
@@ -15734,12 +15777,12 @@ async function runXhsDetail(args, ctx) {
   if (!xhsConf.enabled) return { ok: false, reason: "not_enabled", noteId: args.noteId };
   const lastNotes = ctx.lastXhsNotesRef?.current ?? [];
   let xsecToken = findXsecToken(ctx.xhsCaches, lastNotes, args.noteId);
-  console.log(`\u{1F4D5} [XHS] AI\u8981\u67E5\u770B\u7B14\u8BB0\u8BE6\u60C5:`, args.noteId, xsecToken ? "(\u6709xsecToken)" : "(\u65E0xsecToken)");
+  console.log(`\u{1F4D5} [XHS] AI\u8981\u67E5\u770B\u7B14\u8BB0\u8BE6\u60C5:`, xsecToken ? "(\u6709xsecToken)" : "(\u65E0xsecToken)");
   let result = await XhsMcpClient.getNoteDetail(xhsConf.mcpUrl, args.noteId, xsecToken, { loadAllComments: true }, ctx.signal);
   if (!result.success || !result.data) {
     const cachedTitle = ctx.xhsCaches?.noteTitleCache.get(args.noteId);
     if (cachedTitle) {
-      console.log(`\u{1F4D5} [XHS] \u8BE6\u60C5\u5931\u8D25\uFF0C\u5C1D\u8BD5\u91CD\u65B0\u641C\u7D22\u300C${cachedTitle}\u300D\u4EE5\u5237\u65B0 xsecToken...`);
+      console.log(`\u{1F4D5} [XHS] \u8BE6\u60C5\u5931\u8D25\uFF0C\u5C1D\u8BD5\u91CD\u65B0\u641C\u7D22\u4EE5\u5237\u65B0 xsecToken...`);
       ctx.onProgress?.("xhs", "\u6B63\u5728\u5237\u65B0\u8BBF\u95EE\u51ED\u8BC1...");
       const refreshResult = await xhsSearchImpl(xhsConf, cachedTitle, ctx.signal);
       if (refreshResult.success && refreshResult.notes.length > 0) {
@@ -15752,10 +15795,10 @@ async function runXhsDetail(args, ctx) {
           ctx.onProgress?.("xhs", "\u6B63\u5728\u67E5\u770B\u7B14\u8BB0\u8BE6\u60C5...");
           result = await XhsMcpClient.getNoteDetail(xhsConf.mcpUrl, args.noteId, xsecToken, { loadAllComments: true }, ctx.signal);
         } else {
-          console.warn(`\u{1F4D5} [XHS] \u91CD\u65B0\u641C\u7D22\u7ED3\u679C\u4E2D\u672A\u627E\u5230 noteId=${args.noteId}`);
+          console.warn(`\u{1F4D5} [XHS] \u91CD\u65B0\u641C\u7D22\u7ED3\u679C\u4E2D\u672A\u627E\u5230 noteId`);
         }
       } else {
-        console.warn(`\u{1F4D5} [XHS] \u91CD\u65B0\u641C\u7D22\u300C${cachedTitle}\u300D\u5931\u8D25:`, refreshResult.message);
+        console.warn(`\u{1F4D5} [XHS] \u91CD\u65B0\u641C\u7D22\u5931\u8D25`);
       }
     } else {
       console.warn(`\u{1F4D5} [XHS] \u8BE6\u60C5\u5931\u8D25\u4E14\u65E0\u7F13\u5B58\u6807\u9898\uFF0C\u65E0\u6CD5\u91CD\u8BD5`);
@@ -15767,7 +15810,6 @@ async function runXhsDetail(args, ctx) {
     const detailToken = noteObj?.xsecToken || noteObj?.xsec_token || d.data?.xsecToken || d.data?.xsec_token || d.xsecToken || d.xsec_token;
     if (detailToken && args.noteId && ctx.xhsCaches) {
       ctx.xhsCaches.xsecTokenCache.set(args.noteId, detailToken);
-      console.log(`\u{1F4D5} [XHS] \u4ECE detail \u7F13\u5B58 xsecToken: ${args.noteId}`);
     }
     const normalizedComments = normalizeXhsComments(d);
     if (ctx.xhsCaches) {
@@ -15786,7 +15828,7 @@ async function runXhsDetail(args, ctx) {
         cacheComments(normalizedComments);
         console.log(`\u{1F4D5} [XHS] \u7F13\u5B58\u4E86 ${caches.commentUserIdCache.size} \u6761\u8BC4\u8BBA\u7684 userId, ${caches.commentAuthorNameCache.size} \u6761 authorName`);
       } else {
-        console.warn(`\u{1F4D5} [XHS] \u672A\u627E\u5230\u8BC4\u8BBA\u6570\u7EC4, d keys:`, Object.keys(d), "d.note keys:", d.note ? Object.keys(d.note) : "N/A");
+        console.warn(`\u{1F4D5} [XHS] \u672A\u627E\u5230\u8BC4\u8BBA\u6570\u7EC4`);
       }
     }
     if (ctx.lastXhsNotesRef) {

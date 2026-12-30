@@ -1,3 +1,5 @@
+import { diagnosticError, diagnosticMethod, diagnosticUrl, summarizeChatResponse } from './logPrivacy';
+
 // ===== 捕获类别（分类日志的"单一真理源"）=====
 // 加新类只动这里：
 //   1. 在 DevDebugCaptureCategory 加一个字面量
@@ -61,11 +63,7 @@ export interface DevDebugFlags {
     captureEnabled: boolean;
     /** 勾选了哪些捕获类别（纯选择）。取消勾选只影响此后抓取，不清已有日志。 */
     captureLogs: DevDebugCaptureCategory[];
-    /**
-     * 导出（复制 / 下载）时是否输出完整内容。
-     * 默认 false：长文本折叠成「前 N 字 + ...」，省隐私 / 省体积。
-     * 只影响导出那一层，不改变实际抓取 / 存储的数据。
-     */
+    /** 仅明确开启时记录新的请求与响应正文。导出完整内容还需单独确认。 */
     exposeLogDetail: boolean;
     /**
      * amsg2 任务观察窗（components/Amsg2DebugPanel.tsx）开着没有。
@@ -75,6 +73,8 @@ export interface DevDebugFlags {
 }
 
 export interface DevDebugLogEntry {
+    /** 旧日志的 collapsed 只折叠请求 messages，读取时需重新脱敏。 */
+    privacyVersion?: 2;
     id: string;
     timestamp: string;
     category: DevDebugCaptureCategory;
@@ -112,11 +112,7 @@ export const DEFAULT_DEV_DEBUG_FLAGS: DevDebugFlags = {
 
 const MAX_LOG_ENTRIES = 100;
 const MAX_LOG_STORAGE_CHARS = 1_000_000;
-// 只折 messages 这一个 key——别的字段（url、error.reason、response 任意键值等）一律原样保留，
-// 免得 reason / outcome / status 这种关键短字符串也被截掉。
-// messages 数组本身整个换成 ["…共 N 项（已折叠）"]，一条都不留——首条 system prompt 体积通常很大，
-// 留着没省到多少空间，要看就开「记录完整内容」。
-const SECRET_KEY_PATTERN = /(api[-_]?key|authorization|bearer|token|secret|endpoint|p256dh|auth)$/i;
+const SECRET_KEY_PATTERN = /(api[-_]?key|authorization|bearer|token|secret|endpoint|p256dh|auth|password|cookie|credential|signature|private[-_]?key|^key)$/i;
 let memoryLog: DevDebugLogEntry[] | null = null;
 
 function normalizeStorageKeyPart(value: string): string {
@@ -308,6 +304,12 @@ export function redactDevDebugSecrets(value: unknown): unknown {
     if (typeof value === 'string' && /^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
         return `<image data omitted · ${value.length} chars>`;
     }
+    if (typeof value === 'string') {
+        return value
+            .replace(/data:[^\s,]+;base64,[a-z0-9+/=_-]+/gi, '<binary omitted>')
+            .replace(/https?:\/\/[^\s"'<>]+/gi, url => diagnosticUrl(url))
+            .replace(/\b(?:Bearer\s+|sk-)[^\s"']+/gi, '<redacted>');
+    }
     if (!value || typeof value !== 'object') return value;
 
     const out: Record<string, unknown> = {};
@@ -326,7 +328,7 @@ function safeJsonValue(value: unknown): unknown {
     try {
         return redactDevDebugSecrets(JSON.parse(JSON.stringify(value)));
     } catch {
-        return String(value);
+        return '<unserializable>';
     }
 }
 
@@ -340,27 +342,46 @@ function parseRequestBody(body: unknown): unknown {
     }
 }
 
-// 折叠 messages（聊天历史）数组：整组替换成单句 metadata，一条都不留。
-function collapseMessagesArray(arr: unknown[]): unknown[] {
-    if (arr.length === 0) return arr;
-    return [`…共 ${arr.length} 项（已折叠）`];
+// 默认只保留数值、开关和已知诊断字段。请求和响应仅摘取固定字段，
+// 不遍历聊天历史、工具参数或供应商扩展字段，也不保留错误消息。
+function diagnosticData(value: unknown, key = ''): unknown {
+    if (SECRET_KEY_PATTERN.test(key)) return '<redacted>';
+    if (key === 'error' && value != null) return diagnosticError(value);
+    if (key === 'response' && value != null) return summarizeChatResponse(value);
+    if (key === 'request' && value != null) {
+        const req = value as { messages?: unknown; tools?: unknown; stream?: unknown; recentMessageCount?: unknown; hasQueryHint?: unknown };
+        return {
+            messageCount: Array.isArray(req.messages) ? req.messages.length : undefined,
+            toolCount: Array.isArray(req.tools) ? req.tools.length : undefined,
+            stream: typeof req.stream === 'boolean' ? req.stream : undefined,
+            recentMessageCount: typeof req.recentMessageCount === 'number' ? req.recentMessageCount : undefined,
+            hasQueryHint: typeof req.hasQueryHint === 'boolean' ? req.hasQueryHint : undefined,
+        };
+    }
+    if (value instanceof Error) return diagnosticError(value);
+    if (typeof value === 'string') {
+        if (key === 'url') return diagnosticUrl(value);
+        if (key === 'method') return diagnosticMethod(value);
+        if (/^(?:visibility|state|status|outcome|entryPoint|engine|name|event|failureReason|retrievalReason|recallIntent|pipelineVersion)$/.test(key)
+            && /^[a-z][a-z0-9_.-]{0,48}$/.test(value)) return value;
+        return '<omitted>';
+    }
+    if (Array.isArray(value)) return value.map(item => diagnosticData(item));
+    if (!value || typeof value !== 'object') return value;
+    const out: Record<string, unknown> = {};
+    for (const [field, item] of Object.entries(value)) {
+        if (/^(?:messages|choices|content|prompt|body|input|output|payload|reasoning|args|arguments|headers|data|text|query|tools|tool_calls)$/i.test(field)) continue;
+        out[field] = diagnosticData(item, field);
+    }
+    return out;
 }
 
-// 递归遍历对象 / 数组，**只对** key === 'messages' 且值为数组的字段折叠。
-// 其它字段（字符串、数字、布尔、其它数组、其它对象）一律原样保留——
-// 折太多反而看不到 error.reason / response.outcome 这类关键字段。
-function collapseMessagesInData(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(collapseMessagesInData);
-    if (value && typeof value === 'object') {
-        const out: Record<string, unknown> = {};
-        for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-            out[key] = (key === 'messages' && Array.isArray(item))
-                ? collapseMessagesArray(item)
-                : collapseMessagesInData(item);
-        }
-        return out;
-    }
-    return value;
+function summaryEntry(entry: DevDebugLogEntry): DevDebugLogEntry {
+    return {
+        privacyVersion: 2, id: entry.id, timestamp: entry.timestamp, category: entry.category,
+        label: entry.privacyVersion === 2 ? entry.label : entry.category,
+        collapsed: true, data: diagnosticData(entry.data),
+    };
 }
 
 function readPersistedLog(): DevDebugLogEntry[] {
@@ -372,7 +393,7 @@ function readPersistedLog(): DevDebugLogEntry[] {
     try {
         const raw = window.localStorage.getItem(getScopedStorageKey(DEV_DEBUG_LOG_STORAGE_KEY));
         const parsed = raw ? JSON.parse(raw) : [];
-        memoryLog = Array.isArray(parsed) ? parsed : [];
+        memoryLog = Array.isArray(parsed) ? parsed.map(entry => entry.privacyVersion === 2 ? entry : summaryEntry(entry)) : [];
     } catch {
         memoryLog = [];
     }
@@ -424,22 +445,21 @@ export function clearDevDebugLog(categories?: DevDebugCaptureCategory[]): void {
 /**
  * 通用捕获入口：所有分类日志都走这里。
  * 自带门禁（该类没勾就空操作）、脱敏、折叠、限容、双写（内存 + localStorage）、广播，调用方不用操心。
- * 默认只折 messages 数组（聊天历史几十条会刷屏，留首条 + 计数提示）；其它字段（reason / outcome /
- * url / status / 任意 response 值）原样保留。开了 exposeLogDetail 后连 messages 也整段存。
+ * 默认只记录诊断摘要。完整模式也始终去掉凭据字段、敏感 URL 和媒体。
  */
 export function appendDevDebugLog(category: DevDebugCaptureCategory, input: { label?: string; data: unknown }): void {
     try {
         if (!isCaptureEnabled(category)) return;
 
         const exposed = readDevDebugFlags().exposeLogDetail;
-        const safeData = safeJsonValue(input.data);
         const entry: DevDebugLogEntry = {
+            privacyVersion: 2,
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             timestamp: new Date().toISOString(),
             category,
-            label: input.label,
+            label: input.label && String(redactDevDebugSecrets(input.label)),
             collapsed: !exposed,
-            data: exposed ? safeData : collapseMessagesInData(safeData),
+            data: exposed ? safeJsonValue(input.data) : diagnosticData(input.data),
         };
 
         const next = [...readPersistedLog(), entry].slice(-MAX_LOG_ENTRIES);
@@ -448,7 +468,7 @@ export function appendDevDebugLog(category: DevDebugCaptureCategory, input: { la
         }
         persistLog(next);
     } catch (e) {
-        console.error('Failed to append dev debug log', e);
+        console.error('Failed to append dev debug log', diagnosticError(e));
     }
 }
 
@@ -481,13 +501,14 @@ function measureRequestChars(body: unknown): number | undefined {
 
 /** 通用 HTTP 日志薄封装；按 category 落到对应类别，请求体 / 错误统一整形。 */
 function appendDevDebugHttpLog(category: DevDebugCaptureCategory, input: DevDebugHttpLogInput): void {
-    // label 前缀加分类——不同类别的请求 url 可能一字不差（都是 baseUrl + /chat/completions），
-    // 不带前缀的话导出 JSON 里两类条目肉眼分不清。
+    if (!isCaptureEnabled(category)) return;
+    const method = diagnosticMethod(input.method ?? 'POST');
+    const url = diagnosticUrl(input.url);
     appendDevDebugLog(category, {
-        label: `[${category}] ${input.method ?? 'POST'} ${input.url}`,
+        label: `[${category}] ${method} ${url}`,
         data: {
-            url: input.url,
-            method: input.method,
+            url,
+            method,
             status: input.status,
             durationMs: input.durationMs,
             headersMs: input.headersMs,
@@ -495,12 +516,7 @@ function appendDevDebugHttpLog(category: DevDebugCaptureCategory, input: DevDebu
             requestChars: measureRequestChars(input.requestBody),
             request: parseRequestBody(input.requestBody),
             response: input.response,
-            error: input.error
-                ? {
-                    name: (input.error as any)?.name,
-                    message: (input.error as any)?.message || String(input.error),
-                }
-                : undefined,
+            error: input.error ? diagnosticError(input.error) : undefined,
         },
     });
 }
@@ -567,7 +583,7 @@ export interface DevDebugLogger {
 /**
  * 模块级 logger 工厂：把一个模块跟 (category, tagPrefix) 绑定，业务代码用 `log.warn(event, ...)`
  * 替代 `console.warn('[Tag] event', ...)`。内部双写：
- *   1) `console[level]('[tagPrefix] event', ...details)`——F12 看到的跟以前完全一样
+ *   1) `console[level]('[tagPrefix] event', ...details)`——F12 只输出诊断摘要
  *   2) `appendDevDebugLog(category, { label: 'level:Tag event', data: details })`——勾了对应类
  *      就被复制 / 下载导出。
  *
@@ -580,7 +596,7 @@ export function makeDebugLogger(category: DevDebugCaptureCategory, tagPrefix: st
         (event: string, ...details: unknown[]): void => {
             try {
                 // eslint-disable-next-line no-console -- 故意保留 F12 输出
-                console[level](`[${tagPrefix}] ${event}`, ...details);
+                console[level](`[${tagPrefix}] ${event}`, ...details.map(value => diagnosticData(value)));
             } catch { /* console 不可用就放过 */ }
             appendDevDebugLog(category, {
                 label: `${level}:${tagPrefix} ${event}`,
@@ -598,10 +614,11 @@ export function makeDebugLogger(category: DevDebugCaptureCategory, tagPrefix: st
 
 /**
  * 把捕获日志格式化成可复制 / 可下载的 JSON 文本；传 category 只导该类，无日志返回空串。
- * 折叠在写入层就做完了，这里直接吐存的内容；带 `collapsed` 的条目即抓取时没开 exposeLogDetail。
+ * 默认复制摘要。完整导出同时要求当前开关开启、用户本次确认，且条目本身为明确开启后录制。
  */
-export function formatDevDebugLog(category?: DevDebugCaptureCategory): string {
-    const entries = readDevDebugLog(category);
+export function formatDevDebugLog(category?: DevDebugCaptureCategory, includeDetail = false): string {
+    const full = includeDetail && readDevDebugFlags().exposeLogDetail;
+    const entries = readDevDebugLog(category).map(entry => entry.collapsed || full ? entry : summaryEntry(entry));
     if (entries.length === 0) return '';
 
     const hasCollapsed = entries.some((entry) => entry.collapsed);
@@ -612,7 +629,7 @@ export function formatDevDebugLog(category?: DevDebugCaptureCategory): string {
             commit: typeof __BUILD_COMMIT__ !== 'undefined' ? __BUILD_COMMIT__ : 'unknown',
         },
         ...(hasCollapsed
-            ? { note: '部分条目抓取时已折叠 messages 聊天历史（整组替换成一句计数）；想要完整内容请先在面板开「记录完整内容」再复现。' }
+            ? { note: '部分条目仅含诊断摘要，已省略请求和响应正文。' }
             : {}),
         entries,
     }, null, 2);

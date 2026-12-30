@@ -11,13 +11,20 @@ function numberOf(s: string) {
         : (tens ? digits.indexOf(tens) : 1) * 10 + (unit ? digits.indexOf(unit) : 0);
 }
 
-const explicitExp = /(?<![\d.])(?:(\d{4})[-\/.年])?(\d{1,2})(?:月|[-\/])(\d{1,2})(?!\d)[日号]?/;
+const explicitExp = /(?:^|[^\d.])(?:(\d{4})[-\/.年])?(\d{1,2})(?:月|[-\/])(\d{1,2})(?!\d)[日号]?/;
 const relExp = /大后天|后天|明天|明早|明晚|明儿|明午|今天|今早|今晚|今儿|今午|昨天|昨晚|昨早/;
 const weekExp = /(下下|下|这|本|上)?(?:个)?(?:星期|礼拜|周)([一二三四五六日天1-7])/;
-const clockExp = /(?<!\d)(凌晨|清晨|上午|早上|中午|下午|傍晚|晚上|夜里|明晚|今晚|昨晚|明早|今早)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})(?::(\d{1,2})(?!\d)|[点时](?!心|餐|外卖|子|都|儿|也|钱)(?:(半|一刻|三刻)|(\d{1,2}|[零一二三四五六七八九十]{1,3})分?)?)/;
+const clockExp = /(?:^|\D)(凌晨|清晨|上午|早上|中午|下午|傍晚|晚上|夜里|明晚|今晚|昨晚|明早|今早)?\s*(\d{1,2}|[零一二两三四五六七八九十]{1,3})(?::(\d{1,2})(?!\d)|[点时](?!心|餐|外卖|子|都|儿|也|钱)(?:(半|一刻|三刻)|(\d{1,2}|[零一二三四五六七八九十]{1,3})分?)?)/;
 export function hasAmbiguousPactDate(text:string) {
     const value=text.normalize('NFKC').slice(0,2000);
-    const count=(re:RegExp)=>(value.match(new RegExp(re.source,'g'))||[]).length;
+    const count=(re:RegExp)=>{
+        const scan=new RegExp(re.source,'g');
+        if (!scan.test(value)) return 0;
+        // The date and clock patterns consume a left boundary. In 三点半四点
+        // the last character of the first match also serves as that boundary.
+        if (re===explicitExp || re===clockExp) scan.lastIndex--;
+        return scan.test(value) ? 2 : 1;
+    };
     return count(explicitExp)+count(weekExp)+count(relExp)>1 || count(clockExp)>1;
 }
 

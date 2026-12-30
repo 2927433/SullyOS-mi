@@ -15,6 +15,7 @@
  * 重压缩：第 N 次时，"旧 summary + 新活节点" 一起送给 LLM 重写，覆盖旧 summary。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { EventBox, MemoryNode, EmbeddingConfig, MemoryRoom, RemoteVectorConfig } from './types';
 import {
     EVENT_BOX_COMPRESSION_THRESHOLD,
@@ -238,10 +239,10 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
                 console.warn(`🗜️ [Compression] JSON 解析失败但字段级兜底成功（疑似 content 内含未转义 "）`);
                 parsed = recovered;
             } else if (parseFailed) {
-                console.warn(`🗜️ [Compression] LLM 输出无法解析为 JSON，原始前 300 字: ${reply.slice(0, 300)}`);
+                console.warn(`🗜️ [Compression] LLM 输出无法解析为 JSON，响应长度 ${reply.length} 字`);
                 return null;
             } else {
-                console.warn(`🗜️ [Compression] LLM 输出缺少 content 字段，已解析键: ${Object.keys(parsed).join(',')}`);
+                console.warn(`🗜️ [Compression] LLM 输出缺少 content 字段，解析字段数: ${Object.keys(parsed).length}`);
                 return null;
             }
         }
@@ -271,7 +272,7 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             mood: typeof parsed.mood === 'string' && parsed.mood.trim() ? parsed.mood.trim() : 'neutral',
         };
     } catch (err: any) {
-        console.error(`🗜️ [Compression] LLM 调用失败: ${err?.message || err}`);
+        console.error(`🗜️ [Compression] LLM 调用失败: ${diagnosticError(err)}`);
         return null;
     }
 }
@@ -319,7 +320,7 @@ async function recompressSummary(
         const cleaned = reply.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
         return cleaned && !hasSummaryReasoningLeak(cleaned) ? cleaned : null;
     } catch (err: any) {
-        console.warn(`🗜️ [Compression] 二次压缩 LLM 调用失败: ${err?.message || err}`);
+        console.warn(`🗜️ [Compression] 二次压缩 LLM 调用失败: ${diagnosticError(err)}`);
         return null;
     }
 }
@@ -349,12 +350,12 @@ async function compressEventBox(
         if (old) oldSummaryContent = old.content;
     }
 
-    console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
+    console.log(`🗜️ [Compression] 开始压缩 ${box.id}（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
 
     // 3. LLM 整合
     const result = await callCompressionLLM(box, oldSummaryContent, liveNodes, llmConfig, charName, userName);
     if (!result) {
-        console.error(`🗜️ [Compression] ${box.id} "${box.name}" LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
+        console.error(`🗜️ [Compression] ${box.id} LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
         return false;
     }
 
@@ -424,7 +425,7 @@ async function compressEventBox(
 
     await EventBoxDB.save(box);
 
-    console.log(`✅ [Compression] ${box.id} → summary ${result.content.length}字 "${result.content.slice(0, 30)}…"，已归档 ${liveIds.length} 条${box.sealed ? '，已封盒' : ''}`);
+    console.log(`✅ [Compression] ${box.id} → summary ${result.content.length}字，已归档 ${liveIds.length} 条${box.sealed ? '，已封盒' : ''}`);
 
     // 9. 门牌增量合并：盒子的结论落到有门牌的房间时，顺手沉淀进该房间的门牌。
     //    封盒的沉淀物就是语义事实——这是"情景→语义"固化的即时触发点。
@@ -437,7 +438,7 @@ async function compressEventBox(
             );
         }
     } catch (e: any) {
-        console.warn(`🚪 [Compression] 门牌增量合并失败（不影响压缩结果）: ${e?.message || e}`);
+        console.warn(`🚪 [Compression] 门牌增量合并失败（不影响压缩结果）: ${diagnosticError(e)}`);
     }
 
     return true;
@@ -599,7 +600,7 @@ async function regenerateEventBoxSummaryUnlocked(
             );
         }
     } catch (e: any) {
-        console.warn(`🚪 [Compression] 重新整合后的门牌同步失败（总结与向量已生效）: ${e?.message || e}`);
+        console.warn(`🚪 [Compression] 重新整合后的门牌同步失败（总结与向量已生效）: ${diagnosticError(e)}`);
     }
 
     return {
@@ -635,7 +636,7 @@ export async function maybeCompressEventBoxes(
             if (ok) compressed++;
             else skipped++;
         } catch (e: any) {
-            console.error(`🗜️ [Compression] ${id} 压缩异常: ${e?.message}`);
+            console.error(`🗜️ [Compression] ${id} 压缩异常: ${diagnosticError(e)}`);
             skipped++;
         }
     }

@@ -1029,7 +1029,7 @@ export async function emitDiveEmotion(params: EmitDiveEmotionParams): Promise<vo
     const raw = data?.choices?.[0]?.message?.content || '';
     const jsonMatch = raw.match(/```json\s*([\s\S]*?)```/) || raw.match(/(\{[\s\S]*\})/);
     if (!jsonMatch) {
-      console.warn('🌀 [DiveEmotion] 无法解析 JSON:', raw.slice(0, 200));
+      console.warn('🌀 [DiveEmotion] 无法解析 JSON:', { chars: raw.length });
       return;
     }
 
@@ -1055,7 +1055,7 @@ export async function emitDiveEmotion(params: EmitDiveEmotionParams): Promise<vo
     catch {
       try { result = JSON.parse(repairJson(jsonStr)); }
       catch (e: any) {
-        console.warn('🌀 [DiveEmotion] JSON 修复仍失败:', e?.message);
+        console.warn('🌀 [DiveEmotion] JSON 修复仍失败:');
         return;
       }
     }
@@ -1076,9 +1076,9 @@ export async function emitDiveEmotion(params: EmitDiveEmotionParams): Promise<vo
     window.dispatchEvent(new CustomEvent('emotion-updated', {
       detail: { charId: params.charProfile.id, buffs: sanitized, source: 'memory-dive' },
     }));
-    console.log('🌀 [DiveEmotion] 情绪已发射:', sanitized.map(b => b.label).join(', ') || '(空)');
+    console.log('🌀 [DiveEmotion] 情绪已发射:', sanitized.length);
   } catch (e: any) {
-    console.warn('🌀 [DiveEmotion] 失败（静默）:', e?.message);
+    console.warn('🌀 [DiveEmotion] 失败（静默）:');
   }
 }
 

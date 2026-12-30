@@ -1,3 +1,5 @@
+import { diagnosticError, diagnosticMethod, diagnosticUrl } from './logPrivacy';
+
 // 全局 fetch 拦截器（context/OSContext.tsx）抓到「请求压根没拿到响应」时，把浏览器那句
 // 光秃秃的 `TypeError: Failed to fetch` 翻成一条能照着排查的日志。
 //
@@ -81,7 +83,7 @@ export const summarizeFetchRequestBody = (body: unknown): FetchRequestSummary | 
                 try { return total + JSON.stringify(content).length; } catch { return total; }
             }, 0);
             const lastRole = parsed.messages.at(-1)?.role;
-            if (typeof lastRole === 'string') summary.lastMessageRole = lastRole;
+            if (['system', 'developer', 'assistant', 'user', 'tool', 'function'].includes(lastRole)) summary.lastMessageRole = lastRole;
         }
         if (typeof parsed.stream === 'boolean') summary.stream = parsed.stream;
         const optionalParams = ['top_p', 'frequency_penalty', 'presence_penalty', 'reasoning_effort', 'tools']
@@ -177,7 +179,7 @@ const VERDICTS: Record<FetchFailureKind, { verdict: string; causes: string }> = 
     },
     unknown: {
         verdict: '请求失败，且不符合已知的几种失败形态。',
-        causes: '看下面的错误原文',
+        causes: '请核对服务地址、浏览器联网状态和服务端记录',
     },
 };
 
@@ -249,6 +251,13 @@ export const readStallHint = (durationMs?: number, kind?: FetchFailureKind): str
     return '';
 };
 
+// 用途可能来自调用方动态拼接的角色/任务名，只输出明确的固定用途。
+const SAFE_PURPOSES = new Set([
+    '聊天回复', '剧情见面生成', '情绪评估', '记忆提取', '记忆消化', '事件压缩', '人格审视',
+    '调阅记忆', '联网搜索', '写日记', '翻阅日记', '翻阅笔记', '小红书搜索', '小红书浏览', '小红书主页', '小红书详情',
+    'Claude 中转兼容重试', 'MCP tools 兼容重试',
+]);
+
 /**
  * 拼出写进调试终端 detail 的那一段。同步、无副作用——no-cors 复检结论由
  * describeReachabilityProbe() 单独产出，异步补到这段后面。
@@ -257,25 +266,24 @@ export const buildFetchFailureDetail = (
     ctx: FetchFailureContext,
     opts: { startedAt: number; perf?: { getEntriesByName?: (name: string, type?: string) => any[] }; now?: number },
 ): string => {
-    const { name, message } = readError(ctx.error);
     const kind = classifyFetchFailure(ctx);
     const target = parseTargetUrl(ctx.url);
     const pageOrigin = ctx.pageOrigin ?? (typeof location !== 'undefined' ? location.origin : '');
     const online = ctx.online ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
-    const method = (ctx.method || 'GET').toUpperCase();
+    const method = diagnosticMethod(ctx.method);
 
     const lines: string[] = [];
-    lines.push(`URL: ${ctx.url}`);
+    lines.push(`URL: ${diagnosticUrl(ctx.url)}`);
     const durationText = typeof ctx.durationMs === 'number' ? ` · 失败于 ${ctx.durationMs}ms` : '';
     lines.push(`请求: ${method}${durationText}`);
-    lines.push(`错误: ${name}: ${message}`);
+    lines.push(`错误: ${diagnosticError(ctx.error)}: ${kind === 'blocked' ? 'Failed to fetch' : kind}`);
     if (target.ok) {
         const crossOrigin = pageOrigin && target.origin !== pageOrigin;
         lines.push(`目标域名: ${target.host}${crossOrigin ? '（跨域请求，受 CORS 约束）' : '（同源）'}`);
     }
-    if (pageOrigin) lines.push(`本页来源: ${pageOrigin}`);
+    if (pageOrigin) lines.push(`本页来源: ${diagnosticUrl(pageOrigin)}`);
     lines.push(`浏览器联网状态: ${online === false ? '离线' : '在线'}`);
-    if (ctx.requestPurpose) lines.push(`调用用途: ${ctx.requestPurpose}`);
+    if (ctx.requestPurpose && SAFE_PURPOSES.has(ctx.requestPurpose)) lines.push(`调用用途: ${ctx.requestPurpose}`);
     if (ctx.requestSummary) {
         const requestParts = [`${ctx.requestSummary.bodyBytes} bytes`];
         if (typeof ctx.requestSummary.messageCount === 'number') requestParts.push(`messages=${ctx.requestSummary.messageCount}`);
@@ -395,7 +403,7 @@ export const describeReachabilityProbe = (verdict: ReachabilityVerdict, host: st
 export const NETWORK_SELF_CHECK_STEPS: string[] = [
     '换一个梯子节点，或先关掉梯子直连试一次——两种都失败才说明不是线路问题',
     '把浏览器扩展（广告拦截、隐私盾、脚本管理器）全禁掉再试，或换用无痕窗口',
-    '在新标签页直接打开日志里那个 URL：能出 JSON 说明网络通，是页面这边的跨域被拦；打不开就是线路/DNS 的事',
+    '在新标签页打开设置中的服务地址，检查该域名能否访问',
     '换一个浏览器或换手机热点各试一次，能定位到是「这台设备」还是「这个网络」',
     '如果只有部分功能报错，去设置里看对应的服务地址是不是填错了（少 https://、多空格、多结尾斜杠）',
 ];

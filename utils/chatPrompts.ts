@@ -1,3 +1,4 @@
+import { diagnosticError } from './logPrivacy';
 import {secretNoteContext} from './secretNote';
 import { sparkShareContext } from './sparkShare';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
@@ -341,7 +342,7 @@ export const ChatPrompts = {
         const scheduleFeatureOn = !forFirePack && isScheduleFeatureOn(char);
         const schedulePromise: Promise<DailySchedule | null> = scheduleFeatureOn
             ? getDailyScheduleForChar(char).catch(e => {
-                console.error('Failed to load daily schedule:', e);
+                console.error('Failed to load daily schedule:', diagnosticError(e));
                 return null;
             })
             : Promise.resolve(null);
@@ -428,7 +429,7 @@ export const ChatPrompts = {
                 }
                 return '';
             } catch (e) {
-                console.error('Failed to inject realtime context:', e);
+                console.error('Failed to inject realtime context:', diagnosticError(e));
                 return '';
             }
         })();
@@ -478,7 +479,7 @@ export const ChatPrompts = {
 （以下是你所在群里最近的真实聊天记录，按时间排序，发言人已标注；标「你」的就是你自己说的话。这些事你都亲身经历、记得清楚——私聊里对方问起或话题相关时，自然地接上就好，不要装作不知道；也不必刻意逐条汇报群里的动静。）
 ${groupLogStr}\n`;
             } catch (e) {
-                console.error("Failed to load group context", e);
+                console.error("Failed to load group context", diagnosticError(e));
                 return '';
             }
         })();
@@ -495,7 +496,7 @@ ${groupLogStr}\n`;
                 s += `\n`;
                 return s;
             } catch (e) {
-                console.error('Failed to inject diary context:', e);
+                console.error('Failed to inject diary context:', diagnosticError(e));
                 return '';
             }
         })();
@@ -512,7 +513,7 @@ ${groupLogStr}\n`;
                 s += `\n`;
                 return s;
             } catch (e) {
-                console.error('Failed to inject feishu diary context:', e);
+                console.error('Failed to inject feishu diary context:', diagnosticError(e));
                 return '';
             }
         })();
@@ -529,7 +530,7 @@ ${groupLogStr}\n`;
                 s += `\n`;
                 return s;
             } catch (e) {
-                console.error('Failed to inject user notes context:', e);
+                console.error('Failed to inject user notes context:', diagnosticError(e));
                 return '';
             }
         })();
@@ -539,7 +540,7 @@ ${groupLogStr}\n`;
         //    输出的 [[LIFE:...]] 只可能是把历史里早就记过的事再记一遍。
         const lifeRecordPromise: Promise<string> = buildLifeRecordInjection(char, userProfile.name, { forFirePack })
             .catch(e => {
-                console.error('Failed to inject life record context:', e);
+                console.error('Failed to inject life record context:', diagnosticError(e));
                 return '';
             });
 
@@ -606,7 +607,7 @@ ${groupLogStr}\n`;
                 }
             }
         } catch (e) {
-            console.error('Failed to inject music atmosphere:', e);
+            console.error('Failed to inject music atmosphere:', diagnosticError(e));
         }
 
         // 群聊背景带时间戳、随群消息实时滚动 → 易变；日记标题/生活记录变化很慢 → 稳定。
@@ -1212,7 +1213,10 @@ ${voiceActingGuide()}`;
                      // 令牌原样放进 image_url 就行，发请求时网络出口那层会统一还原成 data URL（utils/apiBlobRefs.ts）。
                      const hasImageData = typeof m.content === 'string'
                          && (m.content.startsWith('data:') || m.content.startsWith('http') || isBlobRef(m.content));
-                     let textPart = hasImageData
+                     const sticker = m.type === 'emoji' ? stickerNameFromUrl(emojis, m.content) : undefined;
+                     let textPart = sticker && sticker !== '未知表情'
+                         ? `${timeStr} [用户 发送了表情包: ${sticker}${hasImageData ? '' : '，图片数据已不可用'}]`
+                         : hasImageData
                          ? `${timeStr} [User sent ${m.type==='emoji'?'a sticker':'an image'}]`
                          : `${timeStr} [User sent ${m.type==='emoji'?'a sticker':'an image'}, but the image data is no longer available]`;
                      if (index === historySlice.length - 1 && timeGapHint && m.role === 'user') textPart += `\n\n${timeGapHint}`;

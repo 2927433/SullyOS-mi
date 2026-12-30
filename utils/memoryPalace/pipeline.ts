@@ -1,3 +1,4 @@
+import { diagnosticError } from '../logPrivacy';
 import { isChatConversationEntry } from './trace';
 import { isPenMemory } from './penSource';
 
@@ -509,7 +510,7 @@ export async function retrieveMemories(
             .filter(Boolean)
             .join('\n')
             .slice(0, 2000);
-        const userQueryJoined = userIntent.map(m => m.content).join('\n'); // 仅用于日志显示原始 userIntent 文本
+        const userQueryJoined = userIntent.map(m => m.content).join('\n'); // 日期引用路径使用，禁止输出原文
 
         // 兜底：极端情况下末尾没有任何可用的 user spike（如冷启动首轮，或全是语气词）
         const fallbackQuery = effectiveSpikes.length > 0
@@ -524,25 +525,11 @@ export async function retrieveMemories(
             return '';
         }
 
-        // ─── 调试日志：打印所有 query ─────────────────────────
-        console.groupCollapsed(`🏰 [Retrieve] ═══ 检索开始 ═══`);
-        console.log(`👤 userIntent: ${userIntent.length} 条消息，其中 ${effectiveSpikes.length} 条进入 per-msg 搜索`);
-        if (userQueryJoined && effectiveSpikes.length < userIntent.length) {
-            console.log(`   (被过滤的 ${userIntent.length - effectiveSpikes.length} 条：长度 < ${MIN_SPIKE_LEN} 字或重复内容)`);
-        }
-        effectiveSpikes.forEach(s => {
-            console.log(`  🎯 ${s.label} (${s.text.length} 字): ${s.text.replace(/\n/g, ' ↵ ')}`);
+        // 查询文本包含聊天原文，仅记录检索规模。
+        console.log('🏰 [Retrieve] 检索开始', {
+            messages: userIntent.length, spikes: effectiveSpikes.length, routerSpikes: routerSpikes.length,
+            contextMessages: contextTurns.length, contextChars: contextQuery.length, fallbackChars: fallbackQuery.length,
         });
-        routerSpikes.forEach(s => {
-            console.log(`  🧭 ${s.label} [${s.scope}|w=${s.weight.toFixed(2)}${s.source ? `|${s.source}` : ''}] (${s.text.length} 字): ${s.text.replace(/\n/g, ' ↵ ')}`);
-        });
-        console.log(`📄 context query (${contextQuery.length} 字，${contextTurns.length} 条 context 消息):`);
-        console.log(contextQuery || '(空)');
-        if (fallbackQuery) {
-            console.log(`⚠️  fallback query (${fallbackQuery.length} 字):`);
-            console.log(fallbackQuery);
-        }
-        console.groupEnd();
 
         // 2. 混合搜索（并行）
         //    - 每条 user spike：原样打分（权重 1.0）
@@ -558,25 +545,9 @@ export async function retrieveMemories(
         const PER_QUERY_TOP_K = 30;
         const FINAL_TOP_K = Math.max(1, Math.min(30, Math.floor(recallOptions?.formatterMaxOutputItems ?? 15)));
 
-        // 辅助：把 ScoredMemory 格式化成一行摘要
-        const now = Date.now();
-        const fmt = (r: ScoredMemory, prefix: string = '') => {
-            const ageDays = Math.floor((now - r.node.createdAt) / (1000 * 60 * 60 * 24));
-            const preview = r.node.content.slice(0, 50).replace(/\n/g, ' ');
-            return `${prefix}[${r.node.room}|imp=${r.node.importance}|${ageDays}d前] `
-                + `sim=${r.similarity.toFixed(3)} bm25=${r.bm25Score.toFixed(3)} `
-                + `→ final=${r.finalScore.toFixed(3)}  "${preview}${r.node.content.length > 50 ? '...' : ''}"`;
-        };
-
         let results: ScoredMemory[] = [];
         let explicitNodesSnapshot: MemoryNode[] | undefined;
         let explicitEventBoxesSnapshot: EventBox[] | undefined;
-        // 记录每条记忆被哪些 spike / context 命中以及各自分数
-        type TraceEntry = {
-            spikeScores: Map<string, number>; // label → finalScore
-            contextScore?: number; // 原始分（未折扣）
-        };
-        const sourceTrace = new Map<string, TraceEntry>();
 
         // ── Rerank 并行准备 ──
         // Rerank 原本是主召回彻底跑完才串行启动的独立管线，拖后腿严重。
@@ -694,7 +665,7 @@ export async function retrieveMemories(
                     allNodes,
                     allVectors,
                 }).catch(e => {
-                    console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
+                    console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${diagnosticError(e)}`);
                     return [] as ScoredMemory[];
                 })
                 : Promise.resolve([] as ScoredMemory[]);
@@ -720,7 +691,7 @@ export async function retrieveMemories(
                         retrieveTimings.push({ label: 'rerankDocuments', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
                         return { pool, rrResults };
                     } catch (e: any) {
-                        console.warn(`🎯 [Rerank] 失败（主召回不受影响）: ${e?.message || e}`);
+                        console.warn(`🎯 [Rerank] 失败（主召回不受影响）: ${diagnosticError(e)}`);
                         retrieveTimings.push({ label: 'rerankDocuments(err)', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
                         return null;
                     }
@@ -734,39 +705,16 @@ export async function retrieveMemories(
                 Promise.all([contextPromise, ...pathPromises]),
             );
 
-            // ─── 调试日志：每条 spike 的完整结果 ─────────────────
-            spikeResultsArr.forEach((spikeResults, idx) => {
-                const s = searchPaths[idx];
-                const icon = s.kind === 'router' ? '🧭' : '🎯';
-                console.groupCollapsed(`🏰 [Retrieve] ${icon} ${s.label} 搜命中 ${spikeResults.length} 条 ("${s.text.slice(0, 30).replace(/\n/g, ' ')}${s.text.length > 30 ? '...' : ''}")`);
-                spikeResults.forEach((r, i) => console.log(fmt(r, `#${i + 1} `)));
-                console.groupEnd();
-            });
-
-            if (contextResults.length > 0) {
-                console.groupCollapsed(`🏰 [Retrieve] 📄 context 搜命中 ${contextResults.length} 条（下方为折扣前原始分）`);
-                contextResults.forEach((r, i) => {
-                    console.log(fmt(r, `#${i + 1} `) + `  → 折扣后=${(r.finalScore * CONTEXT_DISCOUNT).toFixed(3)}`);
-                });
-                console.groupEnd();
-            } else {
-                console.log(`🏰 [Retrieve] context 搜跳过（context query 为空）`);
-            }
-
             // 合并：每条记忆取 max(所有 spike 分, context 分×折扣)
             const merged = new Map<string, ScoredMemory>();
             spikeResultsArr.forEach((spikeResults, idx) => {
                 const path = searchPaths[idx];
-                const label = path.label;
                 for (const r of spikeResults) {
                     const weighted = path.multiplier === 1 ? r : {
                         ...r,
                         finalScore: r.finalScore * path.multiplier,
                         roomScore: r.roomScore * path.multiplier,
                     };
-                    const trace = sourceTrace.get(r.node.id) ?? { spikeScores: new Map<string, number>() } as TraceEntry;
-                    trace.spikeScores.set(label, weighted.finalScore);
-                    sourceTrace.set(r.node.id, trace);
                     const existing = merged.get(r.node.id);
                     if (!existing || weighted.finalScore > existing.finalScore) {
                         merged.set(r.node.id, weighted);
@@ -774,9 +722,6 @@ export async function retrieveMemories(
                 }
             });
             for (const r of contextResults) {
-                const trace = sourceTrace.get(r.node.id) ?? { spikeScores: new Map<string, number>() } as TraceEntry;
-                trace.contextScore = r.finalScore;
-                sourceTrace.set(r.node.id, trace);
                 const discounted: ScoredMemory = {
                     ...r,
                     finalScore: r.finalScore * CONTEXT_DISCOUNT,
@@ -791,25 +736,6 @@ export async function retrieveMemories(
             results = [...merged.values()]
                 .sort((a, b) => b.finalScore - a.finalScore)
                 .slice(0, FINAL_TOP_K);
-
-            // ─── 调试日志：合并后最终 top K ───────────────────
-            console.groupCollapsed(`🏰 [Retrieve] 合并后 top ${results.length}（扩散激活/启动效应前）`);
-            results.forEach((r, i) => {
-                const t = sourceTrace.get(r.node.id) ?? { spikeScores: new Map<string, number>() } as TraceEntry;
-                const spikeLabels = [...t.spikeScores.keys()];
-                const srcTags = spikeLabels.map(l => `🎯${l}`);
-                if (t.contextScore !== undefined) srcTags.push('📄');
-                const tag = srcTags.join('+');
-                const details: string[] = [];
-                for (const [label, score] of t.spikeScores) {
-                    details.push(`${label}=${score.toFixed(3)}`);
-                }
-                if (t.contextScore !== undefined) {
-                    details.push(`ctx=${t.contextScore.toFixed(3)}×0.5=${(t.contextScore * CONTEXT_DISCOUNT).toFixed(3)}`);
-                }
-                console.log(fmt(r, `#${i + 1} [${tag}] `) + ` (${details.join(', ')})`);
-            });
-            console.groupEnd();
 
             console.log(`🏰 [Retrieve] 多路检索汇总：${effectiveSpikes.length} 个原始 spike + ${routerSpikes.length} 个 Resolver 补救 query + ${contextResults.length > 0 ? 'context' : '无 context'} → 合并 top ${results.length}`);
         } else {
@@ -840,7 +766,7 @@ export async function retrieveMemories(
                         retrieveTimings.push({ label: 'rerankDocuments', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
                         return { pool, rrResults };
                     } catch (e: any) {
-                        console.warn(`🎯 [Rerank] 失败（主召回不受影响）: ${e?.message || e}`);
+                        console.warn(`🎯 [Rerank] 失败（主召回不受影响）: ${diagnosticError(e)}`);
                         retrieveTimings.push({ label: 'rerankDocuments(err)', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
                         return null;
                     }
@@ -851,9 +777,7 @@ export async function retrieveMemories(
                 useRemoteVector ? 'NET' : 'CPU',
                 fallbackSearchPromise,
             );
-            console.groupCollapsed(`🏰 [Retrieve] 单 query 兜底命中 ${results.length} 条（无末尾 user 消息）`);
-            results.forEach((r, i) => console.log(fmt(r, `#${i + 1} `)));
-            console.groupEnd();
+            console.log(`🏰 [Retrieve] 单 query 兜底命中 ${results.length} 条（无末尾 user 消息）`);
         }
 
         // 2.4 EventBox 本地轻索引：Resolver 的 event_box query 已经走完上面的旧 hybrid recall，
@@ -898,7 +822,7 @@ export async function retrieveMemories(
                     candidateCount: 0,
                     matchSources: [],
                 };
-                console.warn(`📦 [EventBoxRecall] 本地索引失败（旧召回不受影响）: ${e?.message || e}`);
+                console.warn(`📦 [EventBoxRecall] 本地索引失败（旧召回不受影响）: ${diagnosticError(e)}`);
             }
         }
 
@@ -942,7 +866,7 @@ export async function retrieveMemories(
                     matchedEventBoxCount: 0,
                     guaranteedCount: 0,
                 };
-                console.warn(`🔎 [EntityRecall] 精确查找失败（普通召回不受影响）: ${e?.message || e}`);
+                console.warn(`🔎 [EntityRecall] 精确查找失败（普通召回不受影响）: ${diagnosticError(e)}`);
             }
         }
 
@@ -955,7 +879,7 @@ export async function retrieveMemories(
             const queryForDates = [userQueryJoined, contextQuery, fallbackQuery].filter(Boolean).join('\n');
             const ranges = resolveDateReferences(queryForDates);
             if (ranges.length > 0) {
-                console.log(`📅 [Retrieve] 检测到日期引用 ${ranges.length} 个：${ranges.map(r => `${r.label}→[${new Date(r.start).toLocaleDateString('zh-CN')}..${new Date(r.end - 1).toLocaleDateString('zh-CN')}]`).join('、')}`);
+                console.log(`📅 [Retrieve] 检测到日期引用 ${ranges.length} 个`);
                 const dateHits = await loadMemoriesByDateRanges(charId, ranges);
                 const DATE_BOOST = 0.3;
                 const DATE_BASE = 0.5;
@@ -983,7 +907,7 @@ export async function retrieveMemories(
                 }
             }
         } catch (e: any) {
-            console.warn(`📅 [Retrieve] 日期解析失败（不影响常规召回）: ${e?.message || e}`);
+            console.warn(`📅 [Retrieve] 日期解析失败（不影响常规召回）: ${diagnosticError(e)}`);
         }
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
@@ -1008,25 +932,13 @@ export async function retrieveMemories(
         // 4. 启动效应
         if (currentMood) {
             results = applyPriming(results, currentMood);
-            console.log(`🏰 [Retrieve] 启动效应（mood=${currentMood}）已应用`);
+            console.log(`🏰 [Retrieve] 启动效应已应用`);
         }
 
         // 重新排序
         results.sort((a, b) => b.finalScore - a.finalScore);
 
-        // ─── 调试日志：扩散+启动后的候选排序
-        //    formatter 会按调用方上限再砍一刀；普通聊天默认 15，活动可单独覆盖。
-        //    多出来的会被标 "✂️ cut"。
         let formatterCap = FINAL_TOP_K;
-        const FORMATTER_CUT = formatterCap;
-        console.groupCollapsed(
-            `🏰 [Retrieve] 扩散+启动后 ${results.length} 条候选（formatter 只注入前 ${Math.min(FORMATTER_CUT, results.length)} 条）`
-        );
-        results.forEach((r, i) => {
-            const marker = i < FORMATTER_CUT ? '✅ 注入' : '✂️ cut';
-            console.log(fmt(r, `#${i + 1} [${marker}] `));
-        });
-        console.groupEnd();
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
@@ -1075,24 +987,7 @@ export async function retrieveMemories(
                     if (rerankPicks.length >= rerankWanted) break;
                 }
 
-                // F12 调试日志：能看到 rerank 选了哪几条、模型打的相关性分、
-                // 以及它们原本在 hybrid 里的 finalScore
-                console.groupCollapsed(
-                    `🎯 [Rerank] ${rerankConfig!.model} · 独立检索池 ${pool.length} 条 · 去重后追加 ${rerankPicks.length} 条 ("${joinedUserQuery.slice(0, 40).replace(/\n/g, ' ')}${joinedUserQuery.length > 40 ? '…' : ''}")`
-                );
-                rerankPicks.forEach((p, i) => {
-                    const preview = p.sm.node.content.slice(0, 50).replace(/\n/g, ' ');
-                    const ageDays = Math.floor((Date.now() - p.sm.node.createdAt) / (1000 * 60 * 60 * 24));
-                    console.log(
-                        `#${i + 1} [${p.sm.node.room}|imp=${p.sm.node.importance}|${ageDays}d前] `
-                        + `rerank=${p.rerankScore.toFixed(3)} hybrid=${p.sm.finalScore.toFixed(3)}  `
-                        + `"${preview}${p.sm.node.content.length > 50 ? '...' : ''}"`
-                    );
-                });
-                if (rerankPicks.length === 0) {
-                    console.log('（rerank 返回的全部 top N 都已在主召回 15 条里，无新增）');
-                }
-                console.groupEnd();
+                console.log(`🎯 [Rerank] 独立检索池 ${pool.length} 条 · 去重后追加 ${rerankPicks.length} 条`);
 
                 // touch 一下让 rerank 选中的也走 accessCount / lastAccessedAt 更新（并发）
                 await Promise.all(rerankPicks.map(p => MemoryNodeDB.touchAccess(p.sm.node.id)));
@@ -1134,7 +1029,7 @@ export async function retrieveMemories(
         return formatted;
 
     } catch (err: any) {
-        console.error(`❌ [Retrieve] 检索记忆失败:`, err.message);
+        console.error(`❌ [Retrieve] 检索记忆失败:`, diagnosticError(err));
         onTelemetry?.({
             outcome: 'error',
             reason: 'exception',
@@ -1314,7 +1209,7 @@ export async function injectMemoryPalace(
                 : analyzeConversationEngagement(char.id, recentMessages || [], char.name, userName);
         } catch (error) {
             // M3 是质量增强层。v2 状态损坏或边界输入出错时，当轮回退旧分析，不能阻断聊天。
-            console.warn('[ConversationEngagement] v2 failed, falling back to legacy depth:', error);
+            console.warn('[ConversationEngagement] v2 failed, falling back to legacy depth:', diagnosticError(error));
             clearConversationEngagementState(char.id);
             engine = 'legacy_depth';
             depth = analyzeDeepEngagement(recentMessages || [], char.name, userName);
@@ -1460,7 +1355,7 @@ export async function injectMemoryPalace(
         }
         return finishRecallTrace(trace, context ? 'success' : 'empty');
     } catch (e: any) {
-        console.warn(`🏰 [MemoryPalace] injectMemoryPalace failed: ${e.message}`);
+        console.warn(`🏰 [MemoryPalace] injectMemoryPalace failed: ${diagnosticError(e)}`);
         if (!legacyCompatibilityMode) char.memoryPalaceInjection = '';
         trace.injection.memoryChars = 0;
         trace.injection.roomPlateChars = char.roomPlatesInjection?.length ?? 0;
@@ -1585,7 +1480,7 @@ export async function ingestDiaryToPalace(
 
     const remoteConfig = getRemoteVectorConfig();
     const result = await vectorizeAndStore(extracted.memories, embeddingConfig, remoteConfig);
-    console.log(`🏰 [DiaryIngest] 日记 ${dateStr} 入宫：提取 ${extracted.memories.length} 条，存储 ${result.stored}，去重跳过 ${result.skipped}`);
+    console.log(`🏰 [DiaryIngest] 日记入宫：提取 ${extracted.memories.length} 条，存储 ${result.stored}，去重跳过 ${result.skipped}`);
     return {
         status: 'done',
         stored: result.stored,
@@ -1629,7 +1524,7 @@ async function loadCharacterWaterline(
         const character = characters.find(item => item.id === charId);
         return resolveMemoryPalaceWaterline(character?.memoryPalaceWaterline);
     } catch (error) {
-        console.warn('🏰 [Pipeline] 读取角色水位档位失败，回退默认 200/100', error);
+        console.warn('🏰 [Pipeline] 读取角色水位档位失败，回退默认 200/100', diagnosticError(error));
         return { ...DEFAULT_MEMORY_PALACE_WATERLINE };
     }
 }
@@ -1833,10 +1728,10 @@ async function extractAndStoreMemories(
                     }
                 }
             } catch (e: any) {
-                console.warn(`🧾 [Pipeline] 召回回执查询失败（不影响提取）: ${e.message}`);
+                console.warn(`🧾 [Pipeline] 召回回执查询失败（不影响提取）: ${diagnosticError(e)}`);
             }
         } catch (e: any) {
-            console.warn(`🏰 [Pipeline] 加载角色上下文失败（不影响提取）: ${e.message}`);
+            console.warn(`🏰 [Pipeline] 加载角色上下文失败（不影响提取）: ${diagnosticError(e)}`);
         }
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
@@ -1866,7 +1761,7 @@ async function extractAndStoreMemories(
         for (let ci = 0; ci < chunks.length; ci++) {
             const chunk = chunks[ci];
             onProgress?.(`正在提取记忆 (${ci + 1}/${chunks.length})...`);
-            console.log(`🏰 [Pipeline] 调用 LLM 提取 batch ${ci + 1}/${chunks.length}（${chunk.length} 条消息 → ${llmConfig.model}）`);
+            console.log(`🏰 [Pipeline] 调用 LLM 提取 batch ${ci + 1}/${chunks.length}（${chunk.length} 条消息）`);
 
             try {
                 const extractionResult = await extractMemoriesFromBuffer(
@@ -1879,7 +1774,7 @@ async function extractAndStoreMemories(
                 extractionResult.unpinIds.forEach(id => allUnpinIds.add(id));
                 batchResults.push({ index: ci + 1, total: chunks.length, extracted: extractionResult.memories.length, ok: true });
             } catch (e: any) {
-                console.warn(`🏰 [Pipeline] batch ${ci + 1} 提取失败: ${e.message}（继续下一批）`);
+                console.warn(`🏰 [Pipeline] batch ${ci + 1} 提取失败: ${diagnosticError(e)}（继续下一批）`);
                 batchResults.push({ index: ci + 1, total: chunks.length, extracted: 0, ok: false, error: e.message });
             }
         }
@@ -1927,7 +1822,7 @@ async function extractAndStoreMemories(
                 console.log(`🔄 [Pipeline] 重建完成：${result.rebuilt} 条向量已更新`);
             }
         } catch (e: any) {
-            console.warn(`🔄 [Pipeline] 模型一致性检查失败（不影响新记忆存储）: ${e.message}`);
+            console.warn(`🔄 [Pipeline] 模型一致性检查失败（不影响新记忆存储）: ${diagnosticError(e)}`);
         }
 
         // 8. 向量化（Embedding API，按批次）。向量化失败 → stored=0，caller 据此决定不更新水位。
@@ -1972,7 +1867,7 @@ async function applyMemorySideEffects(
             await buildLinks(justStored, others);
             console.log(`🏰 [Pipeline] 关联建立完成（${justStored.length} 新节点 vs ${Math.min(others.length, 50)} 已有节点）`);
         } catch (e: any) {
-            console.warn(`🏰 [Pipeline] 关联建立失败（不影响已保存记忆）: ${e.message}`);
+            console.warn(`🏰 [Pipeline] 关联建立失败（不影响已保存记忆）: ${diagnosticError(e)}`);
         }
 
         // 10b. EventBox 绑定：把 LLM 标注的 relatedTo 转为 EventBox 收纳
@@ -1985,7 +1880,7 @@ async function applyMemorySideEffects(
                 for (const id of touched) touchedBoxIds.add(id);
                 console.log(`📦 [Pipeline] EventBox 绑定：${crossTimeLinks.length} 条关联 → 触达 ${touched.size} 个事件盒`);
             } catch (e: any) {
-                console.warn(`📦 [Pipeline] EventBox 绑定失败（不影响已保存记忆）: ${e.message}`);
+                console.warn(`📦 [Pipeline] EventBox 绑定失败（不影响已保存记忆）: ${diagnosticError(e)}`);
             }
         }
 
@@ -1995,7 +1890,7 @@ async function applyMemorySideEffects(
                 const { maybeCompressEventBoxes } = await import('./eventBoxCompression');
                 await maybeCompressEventBoxes(touchedBoxIds, llmConfig, embeddingConfig, charName, userName);
             } catch (e: any) {
-                console.warn(`🗜️ [Pipeline] EventBox 压缩失败（不影响已保存记忆）: ${e.message}`);
+                console.warn(`🗜️ [Pipeline] EventBox 压缩失败（不影响已保存记忆）: ${diagnosticError(e)}`);
             }
         }
 
@@ -2020,12 +1915,12 @@ async function applyMemorySideEffects(
                     if (isPenMemory(targetId)) continue;
                     const node = await MemoryNodeDB.getById(targetId);
                     if (!node) {
-                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已不存在，跳过`);
+                        console.warn(`✏️ [Pipeline] 纠正目标已不存在，跳过`);
                         continue;
                     }
                     if (node.archived) {
                         // archived 节点不参与召回，纠正它没意义
-                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已归档，跳过`);
+                        console.warn(`✏️ [Pipeline] 纠正目标已归档，跳过`);
                         continue;
                     }
                     const noteText = notes.map(n => n.trim()).filter(Boolean).join('；');
@@ -2035,7 +1930,7 @@ async function applyMemorySideEffects(
                     node.lastAccessedAt = Date.now();
                     await MemoryNodeDB.save(node);
                     toRevectorize.push(node);
-                    console.log(`✏️ [Pipeline] 纠正应用 ${targetId}: "${noteText.slice(0, 40)}…"`);
+                    console.log(`✏️ [Pipeline] 纠正已应用（${noteText.length} 字）`);
                 }
 
                 if (toRevectorize.length > 0) {
@@ -2044,7 +1939,7 @@ async function applyMemorySideEffects(
                     console.log(`✏️ [Pipeline] ${toRevectorize.length} 条纠正记忆已重新向量化`);
                 }
             } catch (e: any) {
-                console.warn(`✏️ [Pipeline] 应用纠正失败（不影响已保存记忆）: ${e.message}`);
+                console.warn(`✏️ [Pipeline] 应用纠正失败（不影响已保存记忆）: ${diagnosticError(e)}`);
             }
         }
 
@@ -2053,7 +1948,7 @@ async function applyMemorySideEffects(
         try {
             await runConsolidation(charId, getRemoteVectorConfig());
         } catch (e: any) {
-            console.warn(`🏰 [Pipeline] 巩固失败（不影响已保存记忆）: ${e.message}`);
+            console.warn(`🏰 [Pipeline] 巩固失败（不影响已保存记忆）: ${diagnosticError(e)}`);
         }
 }
 
@@ -2086,7 +1981,7 @@ export async function processNewMessages(
     if (!force && !options.manualMaintenanceStep && readMaintenanceSettings().enabled) return makeSkipResult('manual');
     // 并发锁：同一角色同时只能跑一次
     if (processingLocks.has(charId)) {
-        console.log(`🏰 [Pipeline] 跳过：${charName} 已有处理任务在运行`);
+        console.log(`🏰 [Pipeline] 跳过：已有处理任务在运行`);
         return makeSkipResult('lock');
     }
     processingLocks.add(charId);
@@ -2258,7 +2153,7 @@ export async function processNewMessages(
         return pipelineResult;
 
     } catch (err: any) {
-        console.error(`❌ [Pipeline] processNewMessages 失败 (charId=${charId}):`, err.message, err.stack?.split('\n')[1] || '');
+        console.error('❌ [Pipeline] processNewMessages 失败:', diagnosticError(err));
         return null;
     } finally {
         processingLocks.delete(charId);
@@ -2362,7 +2257,7 @@ export async function importExternalMemoryText(
                 await rebuildAllVectors(charId, embeddingConfig, getRemoteVectorConfig());
             }
         } catch (error: any) {
-            console.warn(`🏰 [ExternalImport] 模型一致性检查失败（继续导入）: ${error?.message || error}`);
+            console.warn(`🏰 [ExternalImport] 模型一致性检查失败（继续导入）: ${diagnosticError(error)}`);
         }
 
         onProgress?.(`正在生成 ${extraction.memories.length} 条向量记忆…`);
@@ -2385,12 +2280,12 @@ export async function importExternalMemoryText(
         try {
             links = await buildLinks(justStored, existingBefore, llmConfig);
         } catch (error: any) {
-            console.warn(`🏰 [ExternalImport] 建立关联失败，记忆与神经链接双写仍继续: ${error?.message || error}`);
+            console.warn(`🏰 [ExternalImport] 建立关联失败，记忆与神经链接双写仍继续: ${diagnosticError(error)}`);
         }
         try {
             await runConsolidation(charId, getRemoteVectorConfig());
         } catch (error: any) {
-            console.warn(`🏰 [ExternalImport] 巩固失败，已写入记忆不受影响: ${error?.message || error}`);
+            console.warn(`🏰 [ExternalImport] 巩固失败，已写入记忆不受影响: ${diagnosticError(error)}`);
         }
         // 与全自动总结水位线共用同一个桥接器：同一批 MemoryNode 按日期组成
         // mood='palace' 的 MemoryFragment，交给 UI 合并进当前角色的神经链接档案。
@@ -2406,7 +2301,7 @@ export async function importExternalMemoryText(
             batches: extraction.batches,
         };
     } catch (error: any) {
-        console.error(`❌ [ExternalImport] ${charName} 外部记忆导入失败:`, error);
+        console.error(`❌ [ExternalImport] 外部记忆导入失败:`, diagnosticError(error));
         return {
             stored: 0,
             skipped: 0,
@@ -2446,7 +2341,7 @@ export async function processMessageRange(
 ): Promise<RangeProcessResult> {
     // 复用同一把并发锁：避免和自动总结 / 另一次手动总结同时写同角色记忆产生竞态
     if (processingLocks.has(charId)) {
-        console.log(`🏰 [Pipeline] 手动区间总结跳过：${charName} 已有处理任务在运行`);
+        console.log(`🏰 [Pipeline] 手动区间总结跳过：已有处理任务在运行`);
         return { stored: 0, skipped: 0, processedMessages: 0, memories: [], batches: [], error: 'lock' };
     }
     processingLocks.add(charId);
@@ -2496,7 +2391,7 @@ export async function processMessageRange(
             batches: core.batches,
         };
     } catch (err: any) {
-        console.error(`❌ [Pipeline] processMessageRange 失败 (charId=${charId}):`, err.message, err.stack?.split('\n')[1] || '');
+        console.error('❌ [Pipeline] processMessageRange 失败:', diagnosticError(err));
         return { stored: 0, skipped: 0, processedMessages: 0, memories: [], batches: [], error: err.message || '未知错误' };
     } finally {
         processingLocks.delete(charId);

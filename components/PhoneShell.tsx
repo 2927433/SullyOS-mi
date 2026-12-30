@@ -79,17 +79,8 @@ const WorldHomeApp = lazyApp(() => import('../apps/WorldHomeApp'));
 const CharCreatorDevApp = lazyApp(() => import('../apps/CharCreatorDevApp'));
 const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ default: m.SpecialMomentsApp })));
 
-// 仅供「桌面稳定后的空闲串行预热」。严格 await 前一个再取下一个，且任何用户操作都会停止队列。
-// 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
-const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
-  Chat, Character, Settings, Appearance, GroupChat, RoomApp, CheckPhone,
-  JournalApp, ScheduleApp, AgreementApp, PurchaseApprovalApp, MealApp, SocialApp, MomentsApp, MusicApp, CallApp, Gallery, DateApp, UserApp,
-  StudyApp, GameApp, NovelApp, BankApp, WorldbookApp, MemoryPalaceApp, HandbookApp,
-  VRWorldApp, WorldHomeApp, LifeSimApp, ShijiApp, GuidebookApp, FAQApp, HotNewsApp,
-  XhsStockApp, XhsFreeRoamApp, BrowserApp, VoiceDesignerApp, ThemeMaker, QQBridge,
-  SpecialMomentsApp, CharCreatorDevApp,
-];
-
+// Snapshot the short list once per page load. Returning to the desktop only resumes it.
+let idlePreloadOrder: AppID[] | undefined;
 const IDLE_PRELOAD_START_MS = 600;
 const IDLE_PRELOAD_GAP_MS = 250;
 let idlePreloadCursor = 0;
@@ -140,7 +131,7 @@ import NavigationBall from './os/NavigationBall';
 import PersonaSimIndicator from './os/PersonaSimIndicator';
 import DreamSimIndicator from './os/DreamSimIndicator';
 import ErrorDialog from './os/ErrorDialog';
-import { setAppPayloadWarmer, shouldUseIdleAppPreload } from './os/appPreload';
+import { idleAppIds, rememberLightApp, setAppPayloadWarmer, shouldUseIdleAppPreload } from './os/appPreload';
 import { isBrowserBackGuardState, makeBrowserBackGuardState } from '../utils/browserBackGuard';
 
 /*
@@ -475,6 +466,13 @@ const AppLoadingFallback: React.FC<{ onReturn?: () => void; animationEnabled?: b
   );
 };
 
+// Shell-only overlays can change without remounting or rendering the foreground page.
+// Its own state and context subscriptions continue updating independently.
+const ForegroundApp = React.memo(function ForegroundApp({ id }: { id: AppID }) {
+  const Page = APP_BY_ID[id] ?? Launcher;
+  return <Page />;
+});
+
 const PhoneShell: React.FC = () => {
   const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, userProfile, apiPresets, handleBack, suspendedCall, resumeCall, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
   useNestVisitDelivery(characters, isDataLoaded);
@@ -575,12 +573,18 @@ const PhoneShell: React.FC = () => {
     if (!bootAnimationEnabled) setBootDone(true);
   }, [bootAnimationEnabled]);
 
-  // 折中预热策略：首屏/开机完全让路；桌面稳定约 600ms 后，能力足够的设备就逐个预热。
+  useEffect(() => {
+    if (isDataLoaded && !isLocked) rememberLightApp(activeApp);
+  }, [activeApp, isDataLoaded, isLocked]);
+
+  // 只在解锁后的桌面串行预热常用界面。后台角色任务独立调度。
   // 每次严格等待当前 chunk 下载 + 解析完成，再空一拍取下一个。用户一按屏幕或进入 App，
   // 立刻取消所有尚未开始的任务；已经在飞的一个 import 无法中止，但最多只会与目标 App 并行一个。
   useEffect(() => {
-    if (!bootDone || !isDataLoaded || activeApp !== AppID.Launcher) return;
-    if (!shouldUseIdleAppPreload() || idlePreloadCursor >= APP_IDLE_PRELOAD_ORDER.length) return;
+    if (!bootDone || !isDataLoaded || isLocked || activeApp !== AppID.Launcher) return;
+    if (!shouldUseIdleAppPreload()) return;
+    const order = idlePreloadOrder ??= idleAppIds();
+    if (idlePreloadCursor >= order.length) return;
 
     let stoppedByInteraction = false;
     let startTimer: number | null = null;
@@ -618,14 +622,15 @@ const PhoneShell: React.FC = () => {
     };
     const runStep = async () => {
       if (stoppedByInteraction || document.visibilityState !== 'visible') return;
-      const next = APP_IDLE_PRELOAD_ORDER[idlePreloadCursor++];
+      if (!shouldUseIdleAppPreload()) return;
+      const next = APP_BY_ID[order[idlePreloadCursor++]];
       if (!next) return;
       try {
         await next.preload();
       } catch {
         // 空闲预热失败不打扰用户；真正点开时由 retryable preload 再试。
       }
-      if (!stoppedByInteraction && idlePreloadCursor < APP_IDLE_PRELOAD_ORDER.length) {
+      if (!stoppedByInteraction && idlePreloadCursor < order.length) {
         scheduleStep(IDLE_PRELOAD_GAP_MS);
       }
     };
@@ -641,6 +646,7 @@ const PhoneShell: React.FC = () => {
     };
 
     window.addEventListener('pointerdown', stopForInteraction, { capture: true, once: true });
+    window.addEventListener('keydown', stopForInteraction, { capture: true, once: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     startTimer = window.setTimeout(() => scheduleStep(0), IDLE_PRELOAD_START_MS);
 
@@ -648,9 +654,10 @@ const PhoneShell: React.FC = () => {
       stoppedByInteraction = true;
       cancelScheduled();
       window.removeEventListener('pointerdown', stopForInteraction, { capture: true });
+      window.removeEventListener('keydown', stopForInteraction, { capture: true });
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [activeApp, bootDone, isDataLoaded]);
+  }, [activeApp, bootDone, isDataLoaded, isLocked]);
 
   // Disclaimer popup for first-time users
   const [showDisclaimer, setShowDisclaimer] = useState(() => {
@@ -936,7 +943,7 @@ const PhoneShell: React.FC = () => {
   const lockBgImageValue = getBgStyle(theme.lockWallpaper || theme.wallpaper);
   const contentColor = theme.contentColor || '#ffffff';
   const acnhSkin = theme.skin === 'animalcrossing'; // 动森彩蛋：锁屏换暖色草地点缀
-  const storedCompanionFrame = theme.skin === 'companion' ? loadCompanionFrameStyle() : null;
+  const storedCompanionFrame = isLocked && theme.skin === 'companion' ? loadCompanionFrameStyle() : null;
   const companionLockFrame = storedCompanionFrame;
 
   if (isLocked) {
@@ -1027,57 +1034,6 @@ const PhoneShell: React.FC = () => {
     );
   }
 
-  const renderApp = () => {
-    switch (activeApp) {
-      case AppID.Settings: return <Settings />;
-      case AppID.Preset: return <PresetApp />;
-      case AppID.Agreement: return <AgreementApp />;
-      case AppID.Monitor: return <MonitorApp />;
-      case AppID.Meals: return <MealApp />;
-      case AppID.PurchaseApproval: return <PurchaseApprovalApp />;
-      case AppID.Character: return <Character />;
-      case AppID.Chat: return <Chat />;
-      case AppID.GroupChat: return <GroupChat />; 
-      case AppID.ThemeMaker: return <ThemeMaker />;
-      case AppID.Appearance: return <Appearance />;
-      case AppID.Gallery: return <Gallery />;
-      case AppID.Date: return <DateApp />; 
-      case AppID.User: return <UserApp />;
-      case AppID.Journal: return <JournalApp />; 
-      case AppID.Schedule: return <ScheduleApp />;
-      case AppID.Room: return <RoomApp />; 
-      case AppID.CheckPhone: return <CheckPhone />;
-      case AppID.Social: return <SocialApp />;
-      case AppID.Moments: return <MomentsApp />;
-      case AppID.Study: return <StudyApp />; 
-      case AppID.FAQ: return <FAQApp />; 
-      case AppID.Game: return <GameApp />; 
-      case AppID.Worldbook: return <WorldbookApp />;
-      case AppID.Novel: return <NovelApp />; 
-      case AppID.Bank: return <BankApp />;
-      case AppID.XhsStock: return <XhsStockApp />;
-      case AppID.XhsFreeRoam: return <XhsFreeRoamApp />;
-      case AppID.Browser: return <BrowserApp />;
-      case AppID.Songwriting: return <ShijiApp />;
-      case AppID.Music: return <MusicApp />;
-      case AppID.Call: return <CallApp />;
-      case AppID.VoiceDesigner: return <VoiceDesignerApp />;
-      case AppID.Guidebook: return <GuidebookApp />;
-      case AppID.LifeSim: return <LifeSimApp />;
-      case AppID.Stellar: return <StellarApp />;
-      case AppID.MemoryPalace: return <MemoryPalaceApp />;
-      case AppID.Handbook: return <HandbookApp />;
-      case AppID.QQBridge: return <QQBridge />;
-      case AppID.HotNews: return <HotNewsApp />;
-      case AppID.SpecialMoments: return <SpecialMomentsApp />;
-      case AppID.VRWorld: return <VRWorldApp />;
-      case AppID.WorldHome: return <WorldHomeApp />;
-      case AppID.CharCreatorDev: return <CharCreatorDevApp />;
-      case AppID.Launcher:
-      default: return <Launcher />;
-    }
-  };
-
   // 安全区策略（方案 B）：自理名单里的 App 已全屏铺底、自己给控件让位，外壳不再加 padding；
   // 其余尚未迁移、靠外壳兜底的 App，仍由外壳用单一来源变量 --safe-* 统一让出安全区，避免顶栏怼进状态栏。
   // 自理名单见 utils/safeAreaApps.ts（迁移一个 App = 把它加进名单 + 顶栏用 --chrome-top 自己让位）。
@@ -1128,7 +1084,7 @@ const PhoneShell: React.FC = () => {
                     时长也压短，进重 App 时不至于多等。 */}
                 <div key={activeApp} className="w-full h-full" style={{ animation: 'appEnterFade 200ms ease-out both' }}>
                   <style>{`@keyframes appEnterFade{from{opacity:0}to{opacity:1}}`}</style>
-                  {renderApp()}
+                  <ForegroundApp id={activeApp} />
                 </div>
               </Suspense>
             </AppErrorBoundary>

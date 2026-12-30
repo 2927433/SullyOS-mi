@@ -19,6 +19,7 @@
  * 先后落地就是拿两份旧快照互相盖。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import { ActiveMsgClient, mayHaveCreatedBackgroundJob } from '../activeMsgClient';
 import type { AmsgResultContext } from '../amsgResults';
 import { cloudApiCallLogId, recordCloudApiCall, settleCloudApiCall } from '../apiCallLog';
@@ -410,7 +411,7 @@ export const applyPlateConsolidateResult = async (
 ): Promise<boolean> => {
   const result = parsePlateConsolidateResult(payload);
   if (!result) {
-    console.warn(`${HEADER} 结果形状认不出来，丢弃`, payload);
+    console.warn(`${HEADER} 结果形状认不出来，丢弃`);
     return true;
   }
 
@@ -486,7 +487,7 @@ export const applyPlateConsolidateResult = async (
   } catch (error) {
     // 角色库读不出来（IDB 抖了一下）：不结论也不落地，账留着下次再来。宁可晚几分钟，
     // 也别在「不知道角色还在不在」的时候往库里写四块门牌。
-    console.warn(`${HEADER} 查不到角色还在不在，这份结果留着下次再落（job ${result.jobId}）`, error);
+    console.warn(`${HEADER} 查不到角色还在不在，这份结果留着下次再落（job ${result.jobId}）`, diagnosticError(error));
     return false;
   }
 

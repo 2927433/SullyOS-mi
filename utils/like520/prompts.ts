@@ -887,7 +887,7 @@ function toLines(v: any): string[] | null {
 
 function validateCallA(parsed: any): parsed is Like520CallAResult {
     const fail = (reason: string, extra?: any) => {
-        console.warn('[520][CallA][validate] FAIL:', reason, extra ?? '');
+        console.warn('[520][CallA][validate] FAIL:', reason);
         return false;
     };
     if (!parsed || typeof parsed !== 'object') return fail('not an object');
@@ -928,7 +928,7 @@ function validateCallA(parsed: any): parsed is Like520CallAResult {
         if (typeof a.scene !== 'string') return fail(`anchors[${i}].scene not string`, a.scene);
         // is_photo_anchor 宽容化：缺失或非 boolean 时默认 false（最后一个再统一强制为 true）
         if (typeof a.is_photo_anchor !== 'boolean') {
-            console.warn(`[520][CallA][validate] anchors[${i}].is_photo_anchor=${JSON.stringify(a.is_photo_anchor)} → 默认 false`);
+            console.warn(`[520][CallA][validate] anchors[${i}].is_photo_anchor 类型无效 → 默认 false`);
             a.is_photo_anchor = false;
         }
         if (typeof a.item_label !== 'string' || !a.item_label.trim()) return fail(`anchors[${i}].item_label empty`, a.item_label);
@@ -989,7 +989,6 @@ interface CallOptions<T> {
 async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
     const maxRetries = opts.maxRetries ?? 2;
     let lastErr: any = null;
-    let lastRawResponse: string | null = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const isRetry = attempt > 0;
@@ -1028,7 +1027,6 @@ async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
             if (typeof content !== 'string' || !content.trim()) {
                 throw new Error('empty content');
             }
-            lastRawResponse = content;
             console.log(`[520][${opts.label}] raw length: ${content.length}`);
 
             const parsed = extractJson(content);
@@ -1037,7 +1035,7 @@ async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
             }
 
             if (!opts.validate(parsed)) {
-                console.warn(`[520][${opts.label}] validation failed`, parsed);
+                console.warn(`[520][${opts.label}] validation failed`);
                 throw new Error('validation failed');
             }
 
@@ -1048,11 +1046,11 @@ async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
                 console.warn(`[520][${opts.label}] banned-word hit:`, hits);
             }
 
-            console.log(`[520][${opts.label}] success`, parsed);
+            console.log(`[520][${opts.label}] success`);
             return parsed;
         } catch (err: any) {
             lastErr = err;
-            console.warn(`[520][${opts.label}] attempt ${attempt + 1} failed:`, err?.message || err);
+            console.warn(`[520][${opts.label}] attempt ${attempt + 1} failed`);
             if (attempt < maxRetries) {
                 const backoffMs = Math.pow(2, attempt + 1) * 1000;
                 await new Promise(r => setTimeout(r, backoffMs));
@@ -1060,7 +1058,7 @@ async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
         }
     }
 
-    console.error(`[520][${opts.label}] all attempts failed. last raw response:`, lastRawResponse);
+    console.error(`[520][${opts.label}] all attempts failed`);
     throw lastErr || new Error(`${opts.label} 调用失败`);
 }
 
@@ -1078,7 +1076,6 @@ export async function runLike520CallA(
     // 关键：传空 recentMessages，强制 retrieveMemories 走"冷启动 fallback"路径——
     // 用 queryHint 作为唯一 query 单路检索，不会被近期闲聊话题稀释成"随便 15 条"。
     await injectMemoryPalace(char as any, [], LIKE520_QUERY_HINT);
-    console.log('[520][CallA] memory palace injection:\n', (char as any).memoryPalaceInjection || '(none)');
 
     const recentMsgs = selectCharacterContextMessages(recentMessages, char)
         .map(m => `${m.role}: ${m.type === 'image' ? '[图片]' : m.content}`)

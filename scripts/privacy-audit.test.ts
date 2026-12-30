@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const audit = readFileSync(new URL('../infra/assert-privacy.sh', import.meta.url), 'utf8');
+const audit = readFileSync(new URL('../infra/assert-privacy.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const workflow = readFileSync(new URL('../.github/workflows/privacy-audit.yml', import.meta.url), 'utf8');
 const directories: string[] = [];
 const eventIds = "'11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'";

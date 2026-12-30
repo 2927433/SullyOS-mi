@@ -15,6 +15,7 @@
  * 结果合并：同一记忆取最高相似度；按相似度降序取 top N。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { EmbeddingConfig, RemoteVectorConfig } from './types';
 import type { RelatedMemoryRef } from './extraction';
 import { getEmbeddings } from './embedding';
@@ -219,7 +220,7 @@ export async function fetchRelatedMemoriesForExtraction(
             content: (r.node.content || '').slice(0, contentTruncate),
         }));
     } catch (e: any) {
-        console.warn(`🏰 [RelatedMemories] 检索失败（不影响主流程）: ${e?.message || e}`);
+        console.warn(`🏰 [RelatedMemories] 检索失败（不影响主流程）: ${diagnosticError(e)}`);
         return [];
     }
 }

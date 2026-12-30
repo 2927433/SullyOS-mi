@@ -2,6 +2,7 @@ import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import { NestLobby, NestRoomControls, NestSettings, useNestClock, type NestPanel } from './Nest';
 import { loadNestLife, loadNestPresence, type NestLife, type NestGift } from '../utils/nestLife';
 import { nestGiftIcon, nestGiftId, nestRoomPrompt, readNestRoom } from '../utils/nestRoom';
+import { loadNestAssets, saveNestAssets, NestAssetError, type NestAssetLibrary, type CustomAsset } from '../utils/nestCustomAssets';
 import { nestApiIssue, requestNest, nestMemoryContext } from '../utils/nestApi';
 import { nestVisitPrompt, saveNestForecast } from '../utils/nestVisit';
 import { isChatPreviewMessage } from '../utils/chatMessageVisibility';
@@ -409,8 +410,12 @@ const RoomApp: React.FC = () => {
     const floorImg = useBlobRefUrl(char?.roomConfig?.floorImage);
 
     // Custom Item Library State (new: unified with visibility)
-    type CustomAsset = { id: string; name: string; image: string; defaultScale: number; description?: string; visibility: 'public' | 'character'; assignedCharIds?: string[]; itemType?: 'furniture' | 'rug' };
-    const [allCustomAssets, setAllCustomAssets] = useState<CustomAsset[]>([]);
+    const [assetLibrary, setAssetLibrary] = useState<NestAssetLibrary | null>(null);
+    const [assetError, setAssetError] = useState('');
+    const [assetRetry, setAssetRetry] = useState(0);
+    const [savingAssets, setSavingAssets] = useState(false);
+    const assetBusy = !assetLibrary || isBatchImporting || savingAssets;
+    const allCustomAssets = assetLibrary?.assets ?? [];
     const customAssets = useMemo(() => {
         if (!char) return allCustomAssets.filter(a => a.visibility === 'public');
         return allCustomAssets.filter(a => a.visibility === 'public' || (a.assignedCharIds && a.assignedCharIds.includes(char.id)));
@@ -453,41 +458,22 @@ const RoomApp: React.FC = () => {
         lastHistoryKeyRef.current = { key: '', t: 0 };
     }, [activeCharacterId]);
 
-    // Load custom assets from global DB (with migration from old format)
+    // 未读完或读失败时保持 null，避免把暂时显示的空列表写回素材库。
     useEffect(() => {
-        const loadAssets = async () => {
-            const dbData = await DB.getAsset('room_custom_assets_list');
-            const lsData = localStorage.getItem('room_custom_assets');
-            let assets: any[] = [];
-            if (dbData) {
-                try { assets = JSON.parse(dbData); } catch {}
-            } else if (lsData) {
-                try { assets = JSON.parse(lsData); localStorage.removeItem('room_custom_assets'); } catch {}
-            }
-            // 迁移旧格式：没有 id/visibility 的旧资产标记为公共
-            let needsSave = false;
-            const migrated = assets.map((a: any) => {
-                if (!a.id || !a.visibility) {
-                    needsSave = true;
-                    return { ...a, id: a.id || `asset_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, visibility: a.visibility || 'public' };
-                }
-                return a;
-            });
-            // 惰性迁移：把旧的 base64 图片存量转成 Blob，字段换成 blobref 令牌（省空间、脱离 JS 堆）。
-            // 单个 JSON 记录、无并发写者，安全。转换失败原样保留，不丢图。
-            for (const a of migrated) {
-                if (typeof a.image === 'string' && a.image.startsWith('data:')) {
-                    const ref = await migrateDataUrlToRef(a.image);
-                    if (isBlobRef(ref)) { a.image = ref; needsSave = true; }
-                }
-            }
-            if (needsSave && migrated.length > 0) {
-                await DB.saveAsset('room_custom_assets_list', JSON.stringify(migrated));
-            }
-            setAllCustomAssets(migrated);
-        };
-        loadAssets();
-    }, []);
+        let live = true;
+        loadNestAssets().then(library => {
+            if (!live) return;
+            setAssetLibrary(library);
+            if (library.warning) addToast(library.warning, 'info');
+        }, error => {
+            if (!live) return;
+            const message = error instanceof NestAssetError ? error.message
+                : '自定义素材读取或迁移失败，原数据已保留。请检查存储空间后重试。';
+            setAssetError(message);
+            addToast(message, 'error');
+        });
+        return () => { live = false; };
+    }, [assetRetry]);
 
     // Helper: Get Virtual "Day" (Reset at 6 AM)
     // 角色开了「自定义时区」就按 ta 自己的时间算这一天——房间是 ta 的房间，
@@ -927,24 +913,32 @@ const RoomApp: React.FC = () => {
         } 
     };
     
-    // Custom Item Save
-    // Helper: persist allCustomAssets to DB
+    // 写入期间房间可能重绘或已退出，不能用提交时捕获的旧布局覆盖后续改动。
+    const placeSavedItem = useRef<typeof addItem | null>(null);
+    useLayoutEffect(() => {
+        placeSavedItem.current = viewState === 'room' && roomOwner.current === char?.id ? addItem : null;
+        return () => { placeSavedItem.current = null; };
+    });
+
     const persistAssets = async (assets: CustomAsset[]) => {
-        setAllCustomAssets(assets);
-        await DB.saveAsset('room_custom_assets_list', JSON.stringify(assets));
+        if (!assetLibrary || savingAssets) return false;
+        setSavingAssets(true);
+        try {
+            setAssetLibrary(await saveNestAssets(assetLibrary, assets));
+            return true;
+        } catch (error) {
+            addToast(error instanceof NestAssetError ? error.message : '素材保存失败，请检查存储空间后重试。', 'error');
+            return false;
+        } finally {
+            setSavingAssets(false);
+        }
     };
 
     const saveCustomItem = async () => {
         const imageToUse = customItemUrl || customItemImage;
         if(!customItemName.trim() || !imageToUse) { addToast('请填写完整信息', 'error'); return; }
 
-        addItem({
-            name: customItemName,
-            image: imageToUse,
-            defaultScale: 1.0,
-            description: customItemDescription || undefined
-        }, customItemType);
-
+        const sequence = visitSequence.current;
         const newAsset: CustomAsset = {
             id: `asset_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             name: customItemName,
@@ -954,7 +948,9 @@ const RoomApp: React.FC = () => {
             visibility: 'public',
             itemType: customItemType,
         };
-        await persistAssets([...allCustomAssets, newAsset]);
+        if (!await persistAssets([...allCustomAssets, newAsset])) return;
+        if (sequence === visitSequence.current && placeSavedItem.current) placeSavedItem.current(newAsset, customItemType);
+        else addToast('素材已保存，可在家具超市中摆放。', 'success');
 
         setShowCustomModal(false);
         setCustomItemName('');
@@ -995,7 +991,7 @@ const RoomApp: React.FC = () => {
             assignedCharIds: editVisibility === 'character' ? editAssignedCharIds : undefined,
             itemType: editItemType,
         } : a);
-        await persistAssets(updated);
+        if (!await persistAssets(updated)) return;
         setEditingAsset(null);
         addToast('素材已更新', 'success');
     };
@@ -1003,7 +999,7 @@ const RoomApp: React.FC = () => {
     const deleteEditingAsset = async () => {
         if (!editingAsset) return;
         const filtered = allCustomAssets.filter(a => a.id !== editingAsset.id);
-        await persistAssets(filtered);
+        if (!await persistAssets(filtered)) return;
         setEditingAsset(null);
         addToast('素材已删除', 'success');
     };
@@ -1096,7 +1092,7 @@ const RoomApp: React.FC = () => {
     const handleBatchAssetImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
-        if (!files.length) return;
+        if (!files.length || assetBusy) return;
         setIsBatchImporting(true);
         const imported: CustomAsset[] = [];
         let failed = 0;
@@ -1114,7 +1110,9 @@ const RoomApp: React.FC = () => {
                 });
             } catch { failed++; }
         }
-        if (imported.length) await persistAssets([...allCustomAssets, ...imported]);
+        const saved = !imported.length || await persistAssets([...allCustomAssets, ...imported]);
+        setIsBatchImporting(false);
+        if (!saved) return;
         addToast(
             failed
                 ? `已导入 ${imported.length} 件素材，${failed} 件失败`
@@ -1122,7 +1120,6 @@ const RoomApp: React.FC = () => {
             failed ? 'info' : 'success'
         );
         trackEvent('批量导入家具素材');
-        setIsBatchImporting(false);
         if (imported.length) setShowLibrary(true);
     };
 
@@ -1537,6 +1534,15 @@ const RoomApp: React.FC = () => {
         ...ASSET_LIBRARY,
         custom: customAssets
     };
+    const assetStatus = !assetLibrary && (
+        <div role="status" className="mb-2 flex items-center gap-2 text-xs text-amber-700">
+            {assetError || '正在读取自定义素材…'}
+            {assetError && <button className="shrink-0 font-bold underline" onClick={() => {
+                setAssetError('');
+                setAssetRetry(n => n + 1);
+            }}>重试</button>}
+        </div>
+    );
 
     // Sully Check
     const isSully = char?.id === 'preset-sully-v2' || char?.name === 'Sully';
@@ -1794,10 +1800,10 @@ const RoomApp: React.FC = () => {
                             <div className="space-y-4">
                                 <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
                                     <button onClick={() => { setShowLibrary(true); trackEvent('打开家具超市'); }} className="flex flex-col items-center gap-1 shrink-0"><div className="w-12 h-12 bg-blue-500 rounded-xl flex items-center justify-center text-white shadow-md text-xl">+</div><span className="text-[10px] font-bold text-slate-500">家具库</span></button>
-                                    <button onClick={() => setShowCustomModal(true)} className="flex flex-col items-center gap-1 shrink-0"><div className="w-12 h-12 bg-purple-500 rounded-xl flex items-center justify-center text-white shadow-md"><Sparkle size={24} /></div><span className="text-[10px] font-bold text-slate-500">自定义</span></button>
+                                    <button onClick={() => setShowCustomModal(true)} disabled={assetBusy} className="flex flex-col items-center gap-1 shrink-0 disabled:opacity-50"><div className="w-12 h-12 bg-purple-500 rounded-xl flex items-center justify-center text-white shadow-md"><Sparkle size={24} /></div><span className="text-[10px] font-bold text-slate-500">自定义</span></button>
                                     <button onClick={() => setShowActorArtModal(true)} className="flex flex-col items-center gap-1 shrink-0"><div className="w-12 h-12 bg-pink-500 rounded-xl flex items-center justify-center text-white shadow-md"><Camera size={24} /></div><span className="text-[10px] font-bold text-slate-500">角色立绘</span></button>
                                     {/* 批量导入：一次选多张图，全部入库为自定义素材 */}
-                                    <button onClick={() => batchAssetInputRef.current?.click()} disabled={isBatchImporting} className="flex flex-col items-center gap-1 shrink-0 disabled:opacity-50"><div className="w-12 h-12 bg-fuchsia-500 rounded-xl flex items-center justify-center text-white shadow-md"><Images size={24} /></div><span className="text-[10px] font-bold text-slate-500">{isBatchImporting ? '导入中…' : '批量导入'}</span></button>
+                                    <button onClick={() => batchAssetInputRef.current?.click()} disabled={assetBusy} className="flex flex-col items-center gap-1 shrink-0 disabled:opacity-50"><div className="w-12 h-12 bg-fuchsia-500 rounded-xl flex items-center justify-center text-white shadow-md"><Images size={24} /></div><span className="text-[10px] font-bold text-slate-500">{isBatchImporting ? '导入中…' : '批量导入'}</span></button>
                                     <button onClick={() => wallInputRef.current?.click()} className="flex flex-col items-center gap-1 shrink-0"><div className="w-12 h-12 bg-slate-200 rounded-xl flex items-center justify-center text-slate-500 shadow-sm border border-slate-300"><Image size={24} /></div><span className="text-[10px] font-bold text-slate-500">换墙纸</span></button>
                                     <button onClick={() => floorInputRef.current?.click()} className="flex flex-col items-center gap-1 shrink-0"><div className="w-12 h-12 bg-slate-200 rounded-xl flex items-center justify-center shadow-sm border border-slate-300"><img src={twemojiUrl('1f9f1')} alt="brick" className="w-6 h-6" /></div><span className="text-[10px] font-bold text-slate-500">换地板</span></button>
                                     {/* Export Room Template Button */}
@@ -1813,6 +1819,7 @@ const RoomApp: React.FC = () => {
                                     <input type="file" ref={floorInputRef} className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'floor')} />
                                     <input type="file" ref={actorInputRef} className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, 'actor')} />
                                 </div>
+                                {assetStatus}
                                 <div><h4 className="text-[10px] font-bold text-slate-400 mb-2 uppercase">墙面预设</h4><div className="flex gap-2 overflow-x-auto no-scrollbar">{WALLPAPER_PRESETS.map((wp, i) => <button key={i} onClick={() => handleWallChange(wp.value)} className="w-10 h-10 rounded-lg shadow-sm border border-slate-200 shrink-0" style={{ background: wp.value }}></button>)}</div></div>
                                 <div><h4 className="text-[10px] font-bold text-slate-400 mb-2 uppercase">地板预设</h4><div className="flex gap-2 overflow-x-auto no-scrollbar">{FLOOR_PRESETS.map((fp, i) => <button key={i} onClick={() => handleFloorChange(fp.value)} className="w-10 h-10 rounded-lg shadow-sm border border-slate-200 shrink-0" style={{ background: fp.value }}></button>)}</div></div>
                             </div>
@@ -1830,9 +1837,10 @@ const RoomApp: React.FC = () => {
                 footer={<button onClick={() => setShowLibrary(false)} className="w-full py-3 bg-blue-500 text-white font-bold rounded-2xl text-xs">摆完了，关闭</button>}
             >
                 <div className="h-96 overflow-y-auto no-scrollbar">
+                    {assetStatus}
                     <div className="flex items-center justify-between gap-3 mb-4 bg-purple-50 border border-purple-100 rounded-xl px-3 py-2.5">
                         <p className="text-[10px] text-purple-500 leading-relaxed flex-1">点一下就摆进房间，可以连点批量摆放；自己的图可一次选多张批量入库。</p>
-                        <button onClick={() => batchAssetInputRef.current?.click()} disabled={isBatchImporting} className="shrink-0 px-3 py-2 bg-purple-500 text-white text-[10px] font-bold rounded-xl disabled:opacity-50 active:scale-95 transition-transform">{isBatchImporting ? '导入中…' : '＋批量导入'}</button>
+                        <button onClick={() => batchAssetInputRef.current?.click()} disabled={assetBusy} className="shrink-0 px-3 py-2 bg-purple-500 text-white text-[10px] font-bold rounded-xl disabled:opacity-50 active:scale-95 transition-transform">{isBatchImporting ? '导入中…' : '＋批量导入'}</button>
                     </div>
                     <div className="mb-6">
                         <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3 sticky top-0 bg-white py-2 z-10 flex justify-between">
@@ -1886,11 +1894,11 @@ const RoomApp: React.FC = () => {
             </Modal>
 
             {/* Custom Asset Edit Modal */}
-            <Modal isOpen={!!editingAsset} title="编辑家具" onClose={() => setEditingAsset(null)}
-                footer={<div className="flex gap-2 w-full"><button onClick={deleteEditingAsset} className="px-4 py-3 bg-red-50 text-red-500 rounded-2xl font-bold text-xs">删除</button><button onClick={saveEditingAsset} className="flex-1 py-3 bg-blue-500 text-white rounded-2xl font-bold text-xs">保存</button></div>}
+            <Modal isOpen={!!editingAsset} title="编辑家具" onClose={() => { if (!savingAssets) setEditingAsset(null); }}
+                footer={<div className="flex gap-2 w-full"><button disabled={assetBusy} onClick={deleteEditingAsset} className="px-4 py-3 bg-red-50 text-red-500 rounded-2xl font-bold text-xs disabled:opacity-50">删除</button><button disabled={assetBusy} onClick={saveEditingAsset} className="flex-1 py-3 bg-blue-500 text-white rounded-2xl font-bold text-xs disabled:opacity-50">保存</button></div>}
             >
                 {editingAsset && (
-                    <div className="space-y-3">
+                    <fieldset disabled={savingAssets} className="min-w-0 space-y-3">
                         <div className="flex gap-3 items-start">
                             <TokenImg value={editImage} className="w-14 h-14 object-contain rounded-lg bg-slate-100 border shrink-0" />
                             <div className="flex-1 space-y-2">
@@ -1943,13 +1951,13 @@ const RoomApp: React.FC = () => {
                                 {editAssignedCharIds.length === 0 && <p className="text-[9px] text-amber-500 mt-1">请至少选择一个角色</p>}
                             </div>
                         )}
-                    </div>
+                    </fieldset>
                 )}
             </Modal>
 
             {/* Custom Item Modal */}
-            <Modal isOpen={showCustomModal} title="自定义家具" onClose={() => setShowCustomModal(false)} footer={<button onClick={saveCustomItem} className="w-full py-3 bg-purple-500 text-white font-bold rounded-2xl">添加到房间</button>}>
-                <div className="space-y-4">
+            <Modal isOpen={showCustomModal} title="自定义家具" onClose={() => { if (!savingAssets) setShowCustomModal(false); }} footer={<button disabled={assetBusy} onClick={saveCustomItem} className="w-full py-3 bg-purple-500 text-white font-bold rounded-2xl disabled:opacity-50">{savingAssets ? '保存中…' : '添加到房间'}</button>}>
+                <fieldset disabled={savingAssets} className="min-w-0 space-y-4">
                     <div className="flex gap-4">
                         <div onClick={() => customItemInputRef.current?.click()} className="aspect-square w-24 bg-slate-100 rounded-2xl border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-purple-400 relative overflow-hidden shrink-0">
                             {customItemImage ? <TokenImg value={customItemImage} className="w-full h-full object-contain" /> : <span className="text-slate-400 text-xs">+ 上传</span>}
@@ -1979,7 +1987,7 @@ const RoomApp: React.FC = () => {
                         <input value={customItemDescription} onChange={e => setCustomItemDescription(e.target.value)} placeholder="例如: 一个很软的沙发，坐上去就陷进去了。" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-purple-500" />
                         <p className="text-[9px] text-slate-400 mt-1">这段描述会告诉 AI 这是什么，以及如何互动。</p>
                     </div>
-                </div>
+                </fieldset>
             </Modal>
 
             {/* Room Settings Modal */}

@@ -66,7 +66,7 @@ export async function vectorizeAndStore(
         );
 
         if (isDuplicate) {
-            console.log(`♻️ [VectorStore] Skipping duplicate memory: "${node.content.slice(0, 30)}..."`);
+            console.log(`♻️ [VectorStore] Skipping duplicate memory`);
             skipped++;
             continue;
         }

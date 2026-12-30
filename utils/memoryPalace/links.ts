@@ -6,6 +6,7 @@
  * - causal / person / metaphor: LLM 判断（每次封盒时对新记忆 vs Top-5 相似旧记忆做一次批量判断）
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { MemoryNode, MemoryLink, LinkType } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryLinkDB } from './db';
@@ -118,7 +119,7 @@ strength 范围 0.3-0.8。没有关联返回 []。只输出 JSON。`;
             }));
 
     } catch (err: any) {
-        console.warn('⚡ [Links] Batch deep link classification failed:', err.message);
+        console.warn('⚡ [Links] Batch deep link classification failed:', diagnosticError(err));
         return [];
     }
 }

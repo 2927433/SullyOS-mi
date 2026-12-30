@@ -212,7 +212,7 @@ export async function generateSlotTheater(
         const content = extractContent(data);
         const lines = parseTheaterLines(content);
         if (lines.length === 0) {
-            console.error('[Theater] Generation failed: 无法解析出演出行:', content.slice(0, 200));
+            console.error('[Theater] Generation failed: 无法解析出演出行:', { chars: content.length });
             return null;
         }
 
@@ -224,7 +224,7 @@ export async function generateSlotTheater(
         await DB.saveDailySchedule(updated);
         return updated;
     } catch (e) {
-        console.error('[Theater] Generation failed:', e);
+        console.error('[Theater] Generation failed:');
         return null;
     }
 }

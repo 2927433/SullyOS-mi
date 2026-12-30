@@ -8,6 +8,7 @@
  *
  * 私聊路径完全不感知本文件存在。
  */
+import { diagnosticError } from '../logPrivacy';
 import type { Message } from '../../types';
 import type { MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
@@ -159,7 +160,7 @@ ${buildGroupRulesBlock(groupName, memberNames, userLabel)}
         const parsed = safeParseJsonArray(reply);
 
         if (parsed.length === 0 && reply.trim().length > 0) {
-            console.warn(`🏰 [GroupExtraction] LLM 返回了内容但 JSON 解析为空数组。原始回复前200字: ${reply.slice(0, 200)}`);
+            console.warn(`🏰 [GroupExtraction] LLM 返回了内容但 JSON 解析为空数组。响应长度 ${reply.length} 字`);
         }
 
         const msgTimestamps = messages.map(m => m.timestamp).filter(t => t > 0);
@@ -183,7 +184,7 @@ ${buildGroupRulesBlock(groupName, memberNames, userLabel)}
         console.log(`🏰 [GroupExtraction] 从 ${messages.length} 条群消息提取 ${drafts.length} 条群记忆草稿`);
         return { drafts };
     } catch (err: any) {
-        console.warn(`❌ [GroupExtraction] 群记忆提取失败 (${messages.length} 条消息): ${err.message}`);
+        console.warn(`❌ [GroupExtraction] 群记忆提取失败 (${messages.length} 条消息): ${diagnosticError(err)}`);
         return { drafts: [] };
     }
 }

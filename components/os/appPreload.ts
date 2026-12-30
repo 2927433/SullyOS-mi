@@ -6,6 +6,7 @@ type PreloadConnection = {
 };
 
 type PreloadNavigator = {
+  onLine?: boolean;
   hardwareConcurrency?: number;
   deviceMemory?: number;
   connection?: PreloadConnection;
@@ -16,12 +17,45 @@ export const shouldUseIdleAppPreload = (
   nav: PreloadNavigator = navigator as Navigator & PreloadNavigator,
 ): boolean => {
   const connection = nav.connection;
-  if (connection?.saveData) return false;
+  if (nav.onLine === false || connection?.saveData) return false;
   if (connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') return false;
   if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 4) return false;
   if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 4) return false;
   return true;
 };
+
+// Store at most two app identifiers locally. Never persist character, profile or visit details.
+const RECENT_LIGHT_APPS = 'sully_recent_light_apps_v1';
+const lightApps = new Set<AppID>([
+  AppID.Meals, AppID.Agreement, AppID.PurchaseApproval, AppID.Monitor, AppID.Schedule,
+  AppID.Moments, AppID.Social, AppID.Journal, AppID.Preset, AppID.Songwriting,
+  AppID.Worldbook, AppID.Bank, AppID.Study,
+]);
+
+function recentLightApps(): AppID[] {
+  try {
+    const raw = localStorage.getItem(RECENT_LIGHT_APPS);
+    if (!raw || raw.length > 256) return [];
+    const ids: unknown = JSON.parse(raw);
+    if (!Array.isArray(ids)) return [];
+    return Array.from(new Set(ids.filter((id): id is AppID => lightApps.has(id)))).slice(0, 2);
+  } catch {
+    return [];
+  }
+}
+
+export function rememberLightApp(id: AppID): void {
+  if (!lightApps.has(id)) return;
+  const recent = recentLightApps();
+  if (recent[0] === id) return;
+  try {
+    localStorage.setItem(RECENT_LIGHT_APPS, JSON.stringify([id, ...recent.slice(0, 1)]));
+  } catch {
+    // A disabled or full store must not prevent opening an app.
+  }
+}
+
+export const idleAppIds = (): AppID[] => [AppID.Chat, AppID.Character, ...recentLightApps()];
 
 // AppID → 该 App 代码块的 import 工厂（路径相对本文件 components/os/）。
 // 与 PhoneShell 的 lazy 定义指向同一批模块；Vite 按模块 URL 去重，

@@ -1,4 +1,3 @@
-import * as bundledPdfJs from 'pdfjs-dist';
 import bundledPdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.js?url';
 
 type PdfTextItemLike = {
@@ -56,7 +55,7 @@ let pdfjsPromise: Promise<PdfJsLike> | null = null;
  */
 const loadPdfJs = async (): Promise<PdfJsLike> => {
     if (!pdfjsPromise) {
-        pdfjsPromise = Promise.resolve().then(() => {
+        pdfjsPromise = import('pdfjs-dist').then(bundledPdfJs => {
             const pdfjs = bundledPdfJs as unknown as PdfJsLike;
             if (!pdfjs?.getDocument) throw new Error('PDF.js 加载失败');
             if (pdfjs.GlobalWorkerOptions) pdfjs.GlobalWorkerOptions.workerSrc = bundledPdfWorkerSrc;

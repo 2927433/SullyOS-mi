@@ -207,7 +207,7 @@ const doInitialize = async (): Promise<void> => {
             console.log('[MCD-MCP] 工具清单:', cachedTools.map(t => t.name).join(', '));
         }
     } catch (e) {
-        console.warn('[MCD-MCP] tools/list 失败:', e);
+        console.warn('[MCD-MCP] tools/list 失败:');
     }
 
     initialized = true;
@@ -564,7 +564,7 @@ export const callMcdTool = async (toolName: string, args: Record<string, any> = 
                 }
                 return { success: true, data: finalData, rawText: fullText };
             }
-            console.warn(`🍔 [MCD-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}, 前 200 字: ${fullText.slice(0, 200)}`);
+            console.warn(`🍔 [MCD-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}`);
             // 实在挖不到 JSON 就当成纯文本
             return { success: true, data: fullText, rawText: fullText };
         }

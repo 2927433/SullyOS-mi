@@ -1,11 +1,34 @@
-import { describe, it, expect } from 'vitest';
-import { interactionGapNote, tzAwarenessNote, resolveCharTimeZone, tzShortLabel } from './timezone';
+import { describe, it, expect, vi } from 'vitest';
+import { interactionGapNote, nowInTimeZone, tzAwarenessNote, resolveCharTimeZone, tzShortLabel } from './timezone';
 import type { CharacterProfile } from '../types';
 
 const NOW = 1_700_000_000_000; // 固定 now，避免依赖系统时钟
 const min = (n: number) => NOW - n * 60_000;
 const hr = (n: number) => NOW - n * 3_600_000;
 const day = (n: number) => NOW - n * 86_400_000;
+
+describe('nowInTimeZone', () => {
+    it('同一时区复用格式器，跨角色、日期和夏令时仍按输入时刻换算', () => {
+        const format = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+        try {
+            const winter = new Date('2026-01-13T17:22:00Z');
+            const summer = new Date('2026-06-13T17:22:00Z');
+            expect(nowInTimeZone('America/New_York', winter).getHours()).toBe(12);
+            const tokyo = nowInTimeZone('Asia/Tokyo', winter);
+            expect([tokyo.getDate(), tokyo.getHours(), tokyo.getMinutes()]).toEqual([14, 2, 22]);
+            expect(nowInTimeZone('America/New_York', summer).getHours()).toBe(13);
+            expect(format.mock.instances[0]).toBe(format.mock.instances[2]);
+            expect(format.mock.instances[0]).not.toBe(format.mock.instances[1]);
+        } finally {
+            format.mockRestore();
+        }
+    });
+    it('未设置或无效时区沿用当前传入的设备时间', () => {
+        const base = new Date(NOW);
+        expect(nowInTimeZone(undefined, base)).toBe(base);
+        expect(nowInTimeZone('Invalid/Zone', base)).toBe(base);
+    });
+});
 
 describe('interactionGapNote', () => {
     it('lastTs 为空 → 空串（不注入）', () => {

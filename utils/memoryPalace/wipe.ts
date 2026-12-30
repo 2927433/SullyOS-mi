@@ -8,6 +8,7 @@
  *  - 开发/测试重置
  */
 
+import { diagnosticError } from '../logPrivacy';
 import { openDB } from '../db';
 import type { RemoteVectorConfig } from './types';
 import { bm25Index } from './bm25Index';
@@ -133,12 +134,12 @@ async function clearRemoteVectors(config: RemoteVectorConfig): Promise<number> {
             headers,
         });
         if (!delRes.ok) {
-            console.warn(`🗑️ [Wipe] 远程删除返回 ${delRes.status}: ${await delRes.text().catch(() => '')}`);
+            console.warn(`🗑️ [Wipe] 远程删除返回 ${delRes.status}`);
             return 0;
         }
         return total;
     } catch (e: any) {
-        console.warn(`🗑️ [Wipe] 远程删除异常: ${e?.message || e}`);
+        console.warn(`🗑️ [Wipe] 远程删除异常: ${diagnosticError(e)}`);
         return 0;
     }
 }

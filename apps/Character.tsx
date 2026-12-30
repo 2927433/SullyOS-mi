@@ -588,7 +588,7 @@ const Character: React.FC = () => {
               const msg = data?.choices?.[0]?.message;
               const rawContent = typeof msg?.content === 'string' ? msg.content : '';
               const finishReason = data?.choices?.[0]?.finish_reason;
-              console.warn(`🧠 [Refine ${year}-${month}] 模型返回空: dt=${dt}ms finish=${finishReason} content.length=${rawContent.length} preview=${rawContent.slice(0, 120)} usage=`, data?.usage);
+              console.warn(`🧠 [Refine ${year}-${month}] 模型返回空: dt=${dt}ms finish=${finishReason} content.length=${rawContent.length}`);
               addToast(`精炼失败: 模型返回为空 (${dt}ms, finish=${finishReason || 'n/a'})，详情见控制台`, 'error');
               return;
           }
@@ -731,7 +731,7 @@ const Character: React.FC = () => {
           });
           addToast(result === 'shared' ? '已打开记忆档案分享面板' : '记忆档案已导出', 'success');
       } catch (error) {
-          console.error('Memory export failed', error);
+          console.error('Memory export failed');
           addToast('文件导出失败，请直接复制文本', 'error');
       }
   };

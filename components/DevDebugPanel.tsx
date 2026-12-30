@@ -268,8 +268,13 @@ const DevDebugPanel: React.FC = () => {
             setBlobGcRunning(false);
         }
     };
+    const prepareLogExport = () => {
+        const hasDetail = flags.exposeLogDetail && readDevDebugLog().some(entry => entry.collapsed === false);
+        if (hasDetail && !window.confirm('日志可能包含聊天、记忆和模型回复原文。确定导出完整内容吗？如只需摘要，请取消并关闭「记录完整内容」。')) return '';
+        return formatDevDebugLog(undefined, hasDetail);
+    };
     const copyLog = async () => {
-        const text = formatDevDebugLog();
+        const text = prepareLogExport();
         if (!text) return;
         await navigator.clipboard.writeText(text);
         setCopied(true);
@@ -277,7 +282,7 @@ const DevDebugPanel: React.FC = () => {
         window.setTimeout(() => setCopied(false), 1200);
     };
     const downloadLog = async () => {
-        const text = formatDevDebugLog();
+        const text = prepareLogExport();
         if (!text) return;
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const result = await shareOrDownloadFile({
@@ -506,7 +511,7 @@ const DevDebugPanel: React.FC = () => {
                                 <div className="h-px bg-white/10" />
                                 <ToggleRow
                                     title="记录完整内容"
-                                    detail="只对新条目生效"
+                                    detail="开启后新日志可能保存聊天、记忆和模型回复原文。关闭后仅导出摘要，清空日志可删除已录内容。"
                                     checked={flags.exposeLogDetail}
                                     onChange={(checked) => updateFlag('exposeLogDetail', checked)}
                                 />

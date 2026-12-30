@@ -9,6 +9,7 @@ import { announceChatGen, CHAT_GEN_EVENTS } from './chatGenEvents';
 import { DB } from './db';
 import { MEAL_BOOK_KEY } from './meals';
 import { extractSparkFriends, refreshSpark, sparkDue } from './sparkEngine';
+import { sparkMaterials } from './sparkWorld';
 import { autoSparkPictures } from './sparkPictures';
 import { actSpark, publishSpark, readSparkData, saveSparkConfig } from './sparkStore';
 import type { SparkAccount, SparkConfig } from './sparkTypes';
@@ -67,6 +68,15 @@ beforeEach(async () => {
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+it('keeps public sentences and drops complete private clauses on mixed lines',async () => {
+    const {clean}=sparkMaterials(char,user,{...(await space()).config,world:{secrets:'夜鹰'}});
+    expect(clean('画画。真名是纸鸢，住在河边；散步！夜鹰在东岸？喝茶。')).toBe('画画。 散步！ 喝茶。');
+    expect(clean('Public.  Secret note, unsafe!Still private?\tOutside.  All good!')).toBe('Public. Outside. All good!');
+    expect(clean('公开。{{user}}喝茶；散步! 小草去花店。\r\nNext!  Public.')).toBe('公开。 散步!\nNext!  Public.');
+    expect(clean('夜鹰出门;日落。 晚霞。')).toBe('日落。  晚霞。');
+    expect(network).not.toHaveBeenCalled();
 });
 
 it('builds a single scoped request and persists posts, photos, threads, likes, follows, Story and poll together',async () => {

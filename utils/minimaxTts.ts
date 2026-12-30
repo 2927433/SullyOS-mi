@@ -522,7 +522,7 @@ export async function synthesizeSpeechDetailed(
   const audio = data?.data?.audio;
   if (typeof audio !== 'string' || !audio.trim()) {
     // Log full response for debugging
-    console.error('[TTS] No audio in response:', JSON.stringify(data).slice(0, 500));
+    console.error('[TTS] No audio in response');
     throw new Error('TTS 返回无音频数据');
   }
 
@@ -533,7 +533,7 @@ export async function synthesizeSpeechDetailed(
     } catch (e) {
       // fetch() may fail due to CORS when hitting MiniMax CDN directly;
       // return the raw URL so <audio src=...> can load it without CORS.
-      console.warn('[TTS] fetchRemoteAudioBlob failed, returning remote URL directly', (e as any)?.message || e);
+      console.warn('[TTS] fetchRemoteAudioBlob failed, returning remote URL directly');
       return { url: audio.trim(), blob: null };
     }
   } else {

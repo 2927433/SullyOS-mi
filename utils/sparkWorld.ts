@@ -29,8 +29,11 @@ export function sparkMaterials(char:CharacterProfile, user:UserProfile, config:S
         const safe = (s:string) => !blocked(s) && !(user.name && s.includes(user.name)) && !/\{\{\s*user\s*\}\}/i.test(s);
         // Keep an unrelated public sentence on a mixed line. Never split a
         // private sentence on commas or send the rest of its identity mapping.
+        // Each line is newline-free, so a temporary newline can mark a break
+        // without losing punctuation or consuming spaces after Chinese marks.
         return raw.split(/\r?\n/).map(line => safe(line) ? line :
-            line.split(/(?<=[。！？；;])|(?<=[.!?])\s+/).filter(safe).join(' ')).join('\n').trim();
+            line.replace(/[。！？；;](?!$)|[.!?]\s+/g, mark => mark[0]+'\n')
+                .split('\n').filter(safe).join(' ')).join('\n').trim();
     };
     const expand = (value:string) => expandWorldbookMacros(value, name, '机主');
     const system = expand(clean(char.systemPrompt));

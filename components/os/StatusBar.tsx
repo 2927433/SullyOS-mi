@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import Modal from './Modal';
 import { resolveStatusBarMode } from '../../utils/iosStandalone';
+import { formatSystemLogsForCopy } from '../../utils/applicationConsole';
 import { NETWORK_SELF_CHECK_STEPS } from '../../utils/networkFailureDiagnosis';
 
 // TypeScript definition for Web Battery API
@@ -140,7 +141,7 @@ const StatusBar: React.FC = () => {
           onClose={() => setShowLogModal(false)}
           footer={
               <div className="flex gap-2 w-full">
-                  <button onClick={() => { navigator.clipboard.writeText(JSON.stringify(systemLogs, null, 2)); }} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">复制 JSON</button>
+                  <button onClick={() => { navigator.clipboard.writeText(formatSystemLogsForCopy(systemLogs)); }} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">复制诊断摘要</button>
                   <button onClick={clearLogs} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-xl shadow-lg shadow-red-200">清空日志</button>
               </div>
           }

@@ -5,7 +5,7 @@ import {DB} from './db';
 import {blankTask, changeMonth, eventsOn, monthGrid, onDay, prepareTask, taskFromChat, writePact} from './pactBook';
 import {pactApi, savePactPreset, writePactLetter} from './pactLetters';
 import {photoFile, resetPactPicture} from './pactPicture';
-import {parsePactDate} from './pactDate';
+import {hasAmbiguousPactDate, parsePactDate} from './pactDate';
 import {taskVisibleTo} from './sharedTasks';
 
 vi.mock('./context',()=>({ContextBuilder:{buildCharacterRequest:vi.fn(async (_who, messages)=>messages)}}));
@@ -27,6 +27,19 @@ beforeEach(async ()=>{
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();savePactPreset('');});
 
 describe('时光契约手帐',()=>{
+    it('保留日期和时刻的数字边界，跳过编号、版本号和过长的小时数字',()=>{
+        const now=new Date(message.timestamp);
+        expect(parsePactDate('订在２０２７年１月２号下午三点一刻',now)).toEqual({date:'2027-01-02',time:'15:15'});
+        expect(parsePactDate('编号123-45，版本1.2/3，编号123:45，明早九点',now))
+            .toEqual({date:'2027-01-01',time:'09:00'});
+        expect(parsePactDate('1/2 08:30',now)).toEqual({date:'2027-01-02',time:'08:30'});
+    });
+    it('两个相邻日期或两个相邻时刻也有歧义，不自动填入契约',()=>{
+        for(const text of ['1月2日3月4日','1/2号3/4','三点半四点半','下午3点一刻4点','明天1月2日','周一周二']){
+            expect(hasAmbiguousPactDate(text),text).toBe(true);
+            expect(parsePactDate(text,new Date(message.timestamp)),text).toStrictEqual({});
+        }
+    });
     it('新建仅自己，长按只给当时的角色，时间以消息发送日为准',()=>{
         const t=prepareTask({...blankTask(date),title:'  复习  '},[a,b]);
         expect(t.title).toBe('复习');

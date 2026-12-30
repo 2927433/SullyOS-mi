@@ -714,7 +714,7 @@ const processInboxMessageWithPostProcessing = async (
       // push 路径 deliberately 静默 toast — 避免在用户没在 chat 这个角色时狂弹 toast。
       // 如果真要给用户可见反馈, 应该走 'active-msg-received' 那条线 (toast / 未读 / 通知)。
       addToast: (msg: string, type: 'info' | 'success' | 'error') => {
-        console.log('[push:toast]', type, msg);
+        console.log('[push:toast]', type, { chars: msg.length });
       },
       // 日程改动没落地是个例外：角色的消息里已经写着「那我今晚不睡了」，日程卡却纹丝
       // 不动，用户看到的是两边对不上而没有任何解释。走 active-msg-process-failed——

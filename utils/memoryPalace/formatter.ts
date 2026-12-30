@@ -35,8 +35,6 @@ interface RenderItem {
     createdAt: number;
     /** 重要性（用于次级排序） */
     importance: number;
-    /** 调试日志用 */
-    debugLabel: string;
     /** 实际落到 prompt 里的 memoryId 列表（事件盒会展开成 summary + 活节点） */
     sourceIds: string[];
 }
@@ -68,8 +66,7 @@ export async function expandAndFormat(
     if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
 
     // 1. 按 eventBoxId 去重分组（同一 box 多次命中合并；保留命中里最高分作 box 分）
-    //    boxItem: { boxId, topScore, hitNodeIds[] }
-    const boxHits = new Map<string, { topScore: number; hitNodeIds: Set<string>; sample: ScoredMemory; guaranteed: boolean }>();
+    const boxHits = new Map<string, { topScore: number; sample: ScoredMemory; guaranteed: boolean }>();
     const standaloneItems: ScoredMemory[] = [];
 
     for (const r of results) {
@@ -82,13 +79,11 @@ export async function expandAndFormat(
             if (!cur) {
                 boxHits.set(ebId, {
                     topScore: r.finalScore,
-                    hitNodeIds: new Set([r.node.id]),
                     sample: r,
                     guaranteed: r.recallGuarantee === 'explicit_entity',
                 });
             } else {
                 if (r.finalScore > cur.topScore) cur.topScore = r.finalScore;
-                cur.hitNodeIds.add(r.node.id);
                 if (r.recallGuarantee === 'explicit_entity') cur.guaranteed = true;
             }
         } else {
@@ -122,7 +117,6 @@ export async function expandAndFormat(
         return b.createdAt - a.createdAt;
     });
     const finalItems = renderItems.slice(0, MAX_OUTPUT_ITEMS);
-    const cutItems = renderItems.slice(MAX_OUTPUT_ITEMS);
 
     // ── 召回回执：把这次实际注入 prompt 的 memoryId 落到 localStorage ──
     // 用途见 ./recallReceipts.ts。便利贴也算注入（用户对某条便利贴可能纠正）。
@@ -134,66 +128,8 @@ export async function expandAndFormat(
         recordRecallReceipt(charId, injectedIds);
     } catch (e) {
         // 回执只是 extraction 阶段的辅助，写失败不影响本次召回输出
-        console.warn('🏰 [MemoryPalace] recordRecallReceipt failed:', e);
+        console.warn('🏰 [MemoryPalace] recordRecallReceipt failed');
     }
-
-    // ─── 调试：打印最终注入 prompt 的完整列表 ─────────────
-    //
-    // 打开控制台展开这个 group，能看到：
-    //  - 每条的 rank / score / 所属房间 / 完整文字 / 字数
-    //  - 是独立记忆还是事件盒（盒子会打印 summary + 所有活节点完整内容，
-    //    验证盒内成员有没有真的一起出来）
-    //  - 被截断的 item 也会列出来（标 ✂️），方便判断是不是应该注入的事件盒被挤掉了
-    const finalTotalChars = finalItems.reduce((s, it) => s + it.body.length, 0);
-    const pinnedTotalChars = pinnedNodes.reduce((s, n) => s + n.content.length, 0);
-    console.groupCollapsed(
-        `🏰 [MemoryPalace] 最终注入 prompt：${finalItems.length} 条 · ${finalTotalChars} 字`
-        + `（便利贴 ${pinnedNodes.length}/${pinnedTotalChars}字 | 盒子 ${boxHits.size} | 独立 ${standaloneItems.length}`
-        + `${cutItems.length > 0 ? ` | ✂️ cut ${cutItems.length}` : ''}）`
-    );
-    if (pinnedNodes.length > 0) {
-        console.groupCollapsed(`📌 便利贴置顶（不占 ${MAX_OUTPUT_ITEMS} 条名额）${pinnedNodes.length} 条 · ${pinnedTotalChars} 字`);
-        for (const p of pinnedNodes) {
-            const daysLeft = Math.ceil((p.pinnedUntil! - now) / (24 * 60 * 60 * 1000));
-            console.log(
-                `📌 [${p.room}] 剩余 ${daysLeft} 天 · ${p.content.length} 字\n${p.content}`
-            );
-        }
-        console.groupEnd();
-    }
-    finalItems.forEach((it, i) => {
-        const isBox = it.debugLabel.startsWith('box ');
-        const scoreStr = it.score.toFixed(3);
-        const chars = it.body.length;
-        if (isBox) {
-            // 从 boxHits 里找到具体是哪个盒子 + 命中了几条
-            const boxId = it.debugLabel.slice(4).split(' ')[0];
-            const hit = boxHits.get(boxId);
-            const hitCount = hit?.hitNodeIds.size ?? 0;
-            const meta = it.debugLabel.slice(4 + boxId.length + 1); // "(N live + summary)"
-            console.log(
-                `#${i + 1} [${it.room}] score=${scoreStr}`
-                + ` 📦 ${boxId} ${meta} · 命中 ${hitCount} 条 · ${chars} 字\n${it.body}`
-            );
-        } else {
-            const nodeId = it.debugLabel.slice(4); // "mem xxx" → "xxx"
-            console.log(
-                `#${i + 1} [${it.room}] score=${scoreStr}`
-                + ` 🔹 独立 ${nodeId} · ${chars} 字\n${it.body}`
-            );
-        }
-    });
-    if (cutItems.length > 0) {
-        console.groupCollapsed(`✂️ 被截断的 ${cutItems.length} 条（排在 15 名之外，不注入）`);
-        cutItems.forEach((it, i) => {
-            console.log(
-                `#${MAX_OUTPUT_ITEMS + i + 1} [${it.room}] score=${it.score.toFixed(3)}`
-                + ` ${it.debugLabel.startsWith('box ') ? '📦' : '🔹'} ${it.debugLabel} · ${it.body.length} 字`
-            );
-        });
-        console.groupEnd();
-    }
-    console.groupEnd();
 
     // 4. 按房间分组渲染
     let output = `### 记忆宫殿 (Memory Palace)\n`;
@@ -247,7 +183,7 @@ export async function expandAndFormat(
     }
 
     const trimmed = output.trim();
-    console.log(`🏰 [MemoryPalace] 本次召回 ${finalItems.length} 条 (${boxHits.size} 个 box + ${standaloneItems.length} 条独立)，${trimmed.length} 字`);
+    console.log(`🏰 [MemoryPalace] 本次召回 ${finalItems.length} 条 (${boxHits.size} 个 box + ${standaloneItems.length} 条独立)，截断 ${renderItems.length - finalItems.length} 条，${trimmed.length} 字`);
     return trimmed;
 }
 
@@ -264,7 +200,6 @@ function buildStandaloneItem(r: ScoredMemory, now: number): RenderItem {
         body,
         createdAt: node.createdAt,
         importance: node.importance,
-        debugLabel: `mem ${node.id}`,
         sourceIds: [node.id],
     };
 }
@@ -334,7 +269,6 @@ async function buildBoxItem(
         body: body.trimEnd(),
         createdAt,
         importance,
-        debugLabel: `box ${box.id} (${liveNodes.length} live${summary ? ' + summary' : ''})`,
         sourceIds,
     };
 }

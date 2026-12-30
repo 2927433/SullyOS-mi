@@ -198,7 +198,9 @@ describe('其余打脏入口接线', () => {
     const src = read('../components/lifeRecord/LifeRecordPanel.tsx');
     const reload = sliceBetween(src, 'const reload = async', 'useEffect(() => { reload(');
     expect(reload).toContain('if (mutated) markAmsgStateDirtyForAll(');
-    expect(src, '首次加载只是读库，不该把所有角色的快照都推一遍').toContain('useEffect(() => { reload(false); }, []);');
+    const initialEffect = sliceBetween(src, 'useEffect(() => { reload(', '}, []);');
+    expect(initialEffect.match(/reload\(false\)/g), '首次加载和快捷指令通知都只读库').toHaveLength(2);
+    expect(initialEffect).not.toMatch(/reload\((?!false\))/);
   });
 
   it('ValentineEvent：节日事件消息落库后打脏', () => {

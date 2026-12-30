@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, DownloadSimple, FloppyDisk, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
+import { shareOrDownloadBlob } from '../utils/shareExport';
 import { useOS } from '../context/OSContext';
 import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
 import { consumePenPresetTarget } from '../utils/penPresets';
@@ -36,16 +37,6 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
-
-const downloadText = (filename: string, text: string) => {
-    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
 
 const PresetApp: React.FC = () => {
     const { closeApp, characters, activeCharacterId, addToast } = useOS();
@@ -181,8 +172,12 @@ const PresetApp: React.FC = () => {
     const handleExport = async () => {
         try {
             const payload = await exportPromptPresets();
-            downloadText('sullyos-prompt-presets.json', serializePromptPresets(payload));
-            addToast('预设已导出', 'success');
+            const result = await shareOrDownloadBlob({
+                blob: new Blob([serializePromptPresets(payload)], { type: 'application/json;charset=utf-8' }),
+                fileName: 'sullyos-prompt-presets.json',
+                preferDownloadOnWeb: true,
+            });
+            if (result !== 'cancelled') addToast('预设已导出', 'success');
         } catch (error) {
             console.error('[PresetApp] export failed', error);
             addToast('预设导出失败', 'error');

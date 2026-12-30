@@ -104,7 +104,8 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
 import { formatBytes } from '../utils/format';
 import { isEmotionEvalSkipped } from '../utils/devDebug';
-import { isBenignApplicationConsoleMessage } from '../utils/applicationConsole';
+import { diagnosticError, diagnosticMethod, diagnosticUrl } from '../utils/logPrivacy';
+import { isBenignApplicationConsoleMessage, summarizeApplicationError } from '../utils/applicationConsole';
 
 import { initLocalStorageMirror } from '../utils/lsMirror';
 import { cleanupInstantPushLegacyData } from '../utils/instantPushLegacyCleanup';
@@ -1315,42 +1316,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }
               }
 
-              if (!response.ok) {
-                  // Only log if it's likely an API call (contains chat/completions or models)
-                  if (urlStr.includes('/chat/completions') || urlStr.includes('/models')) {
-                      try {
-                          const clone = response.clone();
-                          const text = await clone.text();
-                          // 把发出去的请求体摘要也记上 —— 排查"只有点单(带工具)报错"必须看到 model/参数/tools/消息结构
-                          let reqSummary = '';
-                          try {
-                              const b = (sendArgs[1] as any)?.body;
-                              if (typeof b === 'string') {
-                                  const j = JSON.parse(b);
-                                  const toolNames = Array.isArray(j.tools) ? j.tools.map((t: any) => t?.function?.name).filter(Boolean) : [];
-                                  const roles = Array.isArray(j.messages) ? j.messages.map((m: any) => m.role + (m.tool_calls ? '(tool_calls)' : '')).join(',') : '';
-                                  reqSummary = `\n--- Request ---\nmodel: ${j.model}\ntemperature: ${j.temperature} | top_p: ${j.top_p} | reasoning_effort: ${j.reasoning_effort} | thinking: ${j.thinking ? 'on' : 'off'}\ntools(${toolNames.length}): ${toolNames.join(', ')}\nmessages(${(j.messages || []).length}) roles: ${roles}`;
-                              }
-                          } catch { /* 解析不了就算了 */ }
-                          setSystemLogs(prev => [{
-                              id: `log-${Date.now()}`,
-                              timestamp: Date.now(),
-                              type: 'network',
-                              source: 'API Request',
-                              message: `HTTP ${response.status} Error`,
-                              detail: `URL: ${urlStr}\nResponse: ${text.substring(0, 500)}${reqSummary}`
-                          }, ...prev.slice(0, 49)]); // Keep last 50
-                      } catch (e) {
-                          setSystemLogs(prev => [{
-                              id: `log-${Date.now()}`,
-                              timestamp: Date.now(),
-                              type: 'network',
-                              source: 'API Request',
-                              message: `HTTP ${response.status} (Unreadable Body)`,
-                              detail: `URL: ${urlStr}`
-                          }, ...prev.slice(0, 49)]);
-                      }
-                  }
+              if (!response.ok && (urlStr.includes('/chat/completions') || urlStr.includes('/models'))) {
+                  // 只记录结构，不再为日志额外克隆/读取可能回显消息和凭据的错误响应。
+                  const summary = summarizeFetchRequestBody((sendArgs[1] as RequestInit | undefined)?.body);
+                  const detail = `URL: ${diagnosticUrl(urlStr)}` + (summary ? `\n请求体摘要: ${JSON.stringify(summary)}` : '');
+                  setSystemLogs(prev => [{
+                      id: `log-${Date.now()}`,
+                      timestamp: Date.now(),
+                      type: 'network',
+                      source: 'API Request',
+                      message: `HTTP ${response.status} Error`,
+                      detail,
+                  }, ...prev.slice(0, 49)]);
               }
               return response;
           } catch (err: any) {
@@ -1384,7 +1361,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       timestamp: Date.now(),
                       type: 'network',
                       source: 'Network',
-                      message: err.message || 'Fetch Failed',
+                      message: `Fetch Failed · ${diagnosticError(err)}`,
                       detail: baseDetail,
                   }, ...prev.slice(0, 49)]);
 
@@ -1392,7 +1369,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   if (shouldProbeReachability(classifyFetchFailure({ url: urlStr, error: err }))) {
                       void (async () => {
                           const verdict = await probeOriginReachability(urlStr, originalFetch);
-                          const line = describeReachabilityProbe(verdict, parseTargetUrl(urlStr).host, method);
+                          const line = describeReachabilityProbe(verdict, parseTargetUrl(urlStr).host, diagnosticMethod(method));
                           if (!line) return;
                           setSystemLogs(prev => prev.map(log => (
                               log.id === logId ? { ...log, detail: `${log.detail || ''}\n${line}` } : log
@@ -1420,7 +1397,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
       const originalConsoleError = console.error;
       console.error = (...args) => {
-          const msg = args.map(a => (a instanceof Error ? a.message : String(a))).join(' ');
+          const msg = args.map(a => a instanceof Error ? a.message : typeof a === 'string' ? a : '').join(' ');
           // MediaPipe/TFLite 把这条成功初始化信息写到了 stderr，浏览器因而走
           // console.error；改回 info，避免系统日志把“CPU 加速创建成功”报成红色错误。
           if (isBenignApplicationConsoleMessage(msg)) {
@@ -1428,24 +1405,15 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               return;
           }
           originalConsoleError(...args);
-          // detail 只有真拿到堆栈才用堆栈，否则回退完整 msg。
-          // 旧写法 `args.map(a => a instanceof Error ? a.stack : '').join('\n')`
-          // 对「多个非 Error 参数」会产出 "\n"（truthy），把回退短路掉——
-          // 日志面板里只剩被 100 字截断的 message（排查 Embedding 400 这类
-          // 长响应时，关键的服务商完整响应体全丢，detail 只有一个换行符）。
-          const stacks = args
-              .filter((a): a is Error => a instanceof Error)
-              .map(a => a.stack || '')
-              .filter(Boolean)
-              .join('\n');
           if (msg.includes('Warning:')) return;
+          // 异常原文、URL 和堆栈可能包含请求体，不写入系统调试终端。
+          const summary = summarizeApplicationError(args);
           setSystemLogs(prev => [{
               id: `log-${Date.now()}-${Math.random()}`,
               timestamp: Date.now(),
               type: 'error',
               source: 'Application',
-              message: msg.substring(0, 100),
-              detail: stacks || msg
+              message: summary,
           }, ...prev.slice(0, 49)]);
       };
   }, []);
@@ -2335,7 +2303,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           if (char.proactiveConfig && !char.proactiveConfig.enabled) {
               drainQueuedProactive();
-              console.log(`🔕 [Proactive/Global] Skipped for ${char.name}: disabled`);
+              console.log(`🔕 [Proactive/Global] Skipped: disabled`);
               return;
           }
 
@@ -2344,7 +2312,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // lastFire 已在调度层记录，下个周期会重新评估。
           if (activeAppRef.current === AppID.Date && activeCharIdScheduleRef.current === charId) {
               drainQueuedProactive();
-              console.log(`🔕 [Proactive/Global] Skipped for ${char.name}: 正在见面 (DateApp active)`);
+              console.log(`🔕 [Proactive/Global] Skipped: 正在见面 (DateApp active)`);
               return;
           }
 
@@ -2354,7 +2322,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if ((activeAppRef.current === AppID.Call && activeCharIdScheduleRef.current === charId)
               || suspendedCallRef.current?.charId === charId) {
               drainQueuedProactive();
-              console.log(`🔕 [Proactive/Global] Skipped for ${char.name}: 正在通话 (CallApp active)`);
+              console.log(`🔕 [Proactive/Global] Skipped: 正在通话 (CallApp active)`);
               return;
           }
 
@@ -2367,7 +2335,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           proactiveRunningRef.current = true;
           setProactiveComposingChars(prev => prev[charId] ? prev : { ...prev, [charId]: true });
-          console.log(`🔔 [Proactive/Global] Trigger fired for ${char.name}`);
+          console.log(`🔔 [Proactive/Global] Trigger fired`);
 
           try {
               // All 1.0 timers and catch-up paths converge here. Do not save a hint or call the API during rest.
@@ -2561,7 +2529,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           if (blk.textPreview) savedPreviewChunks.push(blk.textPreview);
                           offset += 1;
                       } catch (e) {
-                          console.error('[Proactive/HTML] 落库 html_card 失败', e);
+                          console.error('[Proactive/HTML] 落库 html_card 失败', diagnosticError(e));
                       }
                   }
                   aiContent = cleanedContent;
@@ -2729,7 +2697,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }));
               }
           } catch (err) {
-              console.error(`[Proactive/Global] Error for ${char.name}:`, err);
+              console.error(`[Proactive/Global] Error:`, diagnosticError(err));
           } finally {
               proactiveRunningRef.current = false;
               setProactiveComposingChars(prev => {
@@ -2782,7 +2750,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 没书没歌、房间被别人占着这些都不算账，只有真的没调通模型才记一笔失败
               outcome = result.ok ? 'ok' : (result.reason === 'api-error' ? 'failed' : 'skipped');
           } catch (e) {
-              console.error('[VRWorld] runVR error', e);
+              console.error('[VRWorld] runVR error', diagnosticError(e));
               outcome = 'failed';
           }
 
@@ -2830,7 +2798,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   trigger,
               });
           } catch (e) {
-              console.error('[WorldHome] runWorld error', e);
+              console.error('[WorldHome] runWorld error', diagnosticError(e));
           }
       };
       WorldScheduler.onTrigger((worldId, trigger) => { void runWorld(worldId, trigger); });
@@ -2864,7 +2832,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   addToast(result.reason === 'not-latest' ? '已有新的观测，请刷新后重演最新一段' : result.reason === 'archived' ? '这一段已结卷归档，不能单独重演' : '重演未保存，原记录已保留，请重试', 'error');
               }
           } catch (err) {
-              console.error('[WorldHome] reroll error', err);
+              console.error('[WorldHome] reroll error', diagnosticError(err));
           }
       };
       window.addEventListener('world-reroll-request', onRerollRequest as EventListener);
@@ -3366,7 +3334,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         // markDirty 内部自带「没开 2.0 / 没挂 AI 任务就 return」的门，普通角色零成本。
         DB.saveCharacter(target).then(() => {
           void processHomeMemoryAfterSave(before, target, memoryPalaceConfigRef.current, apiConfig, userProfile?.name || '').catch(error => {
-            console.error('[Home3D MemoryPalace] 后台处理失败', error);
+            console.error('[Home3D MemoryPalace] 后台处理失败', diagnosticError(error));
             addToast('家园记忆整理失败', 'error');
           });
           markAmsgStateDirty({ char: target, userProfile, groups, realtimeConfig });

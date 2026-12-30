@@ -3,6 +3,7 @@
  * Real-time Context Manager - Give AI characters awareness of the real world
  */
 
+import { diagnosticError } from './logPrivacy';
 import { safeResponseJson } from './safeApi';
 import { DB } from './db';
 import { getProxyWorkerUrl } from './proxyWorker';
@@ -257,8 +258,7 @@ export const RealtimeContextManager = {
             });
 
             if (!response.ok) {
-                const errorText = await response.text();
-                console.error('Brave API error:', response.status, errorText);
+                console.error('Brave API error:', response.status);
                 return [];
             }
 
@@ -274,7 +274,7 @@ export const RealtimeContextManager = {
             }
             return [];
         } catch (e) {
-            console.error('Brave Search failed:', e);
+            console.error('Brave Search failed:', diagnosticError(e));
             return [];
         }
     },
@@ -449,7 +449,6 @@ export const RealtimeContextManager = {
             if (typeof console.table === 'function') {
                 console.table(picks.map((n, i) => ({ '#': i + 1, 平台: n.source || '', 标题: n.title, 简介: n.desc || '—' })));
             }
-            console.log(fullContext);
             console.groupEnd();
         } catch { /* 探针不影响主流程 */ }
 
@@ -640,7 +639,7 @@ export const NotionManager = {
             const text = await response.text();
 
             if (!response.ok) {
-                console.error('Query diaries failed:', response.status, text);
+                console.error('Query diaries failed:', response.status);
                 return { success: false, entries: [], message: `查询失败: ${response.status}` };
             }
 
@@ -664,7 +663,7 @@ export const NotionManager = {
 
             return { success: true, entries, message: '获取成功' };
         } catch (e: any) {
-            console.error('Get diaries failed:', e);
+            console.error('Get diaries failed:', diagnosticError(e));
             return { success: false, entries: [], message: `获取失败: ${e.message}` };
         }
     },
@@ -719,7 +718,7 @@ export const NotionManager = {
             const text = await response.text();
 
             if (!response.ok) {
-                console.error('Query user notes failed:', response.status, text);
+                console.error('Query user notes failed:', response.status);
                 return { success: false, entries: [], message: `查询失败: ${response.status}` };
             }
 
@@ -749,7 +748,7 @@ export const NotionManager = {
 
             return { success: true, entries, message: '获取成功' };
         } catch (e: any) {
-            console.error('Get user notes failed:', e);
+            console.error('Get user notes failed:', diagnosticError(e));
             return { success: false, entries: [], message: `获取失败: ${e.message}` };
         }
     },

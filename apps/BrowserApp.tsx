@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
+import { readSearchResults, SearchSnippet } from '../components/browser/SearchSnippet';
 import { useOS } from '../context/OSContext';
 import { processImage } from '../utils/file';
 import { safeResponseJson } from '../utils/safeApi';
@@ -119,7 +120,7 @@ const BrowserApp: React.FC = () => {
     const [currentUrl, setCurrentUrl] = useState('home://start');
     const [pageTitle, setPageTitle] = useState('New Tab');
     const [content, setContent] = useState('');
-    const [searchResults, setSearchResults] = useState<any[] | null>(null); // New: Store raw search results
+    const [searchResults, setSearchResults] = useState<ReturnType<typeof readSearchResults> | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [history, setHistory] = useState<string[]>(['home://start']);
     const [historyIndex, setHistoryIndex] = useState(0);
@@ -248,16 +249,14 @@ const BrowserApp: React.FC = () => {
                     
                     if (res.ok) {
                         const data = await safeResponseJson(res);
-                        const results = data.web?.results || [];
-                        
-                        setSearchResults(results); // RAW RESULTS
+                        setSearchResults(readSearchResults(data));
                         setIsRealNet(true);
                         setPageTitle(`${query} - 搜索`);
                         setIsLoading(false);
                         return; // STOP HERE! NO AI.
                     }
                 } catch (e) {
-                    console.warn("Real search failed, falling back to AI simulation", e);
+                    console.warn("Real search failed, falling back to AI simulation");
                 }
             }
 
@@ -344,8 +343,8 @@ Generate realistic results linking to hypothetical URLs.`;
         if (!searchResults) return null;
         return (
             <div className="space-y-4 animate-fade-in pb-10">
-                {searchResults.map((item: any, idx: number) => {
-                    const hostname = new URL(item.url).hostname;
+                {searchResults.map((item, idx) => {
+                    const { hostname } = item;
                     return (
                         <div 
                             key={idx} 
@@ -370,8 +369,7 @@ Generate realistic results linking to hypothetical URLs.`;
                                     <h3 className="text-sm font-bold text-blue-600 mb-1.5 leading-snug line-clamp-2 hover:underline">{item.title}</h3>
                                     <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
                                         {item.age && <span className="text-slate-400 mr-1">{item.age} —</span>}
-                                        {/* Use raw HTML description from Brave to keep bolding tags */}
-                                        <span dangerouslySetInnerHTML={{ __html: item.description }} />
+                                        <SearchSnippet description={item.description} />
                                     </p>
                                 </div>
                                 {item.thumbnail?.src && (

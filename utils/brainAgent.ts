@@ -89,12 +89,10 @@ export class BrainAgent {
   ): Promise<ProcessResult> {
     
     try {
-      console.log('[BrainAgent] 处理用户输入:', userInput);
       
       // Step 1: 让LLM判断是否只需要回复，还是需要外置大脑
       const decision = await this.askLLMForDecision(userInput, chatHistory, llmProvider);
       
-      console.log('[BrainAgent] LLM决策:', { needBrain: decision.needBrain, reply: decision.reply, hasTask: !!decision.task });
       
       if (!decision.needBrain || !decision.task) {
         // 纯对话，直接返回
@@ -149,11 +147,9 @@ export class BrainAgent {
     ];
     
     const response = await llmProvider.chat(messages);
-    console.log('[BrainAgent] LLM原始输出:', response);
     
     // 解析LLM的决策
     const decision = this.parseDecision(response);
-    console.log('[BrainAgent] 解析后的决策:', decision);
     return decision;
   }
 

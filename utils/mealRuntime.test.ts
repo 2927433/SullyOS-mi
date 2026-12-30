@@ -3,11 +3,11 @@ import type { ApiPreset, CharacterProfile, UserProfile } from '../types';
 import { DB } from './db';
 import {
     deleteMeal, getMealPreferences, loadMeals, mealClock, mealSlotKey, removeCharacterMeals, saveMyMeal, setMealPreferences,
-    MEAL_EVENT, MEAL_LIBRARY_EVENT, readMealBook, setMealFavorite, setMealPresetId, teaStats, updateMealBook, type MealPreferences,
+    MEAL_BOOK_KEY, MEAL_EVENT, MEAL_LIBRARY_EVENT, readMealBook, setMealFavorite, setMealPresetId, teaStats, updateMealBook, type MealPreferences,
 } from './meals';
 import { mealsForChat, receiveCloudMeal, requestMeals, shareMyMeal, syncMeals } from './mealRuntime';
 import { generateMeals, generateMealImage } from './mealGeneration';
-import { syncMealCloud, trackedMealCloudIds } from './mealCloud';
+import { mealCloudAvailable, syncMealCloud, trackedMealCloudIds } from './mealCloud';
 
 vi.mock('./mealGeneration', () => ({
     buildMealBackground: vi.fn(async () => 'background'),
@@ -270,6 +270,57 @@ describe('吃咩 · 私聊里的饮食习惯', () => {
 });
 
 describe('吃咩 · 三种模式', () => {
+    it('纯本地 C 模式检查已完成的餐次时每轮只读一次账本，夜间无需读取', async () => {
+        const people = [char, other];
+        for (const who of people) prefs({ mode: 'C' }, who);
+        await updateMealBook(book => {
+            for (const who of people) book.slots[who.id + '/' + mealSlotKey(who)] = { at: Date.now(), state: 'done' };
+        });
+        const read = vi.spyOn(DB, 'getAssetRaw');
+        const checks = () => read.mock.calls.filter(([key]) => key === MEAL_BOOK_KEY).length;
+        const run = () => {
+            vi.mocked(mealCloudAvailable).mockResolvedValueOnce(false);
+            return syncMeals(people, user, presets);
+        };
+        try {
+            await run();
+            expect(checks()).toBe(1);
+            await run();
+            expect(checks()).toBe(2);
+            vi.setSystemTime(new Date(2026, 11, 30, 5, 30));
+            await run();
+            expect(checks()).toBe(2);
+            expect(propose).not.toHaveBeenCalled();
+            expect(syncMealCloud).not.toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+        }
+    });
+    it('本地生成结束后重新检查下一位角色的餐次，已跟踪的云端任务夜间仍同步', async () => {
+        const done = first();
+        const people = [done, char, other];
+        for (const who of people) prefs({ mode: 'C' }, who);
+        const otherKey = other.id + '/' + mealSlotKey(other);
+        await updateMealBook(book => {
+            book.slots[done.id + '/' + mealSlotKey(done)] = { at: Date.now(), state: 'done' };
+            book.slots[otherKey] = { at: Date.now(), state: 'done' };
+        });
+        propose.mockImplementationOnce(async () => {
+            await updateMealBook(book => { delete book.slots[otherKey]; });
+            return { meals: [lunch] };
+        });
+        vi.mocked(mealCloudAvailable).mockResolvedValueOnce(false);
+        await syncMeals(people, user, presets);
+        expect(propose.mock.calls.map(([input]) => input.char.id)).toEqual([char.id, other.id]);
+        expect(propose.mock.calls[1][0].previous).toEqual([]);
+        vi.setSystemTime(new Date(2026, 11, 30, 5, 30));
+        vi.mocked(trackedMealCloudIds).mockReturnValue([other.id]);
+        vi.mocked(mealCloudAvailable).mockResolvedValueOnce(false);
+        await syncMeals([char, other], user, presets);
+        expect(syncMealCloud).toHaveBeenCalledTimes(1);
+        expect(syncMealCloud).toHaveBeenCalledWith(other, presets[0].config, 'background');
+        expect(propose).toHaveBeenCalledTimes(2);
+    });
     it('默认只手动，独立 API 同时拦截提前的晚饭和重复的主餐', async () => {
         await mealsForChat(char,user,presets,true);
         await syncMeals([char],user,presets);

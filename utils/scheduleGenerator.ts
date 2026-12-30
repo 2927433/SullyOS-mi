@@ -259,7 +259,7 @@ export async function generateDailyScheduleForChar(
     const historyMessages: Message[] = await loadCharacterContextRange(char)
         .then(snapshot => snapshot.messages)
         .catch(async e => {
-            console.warn('[Schedule] load private-chat context range failed, omitting dialogue history:', e);
+            console.warn('[Schedule] load private-chat context range failed, omitting dialogue history:');
             return [] as Message[];
         });
     const emojis = await DB.getEmojis().catch(() => [] as Emoji[]);
@@ -269,7 +269,7 @@ export async function generateDailyScheduleForChar(
     try {
         await injectMemoryPalace(char as any, historyMessages, undefined, userProfile?.name);
     } catch (e) {
-        console.warn('[Schedule] memory palace inject failed (non-fatal):', e);
+        console.warn('[Schedule] memory palace inject failed (non-fatal):');
     }
 
     // 含详细记忆，并让关键词世界书使用与私聊相同的消息窗口激活。
@@ -319,7 +319,7 @@ export async function generateDailyScheduleForChar(
         const content = extractContent(data);
         const parsed = extractJson(content);
         if (!parsed) {
-            console.error('[Schedule] Generation failed: 无法从模型输出解析出JSON:', content.slice(0, 200));
+            console.error('[Schedule] Generation failed: 无法从模型输出解析出JSON:', { chars: content.length });
             return null;
         }
         const slots: ScheduleSlot[] = (parsed.slots || []).map((s: any) => {
@@ -368,7 +368,7 @@ export async function generateDailyScheduleForChar(
         await DB.saveDailySchedule(schedule);
         return schedule;
     } catch (e) {
-        console.error('[Schedule] Generation failed:', e);
+        console.error('[Schedule] Generation failed:');
         return null;
     }
 }
@@ -464,10 +464,10 @@ ${chatSummary}
 
         if (content.length < 10) return null;
 
-        console.log(`🌊 [Schedule/Evolve] Narrative evolved for ${char.name} (${content.length} chars)`);
+        console.log(`🌊 [Schedule/Evolve] Narrative evolved (${content.length} chars)`);
         return content;
     } catch (e) {
-        console.error('[Schedule/Evolve] Failed:', e);
+        console.error('[Schedule/Evolve] Failed:');
         return null;
     }
 }

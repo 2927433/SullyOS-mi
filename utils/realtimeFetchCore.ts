@@ -11,6 +11,7 @@
  * 构建期直接暴露。
  */
 
+import { diagnosticError } from './logPrivacy';
 import { getProxyWorkerUrl } from './proxyWorker';
 
 export interface SearchResult {
@@ -69,7 +70,7 @@ export const performSearch = async (query: string, apiKey: string, signal?: Abor
 
         // 非 2xx：没搜成，reached 保持 false
         if (!response.ok) {
-            console.error('Search API error:', response.status, text);
+            console.error('Search API error:', response.status);
             // 尝试解析错误信息
             try {
                 const errJson = JSON.parse(text);
@@ -86,7 +87,7 @@ export const performSearch = async (query: string, apiKey: string, signal?: Abor
             data = JSON.parse(text);
         } catch (e) {
             signal?.throwIfAborted();
-            console.error('Search response not JSON:', text.slice(0, 200));
+            console.error('Search response not JSON:', { chars: text.length });
             // 回了东西但读不懂，等于不知道搜到了什么，同样不能算"搜过了"
             return { success: false, results: [], message: '搜索返回格式错误', reached: false };
         }
@@ -105,7 +106,7 @@ export const performSearch = async (query: string, apiKey: string, signal?: Abor
         return { success: false, results: [], message: '没有找到相关结果', reached: true };
     } catch (e: any) {
         signal?.throwIfAborted();
-        console.error('Search failed:', e);
+        console.error('Search failed:', diagnosticError(e));
         return { success: false, results: [], message: `搜索出错: ${e.message}`, reached: false };
     }
 };
@@ -156,7 +157,7 @@ export const notionGetDiaryByDate = async (
         const text = await response.text();
 
         if (!response.ok) {
-            console.error('Query diary by date failed:', response.status, text);
+            console.error('Query diary by date failed:', response.status);
             return { success: false, entries: [], message: `查询失败: ${response.status}` };
         }
 
@@ -180,7 +181,7 @@ export const notionGetDiaryByDate = async (
         return { success: true, entries, message: `找到 ${entries.length} 篇日记` };
     } catch (e: any) {
         signal?.throwIfAborted();
-        console.error('Get diary by date failed:', e);
+        console.error('Get diary by date failed:', diagnosticError(e));
         return { success: false, entries: [], message: `查询失败: ${e.message}` };
     }
 };
@@ -209,7 +210,7 @@ export const notionReadDiaryContent = async (
         const text = await response.text();
 
         if (!response.ok) {
-            console.error('Read diary content failed:', response.status, text);
+            console.error('Read diary content failed:', response.status);
             return { success: false, content: '', message: `读取失败: ${response.status}` };
         }
 
@@ -224,7 +225,7 @@ export const notionReadDiaryContent = async (
         return { success: true, content, message: '读取成功' };
     } catch (e: any) {
         signal?.throwIfAborted();
-        console.error('Read diary content failed:', e);
+        console.error('Read diary content failed:', diagnosticError(e));
         return { success: false, content: '', message: `读取失败: ${e.message}` };
     }
 };
@@ -298,7 +299,7 @@ export const notionSearchUserNotes = async (
         return { success: true, entries, message: `找到 ${entries.length} 篇笔记` };
     } catch (e: any) {
         signal?.throwIfAborted();
-        console.error('Search user notes failed:', e);
+        console.error('Search user notes failed:', diagnosticError(e));
         return { success: false, entries: [], message: `搜索失败: ${e.message}` };
     }
 };

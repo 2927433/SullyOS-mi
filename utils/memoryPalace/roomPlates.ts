@@ -1,3 +1,4 @@
+import { diagnosticError } from '../logPrivacy';
 import { ContextBuilder } from '../context';
 /**
  * Memory Palace — 房间门牌（Room Plates）
@@ -206,7 +207,7 @@ async function consolidatePlates(
         items = await callPlateLLM(charName, userName, plates, materials, llmConfig, identityContext);
     } catch (e: any) {
         if (llmConfig.deferPlateMaintenance) throw e;
-        console.warn(`🚪 [RoomPlate] LLM 整理调用失败: ${e?.message || e}`);
+        console.warn(`🚪 [RoomPlate] LLM 整理调用失败: ${diagnosticError(e)}`);
     }
     if (items.length === 0) {
         if (llmConfig.deferPlateMaintenance) throw new Error('门牌整理没有返回有效内容，请稍后重试');
@@ -323,10 +324,10 @@ async function tryCloudConsolidation(args: {
         // 只在「服务端答复了不行」时才收记号）。这时候退回本地全量跑一遍，就是拿同一份
         // 快照烧两次 API，两份结果还先后落地互相盖。宁可这轮不整理，等它回来。
         if (readPlateJobInFlight(args.charId)) {
-            console.warn(`🚪 [RoomPlate] 交云端整理没等到答复，任务可能已经建起来了，这轮不退回本地: ${e?.message || e}`);
+            console.warn(`🚪 [RoomPlate] 交云端整理没等到答复，任务可能已经建起来了，这轮不退回本地: ${diagnosticError(e)}`);
             return { handled: true, updated: rescued, pending: true };
         }
-        console.warn(`🚪 [RoomPlate] 交云端整理失败，退回本地跑: ${e?.message || e}`);
+        console.warn(`🚪 [RoomPlate] 交云端整理失败，退回本地跑: ${diagnosticError(e)}`);
         return { handled: false, rescued };
     }
 }
@@ -529,7 +530,7 @@ export async function bootstrapPlatesFromHistory(
             const { updated } = await consolidatePlates(charId, charName, userName || '用户', materials, llmConfig);
             updated.forEach(r => updatedSet.add(r));
         } catch (e: any) {
-            console.warn(`🚪 [Bootstrap] 第 ${i + 1}/${neededBatches} 批整理失败（继续下一批）: ${e?.message || e}`);
+            console.warn(`🚪 [Bootstrap] 第 ${i + 1}/${neededBatches} 批整理失败（继续下一批）: ${diagnosticError(e)}`);
         }
         // 判过"该不该上门牌"的历史节点打标退场：不再进后续消化的送审候选，
         // 也和续传指针语义一致（该批不会再被扫）。与批次成败无关——resume 同样跳过失败批。
@@ -618,7 +619,7 @@ export async function buildRoomPlatesInjection(charId: string, userName?: string
         const plates = await RoomPlateDB.getByCharId(charId);
         return formatRoomPlatesSection(plates, userName);
     } catch (e: any) {
-        console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
+        console.warn(`🚪 [RoomPlate] 加载门牌失败: ${diagnosticError(e)}`);
         return '';
     }
 }

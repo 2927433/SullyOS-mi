@@ -44,6 +44,21 @@ export const tzShortLabel = (tz: string): string => {
     return tz.split('/').pop()?.replace(/_/g, ' ') || tz;
 };
 
+// 批量换算消息、日程时只复用显式时区的格式器。时差（含夏令时）仍由每个输入时刻决定。
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+function wallClockFormatter(tz: string) {
+    const cached = zoneFormatters.get(tz);
+    if (cached) return cached;
+    const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    });
+    if (zoneFormatters.size >= 32) zoneFormatters.delete(zoneFormatters.keys().next().value!);
+    zoneFormatters.set(tz, formatter);
+    return formatter;
+}
+
 /**
  * 返回一个「本地 getter（getHours/getMinutes/getDay/getFullYear…）读出来正好是 `tz`
  * 当地墙上时间」的 Date。tz 为空或非法时，原样返回 base（本机时间）。
@@ -52,11 +67,7 @@ export const tzShortLabel = (tz: string): string => {
 export const nowInTimeZone = (tz?: string, base: Date = new Date()): Date => {
     if (!tz) return base;
     try {
-        const parts = new Intl.DateTimeFormat('en-US', {
-            timeZone: tz,
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-        }).formatToParts(base);
+        const parts = wallClockFormatter(tz).formatToParts(base);
         const map: Record<string, string> = {};
         for (const p of parts) map[p.type] = p.value;
         let hour = parseInt(map.hour, 10);

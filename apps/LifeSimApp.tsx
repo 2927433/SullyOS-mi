@@ -106,7 +106,7 @@ async function callCharAI(
 
             if (isNetwork && attempt < AI_MAX_RETRIES) {
                 const delay = (attempt + 1) * 2000;
-                console.warn(`[LifeSim] AI请求失败(第${attempt + 1}次)，${delay / 1000}s后重试…`, e?.message);
+                console.warn(`[LifeSim] AI请求失败(第${attempt + 1}次)，${delay / 1000}s后重试…`);
                 await new Promise(r => setTimeout(r, delay));
                 continue;
             }
@@ -456,15 +456,7 @@ const LifeSimApp: React.FC = () => {
                     if (Array.isArray(rawJson)) rawJson = rawJson[0];
                     decision = normalizeCharDecision(rawJson);
 
-                    // 调试日志：查看每回合LLM的原始输出和解析结果
-                    console.group(`[LifeSim] ${char.name} 的回合 (Turn ${s.turnNumber})`);
-                    console.log('LLM原始输出:', raw);
-                    console.log('extractJson结果:', rawJson);
-                    console.log('normalize后决策:', JSON.stringify(decision, null, 2));
-                    if (!rawJson) console.warn('JSON解析失败！LLM输出无法解析为JSON');
-                    if (decision.action.type === 'DO_NOTHING' && rawJson?.type && rawJson.type !== 'DO_NOTHING')
-                        console.warn('action type被fallback为DO_NOTHING，原始type:', rawJson.type);
-                    console.groupEnd();
+                    if (!rawJson) console.warn('[LifeSim] 模型输出解析失败');
                 } else {
                     decision = {
                         action: { type: 'DO_NOTHING' },
@@ -513,7 +505,7 @@ const LifeSimApp: React.FC = () => {
                 if (over) { s.gameOver = true; s.gameOverReason = reason; break; }
 
             } catch (e: any) {
-                console.error(`[LifeSim] ${char.name} 回合异常:`, e?.message || e);
+                console.error('[LifeSim] 回合异常');
                 const fallbackAction: SimAction = {
                     id: genId(), turnNumber: s.turnNumber,
                     actor: char.name, actorAvatar: char.avatar, actorId: char.id,

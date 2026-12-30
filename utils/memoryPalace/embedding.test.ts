@@ -103,6 +103,7 @@ describe('getEmbeddings 长文本防线（防 400 code 20015）', () => {
             const logged = errorSpy.mock.calls.map(c => c.join(' ')).join('\n');
             expect(logged).toContain('已截断');
             expect(logged).toContain('第1条');
+            expect(logged).not.toContain('0xxxx');
         } finally {
             errorSpy.mockRestore();
         }
@@ -160,20 +161,23 @@ describe('getEmbeddings 批量 400 自动降级为逐条', () => {
             // 降级成功必须在日志面板昭告"已恢复、结果完整"，否则用户只看到 400 会以为记忆丢了
             const logged = errorSpy.mock.calls.map(c => c.join(' ')).join('\n');
             expect(logged).toContain('全部成功');
+            expect(logged).toContain('API 400');
+            expect(logged).not.toContain('The parameter is invalid');
         } finally {
             errorSpy.mockRestore();
         }
     });
 
-    it('降级后单条仍 400 → 报错里带上第几条、多长、内容开头（可定位坏输入）', async () => {
+    it('降级后单条仍 400 → 报错里只带序号、长度和 HTTP 状态', async () => {
         global.fetch = vi.fn(async () => ({
             ok: false,
             status: 400,
             text: async () => '{"code":20015,"message":"The parameter is invalid."}',
         })) as any;
 
-        await expect(getEmbeddings(['正常文本', 'data:image/png;base64,AAAA'], config))
-            .rejects.toThrow(/第 1\/2 条.*正常文本/s);
+        const task = getEmbeddings(['正常文本', 'data:image/png;base64,AAAA'], config);
+        await expect(task).rejects.toThrow(/第 1\/2 条.*4 字.*HTTP 400/s);
+        await expect(task).rejects.not.toThrow(/正常文本|The parameter is invalid|base64/);
     });
 
     it('5xx 仍然重试一次后成功', async () => {

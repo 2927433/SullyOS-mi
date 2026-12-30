@@ -216,8 +216,13 @@ export async function syncMeals(characters: CharacterProfile[], user: UserProfil
     let api;
     try { api = resolveMealApi(presets, presetId); } catch { api = null; }
     const cloud = !!api && await mealCloudAvailable().catch(() => false);
+    // Reuse one read only across consecutive local checks with no intervening work.
+    // requestMeals always claims its own slot in a fresh write transaction.
+    let localBook: MealBook | undefined;
     for (const id of ids) {
         const char = characters.find(c => c.id === id);
+        const checkCloud = cloud || tracked.has(id);
+        if (checkCloud) localBook = undefined;
         try {
             if (!char || !api || getMealPreferences(id).mode !== 'C') {
                 if (tracked.has(id)) await syncMealCloud(char || { id } as CharacterProfile, null, '');
@@ -226,9 +231,10 @@ export async function syncMeals(characters: CharacterProfile[], user: UserProfil
             if (presetId !== getMealPresetId()) break;
             const now = new Date();
             const slot = mealSlotKey(char, now);
-            const book = await readMealBook();
+            if (!checkCloud && slot.endsWith('@00')) continue;
+            const book = localBook ?? await readMealBook();
             let queued: string[] = [];
-            if (cloud || tracked.has(id)) {
+            if (checkCloud) {
                 const input = inputFor(char, user, book.entries, now);
                 const background = await buildMealBackground(input).catch(() => '');
                 if (getMealPreferences(id).mode !== 'C' || presetId !== getMealPresetId()) continue;
@@ -239,7 +245,10 @@ export async function syncMeals(characters: CharacterProfile[], user: UserProfil
                 }
             }
             if (!queued.includes(slot) && !slot.endsWith('@00') && canRequest(book, slotId(id, slot), now.getTime(), false)) {
+                localBook = undefined;
                 await requestMeals(char, user, presets, 'auto');
+            } else if (!checkCloud) {
+                localBook = book;
             }
         } catch { /* An unavailable role or API should not block other characters. */ }
     }

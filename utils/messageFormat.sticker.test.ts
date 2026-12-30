@@ -38,7 +38,12 @@ describe('buildMessageHistory 私聊表情包带名字', () => {
         ] as any[];
         const { apiMessages } = ChatPrompts.buildMessageHistory(history, 10, char, userProfile, emojis);
         const userMsg = apiMessages.find((m: any) => m.role === 'user');
-        const content = userMsg!.content as string;
+        const parts = userMsg!.content;
+        expect(parts).toEqual(expect.arrayContaining([
+            { type: 'image_url', image_url: { url: DOGE_URL } },
+            expect.objectContaining({ type: 'text' }),
+        ]));
+        const content = parts.find((part: { type: string }) => part.type === 'text').text;
         expect(content).toContain('柴犬贴贴');
         expect(content).toContain('发送了表情包');
     });

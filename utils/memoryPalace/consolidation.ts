@@ -7,6 +7,7 @@
  * - 客厅容量管理
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { MemoryNode, MemoryRoom, RemoteVectorConfig } from './types';
 import { ROOM_CONFIGS, resolveMemoryScoringRoom } from './types';
 import { MemoryNodeDB } from './db';
@@ -126,7 +127,7 @@ export async function runConsolidation(
             node.room = 'bedroom';
             await MemoryNodeDB.save(node);
             result.promoted.push(node.id);
-            console.log(`⬆️ [Consolidation] Promoted to bedroom: "${node.content.slice(0, 30)}..."`);
+            console.log(`⬆️ [Consolidation] Promoted to bedroom`);
         }
     }
 
@@ -150,7 +151,7 @@ export async function runConsolidation(
                 node.room = 'attic';
                 await MemoryNodeDB.save(node);
                 result.evicted.push(node.id);
-                console.log(`📦 [Consolidation] Evicted to attic: "${node.content.slice(0, 30)}..."`);
+                console.log(`📦 [Consolidation] Evicted to attic`);
             }
         }
     }
@@ -175,7 +176,7 @@ export async function runConsolidation(
                 console.warn(`☁️ [Consolidation] 远程同步部分失败，本地巩固已生效但 Supabase room 字段可能滞后`);
             }
         } catch (e: any) {
-            console.warn(`☁️ [Consolidation] 远程同步异常（本地巩固不受影响）: ${e?.message || e}`);
+            console.warn(`☁️ [Consolidation] 远程同步异常（本地巩固不受影响）: ${diagnosticError(e)}`);
         }
     }
 

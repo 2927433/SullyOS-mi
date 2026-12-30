@@ -137,7 +137,7 @@ async function callLLM(
             }),
         });
         if (!response.ok) {
-            console.error(`[Handbook v2] HTTP ${response.status} ${response.statusText}`);
+            console.error(`[Handbook v2] HTTP ${response.status}`);
             return null;
         }
         const data = await safeResponseJson(response);
@@ -146,7 +146,7 @@ async function callLLM(
         console.log(`[Handbook v2] LLM 返回 ${raw.length} chars (${elapsed}s)`);
         return raw.trim();
     } catch (e) {
-        console.error('[Handbook v2] LLM call failed:', e);
+        console.error('[Handbook v2] LLM call failed');
         return null;
     }
 }
@@ -222,10 +222,9 @@ async function fillUserSlots(
 
     // user 今天什么都没说 → 直接跳过, 不留假货
     if (totalUserMsgs === 0) {
-        console.log(`[Handbook v2] ╳ user 步跳过 — ${userName} 今天没素材`);
+        console.log(`[Handbook v2] ╳ user 步跳过 — 今天没素材`);
         return [];
     }
-    console.log(`[Handbook v2] ▶ user "${userName}" 步开始 — userMsgs=${totalUserMsgs}, 候选槽=${slots.length} 个 (${slots.map(s => `${s.id}/${s.slotRole}`).join(', ')})`);
 
     const dow = dayOfWeekZh(date);
     const slotBlock = slots.map(describeSlotForPrompt).join('\n');
@@ -259,10 +258,9 @@ ${transcriptParts.join('\n\n')}
 
     const raw = await callLLM(apiConfig, prompt, 0.75);
     if (!raw) {
-        console.error(`[Handbook v2] ✗ user "${userName}" — LLM 返回空`);
+        console.error(`[Handbook v2] ✗ user — LLM 返回空`);
         return [];
     }
-    console.log(`[Handbook v2] user 原始 LLM 响应:\n${raw.length > 800 ? raw.slice(0, 800) + '\n…(截断)' : raw}`);
     const parsed = parseLLMJson(raw);
     if (!Array.isArray(parsed)) {
         console.error(`[Handbook v2] ✗ user — JSON 解析失败 / 不是数组, 类型=${typeof parsed}`);
@@ -289,11 +287,7 @@ ${transcriptParts.join('\n\n')}
         });
         if (filled.length >= 5) break;       // 模型偶尔超额, 客户端硬卡 (允许填多, 但留一些给角色)
     }
-    console.log(`[Handbook v2] ◀ user "${userName}" 完成 — 填了 ${filled.length} 个槽 [${filled.map(f => `${f.slotId}/${f.slotRole}`).join(', ')}]${dropped.length ? `, 丢弃 ${dropped.length} 条 (${dropped.join('; ')})` : ''}`);
-    for (const f of filled) {
-        const preview = f.text || (f.payload ? `[payload:${f.payload.kind}]` : '');
-        console.log(`[Handbook v2]   • [${f.slotId}] ${f.slotRole}: ${preview.length > 60 ? preview.slice(0, 60) + '…' : preview}`);
-    }
+    console.log('[Handbook v2] 用户槽位', { filled: filled.length, dropped: dropped.length });
     return filled;
 }
 
@@ -376,9 +370,7 @@ async function fillCharTurn(
     if (filled.length === 0) {
         remaining = remaining.filter(s => s.slotRole !== 'sticky-reaction');
     }
-    console.log(`[Handbook v2] ▶ char "${char.name}" 步开始 — 剩余可填槽 ${remaining.length} 个 [${remaining.map(s => `${s.id}/${s.slotRole}`).join(', ')}]`);
     if (remaining.length === 0) {
-        console.log(`[Handbook v2] ╳ char "${char.name}" — 没槽可填, 跳过`);
         return [];
     }
 
@@ -484,20 +476,19 @@ ${exampleSchemas}
         const finalPrompt = isRetry
             ? prompt + `\n\n【⚠️ 重试】上一次响应没产出有效内容 (slotId 错 / 数组空 / sticky 没 refersTo)。再试一次, 必须返回 ${targetMin}~${targetMax} 个有效对象的数组。`
             : prompt;
-        if (isRetry) console.warn(`[Handbook v2] ⟳ char "${char.name}" — 重试 (第 ${attempt + 1} 次)`);
+        if (isRetry) console.warn(`[Handbook v2] ⟳ char — 重试 (第 ${attempt + 1} 次)`);
         const raw = await callLLM(apiConfig, finalPrompt, 0.85, 6000, { char, user: userProfile });
         attempt++;
         if (!raw) {
-            console.error(`[Handbook v2] ✗ char "${char.name}" — LLM 返回空`);
+            console.error(`[Handbook v2] ✗ char — LLM 返回空`);
             continue;
         }
-        console.log(`[Handbook v2] char "${char.name}" 原始 LLM 响应:\n${raw.length > 1000 ? raw.slice(0, 1000) + '\n…(截断)' : raw}`);
         const parsed = parseLLMJson(raw);
         let arr: any[];
         if (Array.isArray(parsed)) arr = parsed;
         else if (parsed && typeof parsed === 'object' && 'slotId' in parsed) arr = [parsed];   // 单对象兜底
         else {
-            console.error(`[Handbook v2] ✗ char "${char.name}" — JSON 解析失败 / 不是数组, 类型=${typeof parsed}`);
+            console.error(`[Handbook v2] ✗ char — JSON 解析失败 / 不是数组, 类型=${typeof parsed}`);
             continue;
         }
 
@@ -540,16 +531,12 @@ ${exampleSchemas}
         }
 
         if (out.length > 0) {
-            console.log(`[Handbook v2] ◀ char "${char.name}" 完成 — 填了 ${out.length} 个槽 [${out.map(f => `${f.slotId}/${f.slotRole}`).join(', ')}]${dropped.length ? `, 丢弃 ${dropped.length} 条 (${dropped.join('; ')})` : ''}`);
-            for (const f of out) {
-                const preview = f.text || (f.payload ? `[payload:${f.payload.kind}]` : '');
-                console.log(`[Handbook v2]   • [${f.slotId}] ${f.slotRole}${f.refersTo ? ` →${f.refersTo}` : ''}: ${preview.length > 80 ? preview.slice(0, 80) + '…' : preview}`);
-            }
+            console.log('[Handbook v2] 角色槽位', { filled: out.length, dropped: dropped.length });
             return out;
         }
-        console.error(`[Handbook v2] ✗ char "${char.name}" 第 ${attempt} 次没出有效内容${dropped.length ? `, 丢弃: ${dropped.join('; ')}` : ''}`);
+        console.error('[Handbook v2] 无有效内容', { attempt, count: dropped.length });
     }
-    console.error(`[Handbook v2] ╳ char "${char.name}" 两次都不行 — 这一格留白`);
+    console.error(`[Handbook v2] ╳ char 两次都不行 — 这一格留白`);
     return [];
 }
 
@@ -585,9 +572,6 @@ export async function composePageV2(input: ComposeV2Input): Promise<ComposeV2Res
     const maxChars = Math.max(0, input.maxChars ?? DEFAULT_MAX_CHARS);
     const userName = userProfile.name || '我';
 
-    console.log('═══════════════════════════════════════════════════════');
-    console.log(`[Handbook v2] 🟣 composePageV2 启动 — date=${date}`);
-    console.log(`[Handbook v2] 候选角色 (${input.selectedCharIds.length} 个): [${input.selectedCharIds.map(id => characters.find(c => c.id === id)?.name || id).join(', ')}]`);
     console.log(`[Handbook v2] maxChars=${maxChars} (${input.maxChars !== undefined ? '调用方传入' : '默认 ' + DEFAULT_MAX_CHARS})`);
 
     // ─── 1. 决定哪些 char 参与 (按今日聊天活跃度排序, cap N) ──
@@ -609,17 +593,7 @@ export async function composePageV2(input: ComposeV2Input): Promise<ComposeV2Res
     const participating = charsWithActivity.slice(0, maxChars);
     const totalUserMsgs = charsWithActivity.reduce((s, x) => s + x.userMsgs, 0);
 
-    console.log(`[Handbook v2] 活跃度排序后:`);
-    for (const x of charsWithActivity) {
-        const c = characters.find(ch => ch.id === x.id);
-        console.log(`[Handbook v2]   - ${c?.name || x.id}: userMsgs=${x.userMsgs}, charMsgs=${x.charMsgs}`);
-    }
-    if (charsWithActivity.length > maxChars) {
-        const cut = charsWithActivity.slice(maxChars);
-        console.warn(`[Handbook v2] ⚠ 候选超过 maxChars(${maxChars}), 砍掉 ${cut.length} 个: [${cut.map(x => characters.find(c => c.id === x.id)?.name).join(', ')}]`);
-    }
-    console.log(`[Handbook v2] 实际参与 (${participating.length}): [${participating.map(p => characters.find(c => c.id === p.id)?.name).join(', ')}]`);
-    console.log(`[Handbook v2] 总 user 消息数 (跨所有 char): ${totalUserMsgs}`);
+    console.log('[Handbook v2] 参与统计', { count: participating.length, totalUserMsgs });
 
     // ─── 2. roll layout ──
     let template = forcedTemplateId ? LAYOUT_TEMPLATES[forcedTemplateId] : null;
@@ -667,13 +641,6 @@ export async function composePageV2(input: ComposeV2Input): Promise<ComposeV2Res
         .map(s => s.id);
 
     console.log(`[Handbook v2] 🟢 完成 — 共填 ${filled.length}/${allSlots.length} 个槽`);
-    const byAuthor: Record<string, number> = {};
-    for (const f of filled) byAuthor[f.authorName] = (byAuthor[f.authorName] || 0) + 1;
-    console.log(`[Handbook v2] 按作者: ${Object.entries(byAuthor).map(([a, n]) => `${a}=${n}`).join(', ')}`);
-    if (skippedSlotIds.length > 0) {
-        console.log(`[Handbook v2] 留白槽 (${skippedSlotIds.length}): [${skippedSlotIds.join(', ')}]`);
-    }
-    console.log('═══════════════════════════════════════════════════════');
 
     const result = buildPagesAndLayout(template, filled, date);
     return {

@@ -31,7 +31,7 @@ export async function processAnticipationLifecycle(charId: string): Promise<void
             ant.status = 'anchor';
             ant.anchoredAt = now;
             await AnticipationDB.save(ant);
-            console.log(`🔒 [Anticipation] Anchored: "${ant.content.slice(0, 30)}..."`);
+            console.log(`🔒 [Anticipation] Anchored`);
         }
     }
 }
@@ -65,7 +65,7 @@ export async function fulfillAnticipation(id: string): Promise<void> {
     };
 
     await MemoryNodeDB.save(warmMemory);
-    console.log(`✨ [Anticipation] Fulfilled → bedroom: "${ant.content.slice(0, 30)}..."`);
+    console.log(`✨ [Anticipation] Fulfilled → bedroom`);
 }
 
 /**
@@ -97,7 +97,7 @@ export async function disappointAnticipation(id: string): Promise<void> {
     };
 
     await MemoryNodeDB.save(heartknot);
-    console.log(`💔 [Anticipation] Disappointed → attic: "${ant.content.slice(0, 30)}..."`);
+    console.log(`💔 [Anticipation] Disappointed → attic`);
 }
 
 /**
@@ -115,6 +115,6 @@ export async function createAnticipation(charId: string, content: string): Promi
     };
 
     await AnticipationDB.save(ant);
-    console.log(`🌟 [Anticipation] Created: "${content.slice(0, 30)}..."`);
+    console.log(`🌟 [Anticipation] Created`);
     return ant;
 }

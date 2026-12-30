@@ -1,3 +1,4 @@
+import { diagnosticError } from './logPrivacy';
 import { DB } from './db';
 import {parseHomeEmotion} from './homeEmotion';
 import type { CharacterProfile, CharacterBuff } from '../types';
@@ -389,7 +390,7 @@ export async function applyEmotionEvalRaw(
             if (requestId) {
                 try {await landHomeSecrets(charData.id, {}, requestId, rawText);} catch { /* Failure is announced below. */ }
             }
-            console.warn('🎭 [Emotion] Could not parse eval output (all repairs + salvage failed):', (rawText || '').slice(0, 300));
+            console.warn('🎭 [Emotion] Could not parse eval output (all repairs + salvage failed):', { chars: (rawText || '').length });
             announceEmotionFailed(charData, '评估模型的输出不是可解析的 JSON（模型掉格式，可换个评估模型试试）');
             return null;
         }
@@ -419,7 +420,6 @@ export async function applyEmotionEvalRaw(
 
         if (!result.changed) {
             console.log('🎭 [Emotion] No change detected, skipping buff update');
-            if (innerStateOut) console.log(`🌊 [InnerState] ${charData.name}: ${innerStateOut}`);
             return innerStateOut;
         }
 
@@ -428,7 +428,6 @@ export async function applyEmotionEvalRaw(
         if (!hasBuffArray && !hasInjection) {
             // changed=true 但两个载荷都没拿到 — 保留现状比清空安全
             console.warn('🎭 [Emotion] changed=true but no buffs/injection parsed, keeping existing state');
-            if (innerStateOut) console.log(`🌊 [InnerState] ${charData.name}: ${innerStateOut}`);
             return innerStateOut;
         }
 
@@ -445,11 +444,10 @@ export async function applyEmotionEvalRaw(
                 detail: { charId: charData.id, buffs: sanitizedBuffs, buffInjection },
             }));
         }
-        console.log('🎭 [Emotion] Updated buffs:', sanitizedBuffs.map((b) => b.label).join(', ') || 'none');
-        if (innerStateOut) console.log(`🌊 [InnerState] ${charData.name}: ${innerStateOut}`);
+        console.log('🎭 [Emotion] Updated buffs:', sanitizedBuffs.length);
         return innerStateOut;
     } catch (e: any) {
-        console.warn('🎭 [Emotion] applyEmotionEvalRaw failed:', e?.message);
+        console.warn('🎭 [Emotion] applyEmotionEvalRaw failed:', diagnosticError(e));
         announceEmotionFailed(charData, `评估结果落库失败：${e?.message || '未知错误'}`);
         return null;
     }

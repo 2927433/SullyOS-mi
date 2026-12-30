@@ -31,12 +31,12 @@ import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../utils/timezone';
 import { generateSlotTheater } from '../utils/theaterGenerator';
 import TheaterPlayer from '../components/schedule/TheaterPlayer';
-import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMessageContent } from '../utils/messageFormat';
+import { buildSARMemoryBoundaryInstruction, formatMessageWithTime } from '../utils/messageFormat';
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { XhsMcpClient, extractNotesFromMcpData, normalizeXhsLiteDetail } from '../utils/xhsMcpClient';
 import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
 import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
-import { isDevDebugAvailable } from '../utils/devDebug';
+import { diagnosticError } from '../utils/logPrivacy';
 import { isImageValue, migrateDataUrlToRef, putImageBlob, putImageBlobDeduped, useBlobRefUrl } from '../utils/blobRef';
 import { claimLargeImageRoundNotice } from '../utils/chatImageBudget';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
@@ -56,7 +56,6 @@ import ChatHeader from '../components/chat/ChatHeaderShell';
 import CharacterEntryTransition from '../components/chat/CharacterEntryTransition';
 import {resolveDecorationTheme} from '../utils/chatDecoration';
 import {DecorationTab} from '../components/chat/ChatDecorationPanel';
-import ChatAppearanceWardrobe from '../components/chat/ChatAppearanceWardrobe';
 import ChatInputArea from '../components/chat/ChatInputArea';
 import NaiWorkspace from '../components/nai/NaiWorkspace';
 import { saveNaiImageToAlbum } from '../utils/naiService';
@@ -146,6 +145,7 @@ import { upsertMountedWorldbooks } from '../utils/worldbook';
 import { loadMusicCfgStandalone, musicApi, toHttps } from '../context/MusicContext';
 import { buildDailyMusicSearchTerms, buildDailyMusicRecommendationItems, createDailyMusicRecommendation, dailyMusicDateKey, getDailyMusicRecommendation, getSharedMusicSongs, saveDailyMusicRecommendation, updateDailyMusicRecommendationFeedback, type DailyMusicRecommendation, type DailyMusicSong } from '../utils/dailyMusicRecommendation';
 
+const ChatAppearanceWardrobe = React.lazy(() => import('../components/chat/ChatAppearanceWardrobe'));
 const CollaborationWindow = React.lazy(() => import('../features/collaboration/CollaborationWindow'));
 
 const HISTORY_WINDOW_RADIUS = 25;
@@ -546,7 +546,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             if (recording) stored.recording = recording;
             await DB.saveAssetRaw(voiceAssetKey(msgId), stored);
         } catch (e) {
-            console.warn('[Chat] persist voice failed', e);
+            console.warn('[Chat] persist voice failed', diagnosticError(e));
         }
     };
 
@@ -670,10 +670,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
         // Auto-TTS: only generate voice when AI explicitly used <语音> tag
         if (autoTriggered && !parsedVoice.hasVoiceTag) return null;
-        // F12 调试：打印 LLM 这条消息的带标签原文，方便核对语音标签写法是否正确。
-        // 放在上面那道门之后：即时对话的扫描窗里每来一条消息都要重扫一遍，
-        // 搁在门前的话没有语音标签的普通消息会被反复打印，控制台直接刷屏。
-        console.log('[voice] LLM 原文(带标签):', { provider: ttsProvider, content: voiceSourceContent, voiceTagContent, emotion: voiceEmotion, sarSurface: sarVoiceSurface });
 
         // 当前 TTS 引擎未配齐时不尝试合成（否则每条语音、每次点击都会抛错刷屏）。
         // 只提醒一次；<语音> 气泡仍保留「转文字」入口，所以台词不会丢。
@@ -866,7 +862,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             addToast('已收藏语音，可在“收藏”里查看', 'success');
             trackEvent('收藏语音条');
         } catch (e) {
-            console.warn('[Chat] favorite voice failed', e);
+            console.warn('[Chat] favorite voice failed', diagnosticError(e));
             addToast('收藏失败，请检查浏览器存储空间', 'error');
         }
     };
@@ -1541,7 +1537,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 });
                 addToast('图片已保存至相册', 'info');
             } catch (err) {
-                console.warn('[Chat] 图片存相册失败，消息照常发送', err);
+                console.warn('[Chat] 图片存相册失败，消息照常发送', diagnosticError(err));
                 addToast('图片没能存进相册，消息照常发送', 'error');
             }
         }
@@ -1568,9 +1564,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         noteId = expandedNote?.noteId || '';
                         xsecToken = expandedNote?.xsecToken;
                         if (!noteId) shortLinkError = '短链返回的页面中未找到笔记地址';
-                        if (isDevDebugAvailable()) console.log('[卡片调试] 小红书短链展开 →', finalUrl, '| noteId =', noteId);
                     } catch (e) {
-                        console.warn('xhslink 短链展开失败:', e);
+                        console.warn('xhslink 短链展开失败:', diagnosticError(e));
                         shortLinkError = e instanceof Error ? e.message : '短链展开失败';
                     }
                 }
@@ -1595,7 +1590,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             // loadAllComments：和角色自己浏览笔记 (XHS_DETAIL) 一致地把评论区也抓回来，
                             // 否则 user 分享的笔记只有标题/正文，角色读不到评论（char 分享给 user 的却能看到）。
                             const result = await XhsMcpClient.getNoteDetail(mcpUrl, noteUrl, xsecToken, { loadAllComments: true });
-                            if (isDevDebugAvailable()) console.log('[卡片调试] 小红书抓取 result =', result);
                             if (result.success && result.data) {
                                 const fetched = normalizeXhsLiteDetail(result.data);
                                 // 抓到的字段补全基础卡；id/标题/token 保底，标题优先文案标题（更完整可读）。
@@ -1605,7 +1599,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                                 addToast(`小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。${result.error ? `（${result.error}）` : ''}`, 'info');
                             }
                         } catch (e) {
-                            console.warn('XHS link fetch via MCP failed (已用文案兜底):', e);
+                            console.warn('XHS link fetch via MCP failed (已用文案兜底):', diagnosticError(e));
                             addToast('小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。', 'info');
                         }
                     }
@@ -1617,14 +1611,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         content: note.title || '小红书笔记',
                         metadata: { ...metadata, xhsNote: note, originalShareText: text, originalShareUrl: detectFirstUrl(text) || xhsShortUrl }
                     });
-                    // F12 调试（仅开发分支）：打印卡片存了啥 + 角色实际会读到的文本。
-                    if (isDevDebugAvailable()) {
-                        console.log('[卡片调试] 小红书卡片·metadata =', note);
-                        console.log('[卡片调试] 小红书卡片·角色将读到 =\n' + normalizeMessageContent(
-                            { type: 'xhs_card', role: 'user', content: note.title || '小红书笔记', metadata: { xhsNote: note } } as any,
-                            char.name, userProfile.name,
-                        ));
-                    }
                     xhsCardCreated = true;
                 } else {
                     addToast(`小红书链接解析失败，原消息已保留。通常是网络或代理导致短链无法展开：请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，并检查网络代理与小红书 Lite 配置。${shortLinkError ? `（${shortLinkError}）` : ''}`, 'error');
@@ -1643,7 +1629,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         addToast('正在解析视频链接…', 'info');
                         webpage = await parseVideoShareUrl(sharedUrl);
                     } catch (e) {
-                        console.warn('Video parse failed, fallback to webpage fetch:', e);
+                        console.warn('Video parse failed, fallback to webpage fetch:', diagnosticError(e));
                     }
                 }
                 if (!webpage) {
@@ -1651,7 +1637,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         addToast('正在读取网页内容…', 'info');
                         webpage = await extractWebpageContent(sharedUrl);
                     } catch (e: any) {
-                        console.warn('Webpage fetch failed:', e);
+                        console.warn('Webpage fetch failed:', diagnosticError(e));
                         addToast(`网页抓取失败：${e?.message || '可能被这个站点拦截了，换个链接或稍后再试。'}`, 'error');
                     }
                 }
@@ -1663,14 +1649,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         content: webpage.title,
                         metadata: { ...metadata, webpage, originalShareText: text, originalShareUrl: sharedUrl },
                     });
-                    // F12 调试（仅开发分支）：打印卡片存了啥 + 角色实际会读到的文本。
-                    if (isDevDebugAvailable()) {
-                        console.log('[卡片调试] 网页卡片·metadata =', webpage);
-                        console.log('[卡片调试] 网页卡片·角色将读到 =\n' + normalizeMessageContent(
-                            { type: 'webpage_card', role: 'user', content: webpage.title, metadata: { webpage } } as any,
-                            char.name, userProfile.name,
-                        ));
-                    }
                     webpageCardCreated = true;
                 }
             }
@@ -1743,7 +1721,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
             addToast(action === 'confirmed' ? '已确认记录' : '已否决，记录撤销', action === 'confirmed' ? 'success' : 'info');
         } catch (e) {
-            console.error('[LifeRecord] resolve failed:', e);
+            console.error('[LifeRecord] resolve failed:', diagnosticError(e));
         }
         await reloadMessages(visibleCountRef.current);
     }, [char, reloadMessages, addToast, characters, userProfile, groups, realtimeConfig]);
@@ -1754,7 +1732,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (isTyping || instantChatPending) {
             stopReplyRuns(char.id);
             void stopInstantChat(char.id).catch(error => {
-                console.warn('[Chat] remote stop failed', error);
+                console.warn('[Chat] remote stop failed', diagnosticError(error));
                 addToast('已停止接收回复，但云端取消失败，后台操作可能仍在执行', 'error');
             });
             return;
@@ -2200,7 +2178,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 setTheaterSlotIdx(null);
             }
         } catch (e) {
-            console.error('[Theater] play failed:', e);
+            console.error('[Theater] play failed:', diagnosticError(e));
             addToast('小剧场生成失败，稍后再试', 'error');
             setTheaterSlotIdx(null);
         } finally {
@@ -2251,7 +2229,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 markAmsgStateDirty({ char: targetChar, userProfile, groups, realtimeConfig });
             }
         } catch (e) {
-            console.error('[Schedule] Generation error:', e);
+            console.error('[Schedule] Generation error:', diagnosticError(e));
         } finally {
             setIsScheduleGenerating(false);
         }
@@ -2271,7 +2249,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             const result = await generateDailyScheduleForChar(updatedChar, userProfile, apiConfig, true);
             if (result) setScheduleData(result);
         } catch (e) {
-            console.error('[Schedule] Regeneration after style change failed:', e);
+            console.error('[Schedule] Regeneration after style change failed:', diagnosticError(e));
         } finally {
             setIsScheduleGenerating(false);
         }
@@ -2815,7 +2793,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             addToast(msg.type === 'image' ? '已收藏图片（仅保存引用）' : '已收藏聊天消息', 'success');
             trackEvent(msg.type === 'image' ? '收藏聊天图片' : '收藏聊天消息');
         } catch (error) {
-            console.warn('[Chat] favorite content failed', error);
+            console.warn('[Chat] favorite content failed', diagnosticError(error));
             addToast('收藏失败，请稍后重试', 'error');
         }
     };
@@ -3066,7 +3044,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             await Promise.all(emojisToDelete.map(emoji => DB.deleteEmoji(emoji.name)));
             addToast(Array.isArray(selectedEmoji) ? `已删除 ${selectedEmoji.length} 个表情包` : '表情包已删除', 'success');
         } catch (err) {
-            console.error('Failed to delete emojis:', err);
+            console.error('Failed to delete emojis:', diagnosticError(err));
             addToast('删除表情包失败', 'error');
         } finally {
             await loadEmojiData();
@@ -3091,7 +3069,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setSelectedEmoji(null);
             setNewEmojiName('');
         } catch (err: any) {
-            console.error('Failed to rename emoji:', err);
+            console.error('Failed to rename emoji:', diagnosticError(err));
             addToast(err?.message || '修改名称失败', 'error');
         }
     };
@@ -4642,14 +4620,16 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 />
             )}
 
-            {char && modalType === 'chrome-css' && <ChatAppearanceWardrobe
+            {char && modalType === 'chrome-css' && <React.Suspense fallback={<div className="absolute inset-0 z-50 grid place-items-center bg-black/40 text-white" role="status">正在打开聊天装扮…</div>}>
+              <ChatAppearanceWardrobe
                 key={`appearance-wardrobe:${char.id}`}
                 character={char} theme={baseOsTheme} onSaveBubble={addCustomTheme} themes={[...Object.values(PRESET_THEMES), ...customThemes]}
                 initialTab={decorationTab} updateCharacter={patch=>updateCharacter(char.id,patch)}
                 updateTheme={updateTheme} onBgUpload={handleBgUpload} backgroundUrl={resolvedChatBackground}
                 onOpenWorkshop={()=>{setModalType('none');openApp(AppID.ThemeMaker);}}
                 onClose={()=>setModalType('none')}
-            />}
+              />
+            </React.Suspense>}
 
             {/* 情绪设置已嵌入日程 Modal（与日程强制同步开/关），不再单独渲染 */}
 

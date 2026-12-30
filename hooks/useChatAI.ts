@@ -1,3 +1,4 @@
+import { diagnosticError, summarizeChatResponse } from '../utils/logPrivacy';
 import {prepareChatMeta} from '../utils/chatMeta';
 import { stellarOpportunity } from '../utils/stellarChat';
 import { extractStellarAction, stripStellarTags } from '../utils/stellarDirective';
@@ -388,7 +389,7 @@ export async function evaluateEmotionBackground(
         if (signal?.aborted) return null;
         try { if (secretOrigin) secretTask = await prepareHomeSecretTask(charData, apiMessages); }
         catch (error) {
-            console.warn('[Home secrets] Could not prepare task', error);
+            console.warn('[Home secrets] Could not prepare task', diagnosticError(error));
             announceChatGen(CHAT_GEN_EVENTS.emotionFailed, {charId: charData.id, charName: charData.name, reason: '秘密任务准备失败，本轮继续正常情绪评估'});
         }
         if (signal?.aborted) return null;
@@ -432,7 +433,7 @@ export async function evaluateEmotionBackground(
             // 不经过升级层, 没有这层兜底 —— 这里补上同等待遇: 非流式重发一次, 行为退回
             // 「评估跟随流式开关」(32c7be7) 之前。评估失败过去被静默吞掉, 用户只看到
             // 情绪徽章闪一下就灭、情绪永不更新 (真实反馈), 这类形状问题必须能自愈。
-            console.warn('🎭 [Emotion] streamed eval failed, retrying non-stream:', e?.message);
+            console.warn('🎭 [Emotion] streamed eval failed, retrying non-stream:', diagnosticError(e));
             data = await safeFetchJson(`${baseUrl}/chat/completions`, {
                 method: 'POST', signal,
                 headers,
@@ -440,18 +441,13 @@ export async function evaluateEmotionBackground(
             }, 1, 0, evalMeta);
         }
 
-        // 排查贩子降级路由用：把评估实际落到的后端和 token 计数打出来，
-        // 和主聊天的 🔢 [Token Usage] 一对比就能看出哪个请求被挤进了备用渠道。
-        console.log(`🎭 [Emotion] backend=${data?.model || '?'} | prompt=${data?.usage?.prompt_tokens ?? '?'} completion=${data?.usage?.completion_tokens ?? '?'}`);
+        console.log('🎭 [Emotion] 评估响应', summarizeChatResponse(data));
 
         // content 可能是分块数组 / 空 content + reasoning_content (个别 Claude 兼容代理), 统一走兜底提取
         if (signal?.aborted) return null;
         const raw = extractAssistantText(data.choices?.[0]?.message);
         if (!raw) {
-            console.warn('🎭 [Emotion] Empty eval response:', JSON.stringify({
-                finish_reason: data.choices?.[0]?.finish_reason,
-                has_message: !!data.choices?.[0]?.message,
-            }));
+            console.warn('🎭 [Emotion] Empty eval response');
             announceChatGen(CHAT_GEN_EVENTS.emotionFailed, {
                 charId: charData.id, charName: charData.name,
                 reason: `评估模型没有输出内容 (finish_reason: ${data.choices?.[0]?.finish_reason ?? '?'})`,
@@ -464,7 +460,7 @@ export async function evaluateEmotionBackground(
         return await applyEmotionEvalRaw(raw, charData, secretTask?.id, origin);
     } catch (e: any) {
         if (signal?.aborted) return null;
-        console.warn('🎭 [Emotion] Evaluation failed:', e.message);
+        console.warn('🎭 [Emotion] Evaluation failed:', diagnosticError(e));
         announceChatGen(CHAT_GEN_EVENTS.emotionFailed, {
             charId: charData.id, charName: charData.name,
             reason: e?.message || '请求失败',
@@ -473,7 +469,7 @@ export async function evaluateEmotionBackground(
     } finally {
         if (secretTask) {
             try { await failHomeSecretTask(charData.id, secretTask.id); }
-            catch (error) { console.warn('[Home secrets] Could not release unfinished task', error); }
+            catch (error) { console.warn('[Home secrets] Could not release unfinished task', diagnosticError(error)); }
         }
         announceChatGen(CHAT_GEN_EVENTS.emotionEnd, { charId: charData.id, charName: charData.name });
     }
@@ -787,7 +783,7 @@ export const useChatAI = ({
             // 用户断点只可在最大范围内继续收窄，越界后自动失效。
             const contextRange = char.id
                 ? await replyStep(async () => stageT('dbHistory', loadCharacterContextRange(char).catch(e => {
-                    console.error('Failed to load context range from DB, using React state:', e);
+                    console.error('Failed to load context range from DB, using React state:', diagnosticError(e));
                     // 即便 DB 读取失败，降级路径也必须继续遵守水位线/拉杆硬上限，不能把 React
                     // 缓存里的更早消息意外送回模型。
                     return computeContextRangeSnapshot(
@@ -1294,7 +1290,7 @@ export const useChatAI = ({
                     replyRun.check();
                     // 挂掉的只是回执这半边（它要读台账）。进行中清单在内存里，
                     // 照常渲染——角色至少知道自己名下有哪些任务，不至于一问三不知再排一条。
-                    console.warn('[amsg2] 回执读取失败，本轮只带进行中清单', e);
+                    console.warn('[amsg2] 回执读取失败，本轮只带进行中清单', diagnosticError(e));
                 }
             }
             // 约定本是角色自己的计划工具，与时光契约（用户个人日程）完全分开。
@@ -1606,7 +1602,7 @@ export const useChatAI = ({
                             const raw = tc.function?.arguments ?? tc.arguments;
                             args = typeof raw === 'string' ? (raw ? JSON.parse(raw) : {}) : (raw || {});
                         } catch (e) {
-                            console.warn('🍔 [MCD-MiniApp] propose 参数解析失败:', e);
+                            console.warn('🍔 [MCD-MiniApp] propose 参数解析失败:', diagnosticError(e));
                         }
                         if (agreementToolNames.has(fname)) {
                             await runAgreementToolCall(tc, fname, args, loopMessages);
@@ -1637,8 +1633,7 @@ export const useChatAI = ({
                             // 第二步: 全局名字匹配自动修 code (char 经常把"板烧鸡腿堡"当 code 传)
                             const { fixed, fixes } = autoFixProposalCodesByName(args.items, menu);
                             if (fixes.length) {
-                                console.log(`🍔 [MCD-MiniApp] propose 自动修 ${fixes.length} 个 code:`,
-                                    fixes.map(f => `'${f.from}' → '${f.to}' (${f.name})`).join(', '));
+                                console.log(`🍔 [MCD-MiniApp] propose 自动修 ${fixes.length} 个 code`);
                             }
                             args.items = fixed;
                             // 第三步: 修完后还有非法的就退回 char 重提 (严格模式: 任何不在 menu 字典里的 code 都拒)
@@ -1668,7 +1663,7 @@ export const useChatAI = ({
                                 setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
                             } catch (e) {
                                 replyRun.check();
-                                console.warn('🍔 [MCD-MiniApp] 保存 proposal 失败:', e);
+                                console.warn('🍔 [MCD-MiniApp] 保存 proposal 失败:', diagnosticError(e));
                             }
                             const ackExtra = fixes.length
                                 ? ` (我帮你把 ${fixes.length} 个 code 按名字校准到了菜单里真实的 code, 下次 propose 时直接用菜单字典 key 别传名字, 省一步)`
@@ -1722,7 +1717,7 @@ export const useChatAI = ({
                             const raw = tc.function?.arguments ?? tc.arguments;
                             args = typeof raw === 'string' ? (raw ? JSON.parse(raw) : {}) : (raw || {});
                         } catch (e) {
-                            console.warn('☕ [Luckin-MiniApp] propose 参数解析失败:', e);
+                            console.warn('☕ [Luckin-MiniApp] propose 参数解析失败:', diagnosticError(e));
                         }
                         if (agreementToolNames.has(fname)) {
                             await runAgreementToolCall(tc, fname, args, loopMessages);
@@ -1749,8 +1744,7 @@ export const useChatAI = ({
                             }
                             const { fixed, fixes } = autoFixLuckinProposalCodesByName(args.items, menu);
                             if (fixes.length) {
-                                console.log(`☕ [Luckin-MiniApp] propose 自动修 ${fixes.length} 个 code:`,
-                                    fixes.map(f => `'${f.from}' → '${f.to}' (${f.name})`).join(', '));
+                                console.log(`☕ [Luckin-MiniApp] propose 自动修 ${fixes.length} 个 code`);
                             }
                             args.items = fixed;
                             const invalidItems = args.items.filter((it: any) => !it?.code || !(menu as any)[it.code]);
@@ -1779,7 +1773,7 @@ export const useChatAI = ({
                                 setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
                             } catch (e) {
                                 replyRun.check();
-                                console.warn('☕ [Luckin-MiniApp] 保存 proposal 失败:', e);
+                                console.warn('☕ [Luckin-MiniApp] 保存 proposal 失败:', diagnosticError(e));
                             }
                             const ackExtra = fixes.length
                                 ? ` (我帮你把 ${fixes.length} 个 code 按名字校准到了菜单里真实的 code)`
@@ -1853,7 +1847,7 @@ export const useChatAI = ({
                             const raw = tc.function?.arguments ?? tc.arguments;
                             args = typeof raw === 'string' ? (raw ? JSON.parse(raw) : {}) : (raw || {});
                         } catch (e) {
-                            console.warn('☕ [Luckin-Chat] 工具参数解析失败:', e);
+                            console.warn('☕ [Luckin-Chat] 工具参数解析失败:', diagnosticError(e));
                         }
                         // 通用 MCP 工具: 命中映射直接分发, 不走下面的瑞幸逻辑
                         const mcpHit = mcpToolResolve?.get(fname);
@@ -1939,7 +1933,7 @@ export const useChatAI = ({
                                 },
                             } as any));
                             setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
-                        } catch (e) { replyRun.check(); console.warn('☕ [Luckin-Chat] 存卡片失败:', e); }
+                        } catch (e) { replyRun.check(); console.warn('☕ [Luckin-Chat] 存卡片失败:', diagnosticError(e)); }
 
 
                         const toolMsg = result.success
@@ -2074,7 +2068,7 @@ export const useChatAI = ({
                         break;
                     }
                     if (!faked.length) break;
-                    console.warn(`🔌 [MCP] 检测到 ${faked.length} 个正文假工具调用, 代为执行:`, faked.map(c => c.exposedName).join(', '));
+                    console.warn(`🔌 [MCP] 检测到 ${faked.length} 个正文假工具调用, 代为执行`);
                     await replyStep(async () => persistMcpLeadIn(contentNow, faked));
                     setSearchStatus(`正在调用 MCP 工具：${faked.map(c => c.exposedName).join('、')}...`);
                     const results: string[] = [];
@@ -2114,17 +2108,8 @@ export const useChatAI = ({
                 setSearchStatus('');
             }
 
-            // DEBUG: Log full API response details for troubleshooting truncation issues
-            console.log('🔍 [API Response Debug]', JSON.stringify({
-                finish_reason: data.choices?.[0]?.finish_reason,
-                usage: data.usage,
-                content_length: data.choices?.[0]?.message?.content?.length,
-                raw_content: stellarTurn ? undefined : data.choices?.[0]?.message?.content,
-                reasoning_content: stellarTurn ? undefined : data.choices?.[0]?.message?.reasoning_content,
-                reasoning_content_length: data.choices?.[0]?.message?.reasoning_content?.length,
-                model: data.model,
-                id: data.id,
-            }, null, 2));
+            // 只看截断和用量，不把回复、思考链或工具参数打印到控制台。
+            console.log('🔍 [API Response Debug]', summarizeChatResponse(data));
 
             // ─── 后处理管线 (13 步) ───
             // 详见 utils/applyAssistantPostProcessing.ts。本地路径跑完整管线；
@@ -2322,7 +2307,7 @@ export const useChatAI = ({
                 await replyRun.settle();
                 if (replyRun.signal.aborted) setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
             } catch (error) {
-                console.error('[chat-stop] 回复收尾失败', error);
+                console.error('[chat-stop] 回复收尾失败', diagnosticError(error));
             } finally { releaseReply(); }
             setLocalTyping(false);
             KeepAlive.stop();
@@ -2413,7 +2398,7 @@ export const useChatAI = ({
                             }
                         }
                     })
-                    .catch(e => { console.error('❌ [MemoryPalace] 后台处理异常:', e.message); addToast('记忆整理失败', 'error'); })
+                    .catch(e => { console.error('❌ [MemoryPalace] 后台处理异常:', diagnosticError(e)); addToast('记忆整理失败', 'error'); })
                     .finally(() => {
                         // 如果状态文本包含"完成"，先让用户看到再清除
                         const current = memoryPalaceStatusRef.current;

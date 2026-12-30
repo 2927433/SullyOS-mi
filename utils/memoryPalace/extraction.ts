@@ -5,6 +5,7 @@
  * 不同重要性对应不同的记忆详细程度。
  */
 
+import { diagnosticError } from '../logPrivacy';
 import type { Message } from '../../types';
 import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
@@ -506,7 +507,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
         }
 
         if (!passagePreview && parsed.length === 0 && reply.trim().length > 0) {
-            console.warn(`🏰 [Extraction] LLM 返回了内容但 JSON 解析为空数组，可能格式异常。原始回复前200字: ${reply.slice(0, 200)}`);
+            console.warn(`🏰 [Extraction] LLM 返回了内容但 JSON 解析为空数组，可能格式异常。响应长度 ${reply.length} 字`);
         }
 
         console.log(`🏰 [Extraction] 缓冲区提取完成：从 ${messages.length} 条消息中提取 ${parsed.length} 条记忆`);
@@ -556,7 +557,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
                 }
             }
             if (corrections.length > 0) {
-                console.log(`✏️ [Extraction] LLM 标记 ${corrections.length} 条纠正：${corrections.map(c => c.targetId.slice(0, 12) + '…').join(', ')}`);
+                console.log(`✏️ [Extraction] LLM 标记 ${corrections.length} 条纠正`);
             }
         }
 
@@ -564,7 +565,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
 
     } catch (err: any) {
         if (passagePreview || llmConfig.deferPlateMaintenance) throw err;
-        console.error(`❌ [Extraction] 缓冲区提取失败 (${messages.length} 条消息):`, err.message);
+        console.error(`❌ [Extraction] 缓冲区提取失败 (${messages.length} 条消息):`, diagnosticError(err));
         return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
     }
 }

@@ -10,6 +10,7 @@
 //   - devDebug 的 api 类目（开发者勾「API」复制 / 下载导出）
 //   - 全局 fetch 拦截器 + apiCallLog（用户在「设置 → API 调用记录」里看）
 // 后者的 meta 通过下面 safeFetchJson 的第 5 个参数挂到 __sullyMeta 上传出去。
+import { diagnosticError } from './logPrivacy';
 import { appendDevDebugApiLog, makeDebugLogger } from './devDebug';
 import { getApiCallAmbientContext, recordApiCall, type ApiCallMeta } from './apiCallLog';
 import { resolveBlobRefsInRequestBody } from './apiBlobRefs';
@@ -49,11 +50,8 @@ function parseRawBodyText(text: string, status: number, contentType?: string | n
     // Detect HTML / XML responses
     const trimmed = text.trimStart();
     if (trimmed.startsWith('<')) {
-        // Extract useful info from HTML error pages
-        const titleMatch = trimmed.match(/<title>(.*?)<\/title>/i);
-        const hint = titleMatch ? titleMatch[1] : trimmed.slice(0, 120);
         throw new Error(
-            `API返回了HTML而非JSON (HTTP ${status}): ${hint}`
+            `API返回了HTML而非JSON (HTTP ${status})，${text.length} 字`
         );
     }
 
@@ -67,19 +65,16 @@ function parseRawBodyText(text: string, status: number, contentType?: string | n
     if (isSseResponseText(text, contentType)) {
         const assembled = parseSseToCompletion(text);
         if (assembled) return assembled;
-        const preview = text.slice(0, 200);
         throw new Error(
-            `API流式响应未返回有效数据 (HTTP ${status}): ${preview}`
+            `API流式响应未返回有效数据 (HTTP ${status})，${text.length} 字`
         );
     }
 
     try {
         return JSON.parse(text);
     } catch (e) {
-        // Show a snippet of what we got for debugging
-        const preview = text.slice(0, 200);
         throw new Error(
-            `API返回了无效JSON (HTTP ${status}): ${preview}`
+            `API返回了无效JSON (HTTP ${status})，${text.length} 字`
         );
     }
 }
@@ -218,7 +213,7 @@ class SseAssembler {
         // 取证探针: 思考没抓到时把渠道实际用的 delta 字段名单打出来, 下一轮排查直接看名单。
         // (开思考的请求思考却为空 = 大概率又是没见过的字段形状)
         if (!this.reasoning && this.deltaKeys.size > 0) {
-            console.log(`🔎 [SSE] 本条流的 delta 字段: ${[...this.deltaKeys].join(', ')}${this.content ? '' : ' (且正文为空!)'}`);
+            console.log(`🔎 [SSE] 本条流的 delta 字段数: ${this.deltaKeys.size}${this.content ? '' : ' (且正文为空!)'}`);
         }
         // 合成兼容结构
         return {
@@ -342,7 +337,7 @@ async function readBodyWithStreaming(
         if (pending.trim()) emit(asm.feedLine(pending.trim()));
         const assembled = asm.finish();
         if (assembled) return assembled;
-        // 一个 chunk 都没解析出来 → 按原始文本兜底（保留原 preview 报错行为）
+        // 一个 chunk 都没解析出来 → 按原始文本兜底（仅报告响应类型与长度）
     }
     return parseRawBodyText(raw, response.status, contentType);
 }
@@ -477,7 +472,7 @@ export async function safeFetchJson(
             // Network errors (fetch itself failed) are retryable
             if ((e?.name === 'TypeError' || isAbort) && attempt < automaticRetryLimit) {
                 const delay = Math.pow(2, attempt) * 1000;
-                log.warn(isAbort ? 'Timeout/Abort retry' : 'Network error retry', { attempt: attempt + 1, maxRetries: automaticRetryLimit, delay, message: e?.message });
+                log.warn(isAbort ? 'Timeout/Abort retry' : 'Network error retry', { attempt: attempt + 1, maxRetries: automaticRetryLimit, delay, error: diagnosticError(e) });
                 await new Promise(r => setTimeout(r, delay));
                 continue;
             }
@@ -788,6 +783,6 @@ export function extractJson(raw: string, options: { allowTruncated?: boolean; si
         } catch {}
     }
 
-    if (!options.silent) console.error('[extractJson] All attempts failed. Raw:', raw.slice(0, 300));
+    if (!options.silent) console.error('[extractJson] All attempts failed.', { chars: raw.length });
     return null;
 }

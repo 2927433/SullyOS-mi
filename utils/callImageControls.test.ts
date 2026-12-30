@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import{act,createElement}from'react';import{createRoot}from'react-dom/client';import{afterEach,beforeEach,expect,it,vi}from'vitest';
 import CallImageControls from'../components/call/CallImageControls';import{generateCallFrame}from'./callImageFrames';import{saveNaiImageToAlbum}from'./naiService';
-vi.mock('./callImageFrames',async original=>({...await original<typeof import('./callImageFrames')>(),generateCallFrame:vi.fn()}));vi.mock('./naiService',()=>({saveNaiImageToAlbum:vi.fn()}));
+vi.mock('./callImageFrames',async original=>({...await original<typeof import('./callImageFrames')>(),generateCallFrame:vi.fn()}));vi.mock('./naiService',()=>({saveNaiImageToAlbum:vi.fn(),loadNaiState:vi.fn(async()=>({presets:[]}))}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
 const props={char:{id:'a',name:'A'}as any,user:{name:'用户'}as any,api:{}as any,bubbles:[],hasFrame:true,onFrame:vi.fn(),onRestore:vi.fn()};
 let root:ReturnType<typeof createRoot>,host:HTMLDivElement;

@@ -215,7 +215,7 @@ const doInitialize = async (signal?: AbortSignal): Promise<void> => {
         }
     } catch (e) {
         signal?.throwIfAborted();
-        console.warn('[Luckin-MCP] tools/list 失败:', e);
+        console.warn('[Luckin-MCP] tools/list 失败:');
     }
 
     initialized = true;
@@ -466,7 +466,7 @@ export const callLuckinTool = async (toolName: string, args: Record<string, any>
         signal?.throwIfAborted(); /* ignore log errors */ }
                 return { success: true, data: finalData, rawText: fullText };
             }
-            console.warn(`☕ [Luckin-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}, 前 200 字: ${fullText.slice(0, 200)}`);
+            console.warn(`☕ [Luckin-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}`);
             return { success: true, data: fullText, rawText: fullText };
         }
         return { success: true, data: result };
