@@ -6,6 +6,8 @@ import { AppID, type CharacterProfile } from '../types';
 import { DB } from './db';
 import { kinOwnerHint, readKinCircle, saveKinCircle, type KinContact } from './kinCircle';
 import { askKin } from './kinAi';
+import * as social from './kinSocial';
+import type { SocialEvent } from './socialEvent';
 import { momentChatHint } from './momentChat';
 import { publishMoment } from './moments';
 import { KinPanel } from '../components/kin/KinCirclePanel';
@@ -193,4 +195,217 @@ it('升级需二次确认，正式角色只带个人档案和本人记忆，原�
     expect(env.setActiveCharacterId).toHaveBeenCalledWith(person.promotedId);
     expect(env.openApp).toHaveBeenCalledWith(AppID.Chat);
     expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+const roster = {
+    moments: [{ id: 'moments:friend:["owner","alf"]', name: '阿福' }],
+    ins: [{ id: 'friend:alf', name: 'alf' }, { id: 'friend:other', name: 'alf2' }],
+};
+const posts: SocialEvent[] = [
+    { source: 'moments', postId: 'p', participant: '阿福', at: 30, text: '关于小花园', action: 'comment', lines: ['阿福回复了小梦：薄荷长得真好'] },
+    { source: 'ins', postId: 'p', participant: 'alf', at: 10, text: '今天的柠檬茶', action: 'like', lines: [] },
+];
+async function socialPanel() {
+    const read = vi.spyOn(social, 'readKinSocial').mockImplementation(async (_, c) => ({
+        ...roster, events: posts.filter(p => c.social?.[p.source]),
+    }));
+    const initial = await circle();
+    const contact = initial.contacts[0];
+    contact.messages.push({ id: 'user', at: 40, role: 'user', text: '你知道我的小秘密吗' });
+    contact.memories.push({ id: 'one', at: 20, text: '准备去种薄荷', kind: 'plan' });
+    await saveKinCircle(initial);
+    await open();
+    await click(host.querySelector<HTMLButtonElement>('.kin-person')!);
+    await click('共同回忆');
+    await waitFor(() => !!host.querySelector('.kin-choose select:enabled'));
+    return read;
+}
+async function chooseFriend(source: 'moments' | 'ins', index = 0) {
+    const label = source === 'moments' ? '朋友圈' : 'ins';
+    const selector = '[aria-label="选择' + label + '好友"]';
+    await waitFor(() => !!host.querySelector(selector + ':enabled'));
+    const select = host.querySelector<HTMLSelectElement>(selector)!;
+    await act(async () => {
+        select.value = roster[source][index].id;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+async function confirmChange(label = '确认关联') {
+    await click(label);
+    await waitFor(() => !host.querySelector('[role=alertdialog]'));
+}
+const ownSocial = async () => (await circle()).contacts[0].social;
+const postButton = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('.kin-social button'))
+    .find(b => b.textContent?.trim() === label)!;
+
+it('每个平台单独预览和确认，取消不读取互动，回忆按时间排序，查看来源只显示可见互动', async () => {
+    const read = await socialPanel();
+    await chooseFriend('moments');
+    expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('阿福');
+    await click('取消');
+    expect(await ownSocial()).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(host.textContent).not.toContain('关于小花园');
+    await chooseFriend('moments');
+    await confirmChange();
+    await waitFor(() => !!host.querySelector('.kin-social'));
+    expect(host.textContent).not.toContain('今天的柠檬茶');
+    expect(host.textContent).not.toContain('薄荷长得真好');
+    await click('查看来源');
+    expect(host.textContent).toContain('阿福回复了小梦：薄荷长得真好');
+    await chooseFriend('ins');
+    expect((await ownSocial())?.ins).toBeUndefined();
+    await confirmChange();
+    await waitFor(() => host.querySelectorAll('.kin-social').length === 2);
+    expect(Array.from(host.querySelectorAll('.kin-timeline article p'), el => el.textContent)).toEqual([
+        '你知道我的小秘密吗', '关于小花园', '准备去种薄荷', '今天的柠檬茶',
+    ]);
+    expect(JSON.stringify(await circle())).not.toMatch(/小花园|柠檬茶|薄荷长得真好/);
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('不同平台同编号的动态分别收藏、暂停和恢复，撤销其中一边保留另一边', async () => {
+    await socialPanel();
+    for (const platform of ['moments', 'ins'] as const) {
+        await chooseFriend(platform);
+        await confirmChange();
+    }
+    await waitFor(() => host.querySelectorAll('.kin-social').length === 2);
+    await click(postButton('收藏'));
+    await waitFor(() => !!postButton('取消收藏'));
+    expect((await ownSocial())?.stars).toEqual(['moments:p']);
+    await click('收藏');
+    expect(host.textContent).not.toContain('今天的柠檬茶');
+    await click(postButton('不再回想'));
+    await waitFor(() => !host.querySelector('.kin-social'));
+    expect((await ownSocial())?.muted).toEqual(['moments:p']);
+    await click('不再回想');
+    await click('恢复回想');
+    await waitFor(() => !host.querySelector('.kin-social'));
+    expect((await ownSocial())?.muted).toEqual([]);
+    await click('互动');
+    await click(postButton('收藏'));
+    await waitFor(() => !!postButton('取消收藏'));
+    await click('解除ins关联');
+    await confirmChange('确认解除关联');
+    expect(await ownSocial()).toMatchObject({ moments: roster.moments[0].id, stars: ['moments:p'] });
+    expect((await ownSocial())?.ins).toBeUndefined();
+    await click('解除朋友圈关联');
+    await confirmChange('确认解除关联');
+    expect((await ownSocial())?.stars).toEqual([]);
+    expect(host.textContent).not.toContain('关于小花园');
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('社交提示不自动复制记忆或私信，单独授权、撤回，换绑时清除', async () => {
+    await socialPanel();
+    await chooseFriend('ins');
+    await confirmChange();
+    await click('记忆');
+    async function allowCue() {
+        await click('社交提示');
+        const input = host.querySelector('textarea')!;
+        expect(input.maxLength).toBe(80);
+        expect(input.value).toBe('');
+        expect(button('预览社交提示').disabled).toBe(true);
+        await type('最近在学种花');
+        await click('预览社交提示');
+        expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('公开互动');
+        expect((await ownSocial())?.cues).toEqual([]);
+        await confirmChange('确认允许');
+        expect((await ownSocial())?.cues).toEqual([{ memoryId: 'one', text: '最近在学种花' }]);
+        expect(await kinOwnerHint(owner.id, '种花')).toBe('');
+    }
+    await allowCue();
+    await click('撤回提示');
+    await confirmChange('确认撤回');
+    expect((await ownSocial())?.cues).toEqual([]);
+    await allowCue();
+    await click('共同回忆');
+    await chooseFriend('ins', 1);
+    expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('社交提示');
+    await confirmChange('确认更换关联');
+    expect(await ownSocial()).toMatchObject({ ins: 'friend:other', cues: [] });
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('迟到的互动不会出现在另一位亲友的共同回忆中', async () => {
+    const read = await socialPanel();
+    let finish!: (data: Awaited<ReturnType<typeof social.readKinSocial>>) => void;
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await chooseFriend('ins');
+    await confirmChange();
+    await click('返回');
+    await click(host.querySelectorAll<HTMLButtonElement>('.kin-person')[1]);
+    await click('共同回忆');
+    await waitFor(() => !!host.querySelector('.kin-choose select:enabled'));
+    await act(async () => finish({ ...roster, events: [posts[1]] }));
+    expect(host.textContent).not.toContain('今天的柠檬茶');
+    expect(host.textContent).not.toContain('小秘密');
+    expect(host.textContent).toContain('阿梅');
+});
+
+it('外部可见范围调整立即隐藏旧内容，旧读取晚于新结果也不会让已删互动重现', async () => {
+    const read = await socialPanel();
+    await chooseFriend('moments');
+    await confirmChange();
+    await waitFor(() => !!host.querySelector('.kin-social'));
+    let finish!: (data: Awaited<ReturnType<typeof social.readKinSocial>>) => void;
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => { window.dispatchEvent(new CustomEvent('moments:changed')); });
+    expect(host.textContent).not.toContain('关于小花园');
+    read.mockResolvedValueOnce({ ...roster, events: [] });
+    await act(async () => { window.dispatchEvent(new CustomEvent('world-press:changed')); });
+    await act(async () => finish({ ...roster, events: [posts[0]] }));
+    expect(host.textContent).not.toContain('关于小花园');
+    read.mockResolvedValueOnce({ ...roster, events: [] });
+    await act(async () => { window.dispatchEvent(new CustomEvent('spark:changed')); });
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('记忆有社交提示时，修改原文撤销授权，删除时同样清理', async () => {
+    await socialPanel();
+    await chooseFriend('moments');
+    await confirmChange();
+    await click('记忆');
+    async function cue() {
+        await click('社交提示');
+        await type('准备种薄荷');
+        await click('预览社交提示');
+        await confirmChange('确认允许');
+        expect((await ownSocial())?.cues).toHaveLength(1);
+    }
+    await cue();
+    await click('编辑记忆');
+    expect(host.textContent).toContain('撤回关联的转告和社交提示');
+    await type('改种罗勒');
+    await click('保存记忆');
+    await waitFor(() => !!host.querySelector('[aria-label="删除记忆"]'));
+    expect((await ownSocial())?.cues).toEqual([]);
+    await cue();
+    await click('删除记忆');
+    await click(host.querySelector<HTMLButtonElement>('[role=alertdialog] button:last-child')!);
+    await waitFor(() => !host.querySelector('[role=alertdialog]'));
+    expect((await ownSocial())?.cues).toEqual([]);
+    expect((await circle()).contacts[0].memories).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('升级后共同回忆只展示老私信和记忆，解绑并停止读取社交来源', async () => {
+    const read = await socialPanel();
+    await chooseFriend('ins');
+    await confirmChange();
+    await waitFor(() => !!host.querySelector('.kin-social'));
+    const calls = read.mock.calls.length;
+    await click('档案');
+    await click('升级为正式角色');
+    await confirmChange('确认升级');
+    await click('共同回忆');
+    expect(await ownSocial()).toBeUndefined();
+    expect(host.querySelector('.kin-connections')).toBeNull();
+    expect(host.querySelectorAll('.kin-keepsake')).toHaveLength(2);
+    expect(host.textContent).not.toContain('今天的柠檬茶');
+    expect(read).toHaveBeenCalledTimes(calls);
+    expect(fetch).not.toHaveBeenCalled();
 });

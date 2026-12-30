@@ -10,6 +10,7 @@ import { resolveInstantChatReadiness, sendInstantChatTurn } from './amsgInstantC
 import { safeFetchJson } from './safeApi';
 import * as press from './worldPressStore';
 import * as moments from './momentChat';
+import * as ins from './sparkSocial';
 import * as kin from './kinCircle';
 import { publishMoment, readMomentSettings, saveMomentSettings } from './moments';
 
@@ -117,6 +118,7 @@ it('指定现实热点角色，不给未选中的角色提供现实热榜', asyn
 it('外部桥接、重抽、群消息和切换角色后的残留消息均不读取报社', async () => {
     const pressContext = vi.spyOn(press, 'pressContext').mockResolvedValue(article);
     const momentHint = vi.spyOn(moments, 'momentChatHint');
+    const insHint = vi.spyOn(ins, 'sparkChatHint');
     const kinHint = vi.spyOn(kin, 'kinOwnerHint');
     expect(await chat('press-bridge', { privateChat: false })).not.toContain(article);
     expect(await chat('press-reroll', { reroll: true })).not.toContain(article);
@@ -126,6 +128,7 @@ it('外部桥接、重抽、群消息和切换角色后的残留消息均不读�
     await chat('press-forward', {changeVisibleTurn: { metadata: {source: 'qq'} }});
     expect(pressContext).not.toHaveBeenCalled();
     expect(momentHint).not.toHaveBeenCalled();
+    expect(insHint).not.toHaveBeenCalled();
     expect(kinHint).not.toHaveBeenCalled();
 });
 
@@ -151,4 +154,15 @@ it.each([false, true])('本轮私聊仅带可见动态和确认过的转告，�
     expect(next).not.toContain(text);
     expect(next).toContain('带上桃花酥');
     expect(JSON.stringify(await DB.getRecentMessagesByCharId(id, 200))).not.toMatch(/广场边的风铃|带上桃花酥/);
+});
+
+it.each([false,true])('当前私聊可想起 ins 互动，读取失败不影响正常聊天（即时 %s）', async instant => {
+    const id = 'ins-dialogue-' + instant;
+    const query = '记得 ins 上那次打赌吗？';
+    const hint = vi.spyOn(ins, 'sparkChatHint').mockResolvedValueOnce('只在这一轮出现的咖啡')
+        .mockRejectedValueOnce(new Error('读取失败'));
+    expect(await chat(id, { instant, query })).toContain('只在这一轮出现的咖啡');
+    expect(hint).toHaveBeenCalledWith(id, query);
+    expect(await chat(id, { instant, query })).not.toContain('只在这一轮出现的咖啡');
+    expect(JSON.stringify(await DB.getRecentMessagesByCharId(id, 100))).not.toContain('只在这一轮出现的咖啡');
 });

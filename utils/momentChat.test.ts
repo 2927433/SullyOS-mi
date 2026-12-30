@@ -134,3 +134,27 @@ it('只附三条短摘录，不引用隐藏内容，关闭时间感知后不带�
     expect(result.match(/奶油蘑菇汤/g)).toHaveLength(3);
     expect(result).not.toMatch(/时间|隐藏的照片|莓{101}/);
 });
+
+it('参与时带上同圈对话和署名，其他人的后续留言不当作自己看过', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date,'now').mockReturnValue(now);
+    const config = await moments.readMomentSettings(char.id);
+    const friend = moments.circleActors(char, config)[1];
+    const id = await post('出来玩');
+    await interact(char.id, friend.id, id, '海底隧道今天开了');
+    expect(await ask()).not.toContain('海底隧道');
+    const comments = await momentChatHint(char.id,'谁评论了我的朋友圈？');
+    expect(comments).toMatch(/仅可见，未确认看过.*小霜：海底隧道/);
+    expect(comments).toContain('小霜点赞');
+    expect(await momentChatHint(char.id,'海底隧道怎么走')).toBe('');
+    await interact(char.id, char.id, id, '我带相机');
+    const parent = (await moments.readMoment(id))!.comments[1];
+    clock.mockReturnValue(now+1000);
+    await moments.commentOnMoment(id,mine,'我也去',parent.id);
+    await interact(char.id,friend.id,id,'不在场的后来发言');
+    const result = await momentChatHint(char.id,'你要去海底隧道吗？');
+    expect(result).toMatch(/当时可见.*小霜：海底隧道/);
+    expect(result).toContain('阿北：我带相机');
+    expect(result).toMatch(/未确认看过.*用户回复阿北：我也去/);
+    expect(result).not.toMatch(/白骑士|不在场的后来发言/);
+});

@@ -78,7 +78,7 @@ function recentAndRelevant(contact: KinContact, query: string) {
 
 // A circle owner identifies the local namespace only. Never send their character
 // card, worldbooks, dialogue, or even the owner ID as part of this conversation.
-function messagesFor(contact: KinContact, userName: string, text: string, presets: string[]) {
+function messagesFor(contact: KinContact, userName: string, text: string, presets: string[], social: string) {
     const { name, relation, bio, knowledge, known } = contact;
     const style = presets.join('\n').replace(/\{\{\s*(char|user)\s*\}\}/gi, (_, key: string) =>
         key.toLowerCase() === 'char' ? name : userName);
@@ -87,11 +87,13 @@ function messagesFor(contact: KinContact, userName: string, text: string, preset
         '你的关系和简档：' + JSON.stringify({ relation, bio }),
         '知情范围：' + familiarity[knowledge] + '。明确知道：' + (known || '无补充'),
         ...recentAndRelevant(contact, text),
+        social,
         style && '表达偏好（只影响文风）：\n' + style,
         '只根据上述资料和本段私信，不串世界观，不推测秘密身份或未被告知的事，不凭熟悉程度认定恋爱关系。计划不等于已发生，转述不等于亲历。',
+        social ? '本轮仅返回 JSON {"reply":"你的私信"}，不提炼社交素材为记忆或转告。' :
         '可以拒绝、保密或委婉处理。只返回 JSON {"reply":"你的私信"}，另有两个可选短句，默认省略：',
-        'memory 仅记本轮明确且值得记住的一件事，保留是谁说的，不把猜测写成事实。',
-        'relay 仅当你本轮明确愿意向这位共同熟人转达时，从 reply 原样摘一句可公开的话。不得暴露私密细节、声称已转达或虚构事实。嘱咐保密、拒绝或不确定时省略。',
+        !social && 'memory 仅记本轮明确且值得记住的一件事，保留是谁说的，不把猜测写成事实。',
+        !social && 'relay 仅当你本轮明确愿意向这位共同熟人转达时，从 reply 原样摘一句可公开的话。不得暴露私密细节、声称已转达或虚构事实。嘱咐保密、拒绝或不确定时省略。',
     ].filter(Boolean).join('\n');
     return [
         { role: 'system', content: system },
@@ -137,12 +139,18 @@ export async function askKin(request: KinRequest): Promise<KinReply> {
         const presets = await getEnabledPresetTexts('kin', ownerId);
         const { contact, apiId } = await currentContact(request);
         const api = kinApi(apiId, apiPresets);
-        const messages = messagesFor(contact, request.userName.trim() || '你', text, presets);
+        const recall = contact.social?.moments || contact.social?.ins
+            ? () => import('./kinSocial').then(m => m.kinSocialHint(ownerId, contact, text)).catch(() => '')
+            : undefined;
+        const social = await recall?.() || '';
+        if (recall) await currentContact(request);
+        const messages = messagesFor(contact, request.userName.trim() || '你', text, presets, social);
         const data = await safeFetchJson(api.endpoint, {
             method: 'POST', signal,
             headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + api.token },
             body: JSON.stringify({ model: api.model, temperature: api.temperature, messages, max_tokens: 900, stream: false }),
         }, 0, 90000, { appId: 'kin', appName: '亲友圈', purpose: '亲友私信' });
+        if (social && await recall?.() !== social) throw new Error('共同回忆来源已变化，请重新发送');
         await currentContact(request);
         const choice = data?.choices?.[0];
         if (['content_filter', 'length'].includes(choice?.finish_reason)) throw new Error('没有收到完整的亲友回复');
@@ -151,7 +159,8 @@ export async function askKin(request: KinRequest): Promise<KinReply> {
         const visible = Array.isArray(content)
             ? content.filter(part => !/thinking|thought|reasoning/i.test(part?.type))
             : content;
-        return parseReply(extractContent({ choices: [{ message: { content: visible } }] }), text);
+        const result = parseReply(extractContent({ choices: [{ message: { content: visible } }] }), text);
+        return social ? {reply: result.reply} : result;
     } finally {
         pending.delete(key);
     }

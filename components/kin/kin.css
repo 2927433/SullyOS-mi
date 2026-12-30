@@ -150,3 +150,52 @@ body.ios-keyboard-open .kin-app {padding-bottom:var(--ime-toolbar-height,56px)}
     .kin-cover p {font-size:11px}
     .kin-cover h2 {font-size:20px}
 }
+
+/* 共同回忆 */
+.kin-app nav button:nth-child(3) {flex:1.35;white-space:nowrap}
+.kin-app .kin-connections {padding:0 10px}
+.kin-platform {display:flex;align-items:center;gap:9px;min-height:68px;padding:9px 2px}
+.kin-platform>span,.kin-pin {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:12px;background:#e4f1e6;color:var(--pine)}
+.kin-platform>span svg {width:21px;height:21px}
+.kin-platform:nth-child(2)>span {background:#f7e7db;color:#9a5847}
+.kin-platform>div {display:grid;gap:1px;min-width:0;flex:1}
+.kin-platform b {font-size:15px;font-weight:610}
+.kin-platform small {color:var(--muted);font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.kin-choose {position:relative;display:flex;align-items:center;justify-content:center;gap:5px;padding:7px 11px;min-height:38px;background:#e9f1e8;border-radius:13px;color:var(--pine);font-size:13px;font-weight:600;overflow:hidden}
+.kin-choose:has(select:disabled) {opacity:.55}
+.kin-choose:focus-within {outline:2px solid var(--pine)}
+.kin-choose select {position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+.kin-platform button {width:36px;height:38px;color:var(--muted)}
+.kin-filters {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:12px 0 18px}
+.kin-filters button {font-size:13px;color:var(--muted);border:1px solid var(--line);padding:7px 12px;border-radius:24px;background:var(--paper)}
+.kin-filters button[aria-pressed=true] {background:var(--pine);color:white;border-color:var(--pine)}
+.kin-keepsake {position:relative;display:flex;gap:10px;padding-bottom:16px}
+.kin-keepsake:not(:last-child)::before {position:absolute;content:"";left:15px;top:34px;bottom:-5px;border-left:1px dashed #b9cbbf}
+.kin-pin {position:relative;flex:none;border-radius:50%;width:31px;height:31px;background:#e6ece6;color:#63796e;margin-top:6px}
+.kin-pin svg {height:16px;width:16px}
+.kin-social .kin-pin {color:#fbfcf5;background:var(--pine)}
+.kin-keepsake>div+div {flex:1;min-width:0;border-radius:16px;background:var(--paper);padding:12px 13px;border:1px solid var(--line)}
+.kin-social>div+div {background:linear-gradient(#eff6ed,var(--paper) 100px);border-color:#d3e2d4}
+.kin-keepsake header,.kin-keepsake footer,.kin-cue>div {display:flex;align-items:center;justify-content:space-between;column-gap:9px;flex-wrap:wrap}
+.kin-keepsake header b {min-width:0;font-size:13px;font-weight:600;color:var(--pine)}
+.kin-keepsake time {font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.kin-keepsake p {white-space:pre-wrap;user-select:text;-webkit-user-select:text;line-height:1.68;font-size:14px;margin-top:7px}
+.kin-keepsake .kin-preview {display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.kin-keepsake footer:not(:empty) {margin-top:9px;padding-top:5px;border-top:1px dashed var(--line)}
+.kin-keepsake footer button,.kin-cue button {min-height:35px;gap:3px;font-size:12px;color:var(--pine)}
+.kin-keepsake footer button svg,.kin-cue button svg {width:14px;height:14px}
+.kin-keepsake button[aria-expanded=true] svg {transform:rotate(180deg)}
+.kin-keepsake button[aria-pressed=true] {color:#925339}
+.kin-source {padding:10px 12px;border-radius:12px;color:#42665c;background:#edf2ec;margin-top:10px;font-size:12px}
+.kin-source p {font-size:13px;line-height:1.6}
+.kin-cue blockquote {border-color:#92bdaa;color:#366456}
+.kin-cue>div {margin:3px 0 -5px}
+.kin-app .kin-cue button {font-size:13px}
+.kin-scrim {overflow-y:auto;overscroll-behavior:contain}
+.kin-scrim .kin-card {width:100%;max-height:100%;overflow:auto;margin:0}
+@media (max-width:355px) {
+    .kin-filters button {padding:7px 9px;font-size:12px}
+    .kin-keepsake {gap:7px}
+    .kin-keepsake>div+div {padding:11px}
+    .kin-keepsake footer {column-gap:8px}
+}

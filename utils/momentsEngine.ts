@@ -4,6 +4,7 @@ import { loadCharacterContextMessages } from './chatContextRange';
 import { ContextBuilder, type ContextMessage } from './context';
 import { getDailyScheduleForChar } from './dailySchedule';
 import { DB } from './db';
+import { friendLabel, kinFeed, kinFeedRule, type KinFeed } from './kinFeed';
 import { mealClock, readMealWindows } from './meals';
 import {
     commitMomentActivity, getMomentContext, readMomentSettings,
@@ -129,7 +130,7 @@ function circle(char: CharacterProfile, actors: MomentActor[], posts: MomentPost
             };
         });
     const profiles = [...byRef].map(([ref, a]) => ({
-        ref, name: a.name, kind: a.kind, description: sensitive(a.description || '') ? undefined : a.description?.slice(0, 220),
+        ref, name: a.kind === 'friend' ? friendLabel(a.name) : a.name, kind: a.kind, description: sensitive(a.description || '') ? undefined : a.description?.slice(0, 220),
         knowledge: a.kind === 'friend'
             ? char.sparkFriends?.find(f => f.name.trim() === a.name)?.knowledge || 'public' : undefined,
     }));
@@ -150,25 +151,27 @@ const rules = [
 
 type SocialPress = Awaited<ReturnType<typeof socialPress>>;
 
-function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<ReturnType<typeof lifeHints>>, press: SocialPress) {
+function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<ReturnType<typeof lifeHints>>, press: SocialPress, shared?: KinFeed) {
     const { char, user, trigger } = args;
     // Apply this world's exclusions locally. Never send a list of secrets.
-    const clean = (value = '') => press ? value.split(/\r?\n/).filter(line => !press.blocked(line)).join('\n') : value;
+    const blocked = shared?.hidden ?? press?.blocked;
+    const clean = (value = '') => blocked ? value.split(/\r?\n/).filter(line => !blocked(line)).join('\n') : value;
+    const filter = (_key: string, value: unknown) => typeof value === 'string' && blocked?.(value) ? undefined : value;
     const feed = { ...scope.data, hints };
-    const task = { role: 'user', content: JSON.stringify(feed, press?.filter) };
+    const task = { role: 'user', content: JSON.stringify(feed, filter) };
     const books = char.mountedWorldbooks || [];
-    const charName = press ? clean(char.name) || '角色' : char.name;
-    const userName = press ? clean(user.name) || '机主' : user.name;
+    const charName = blocked ? clean(char.name) || '角色' : char.name;
+    const userName = blocked ? clean(user.name) || '机主' : user.name;
     // Custom multi-speaker layout keeps the worldbook pipeline but excludes
     // the private chat prompt's calendar, full memories and personal archives.
     const request = ContextBuilder.buildWorldbookRequest<ContextMessage>({
-        books: press ? books.map(b => ({ ...b, title: clean(b.title), category: clean(b.category), content: clean(b.content) })) : books,
+        books: blocked ? books.map(b => ({ ...b, title: clean(b.title), category: clean(b.category), content: clean(b.content) })) : books,
         charName, userName, history: [task],
         render: ({ before, after }, messages) => [{
             role: 'system',
             content: [
                 before, charName, expandWorldbookMacros(clean(char.systemPrompt), charName, userName),
-                clean(char.worldview), after, rules, press ? publicNewsRule : '',
+                clean(char.worldview), after, rules, press ? publicNewsRule : '', shared ? kinFeedRule : '',
                 scope.pictures ? '新动态可以附 photoType（selfie 自拍、food 美食、scenery 风景、object 物品）和 prompt（英文画面提示词，只写本条可见主体与光线，勿写姓名、隐私、账号或水印）。自拍仅指发布者本人出镜，其他类别不画人物。' : '',
                 scope.translations.size ? '另为指定原文补译，顶层附 translations 字段 ' +
                     JSON.stringify(Object.fromEntries([...scope.translations.keys()].map(key => [key,'中文译文']))) + '，无新互动也保留。' : '',
@@ -177,7 +180,9 @@ function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<Return
         }, ...messages],
     });
     // Add titles after keyword matching, without another worldbook scan.
-    if (press) task.content = JSON.stringify({ ...feed, publicNews: press.publicNews }, press.filter);
+    if (press || shared) task.content = JSON.stringify({
+        ...feed, publicNews: press?.publicNews, continuity: shared?.notes,
+    }, filter);
     return request;
 }
 
@@ -197,11 +202,13 @@ function translated(text: string, raw: unknown) {
     }
 }
 
-function parseActivity(raw: string, scope: Circle, replyOnly: boolean, press: SocialPress): MomentActivity {
+function parseActivity(raw: string, scope: Circle, replyOnly: boolean, press: SocialPress, shared?: KinFeed): MomentActivity {
     let body: unknown;
     try {
         // Filter decoded values, including translations, comments and photo prompts.
-        body = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, ''), press?.filter);
+        const filter = (key: string, value: unknown) => typeof value === 'string' && shared?.blocked(value)
+            ? undefined : press ? press.filter(key, value) : value;
+        body = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, ''), filter);
     }
     catch { /* Report only the invalid format, never echo raw model output. */ }
     if (!object(body) || (!Array.isArray(body.posts) && !Array.isArray(body.interactions)
@@ -271,14 +278,20 @@ export async function refreshMoments(args: RefreshArgs): Promise<number> {
         if (!scope.byRef.size || (replyOnly && !scope.targets.size)) return 0;
         const api = resolveApi(presets, settings.presetId);
         const press = replyOnly ? undefined : await socialPress(char.id, 'moments');
-        const messages = requestMessages(args, scope, await lifeHints(char, user, new Date()), press);
+        const shared = await kinFeed({
+            char, source: 'moments', writers: scope.byRef, posts,
+            topic: scope.data.feed.slice(0, 2).reverse().flatMap(p => [p.text, ...p.comments.slice(-3).map(c => c.text)]).join('\n'),
+            shown: new Set([...scope.targets.values()].map(p => p.id)),
+        });
+        const messages = requestMessages(args, scope, await lifeHints(char, user, new Date()), press, shared);
         const directory = JSON.stringify(char.sparkFriends);
         const current = async () => {
             const [live, saved] = await Promise.all([readMomentSettings(char.id), DB.getCharacter(char.id)]);
             if (cancelled() || !saved || saved.name !== char.name || saved.systemPrompt !== char.systemPrompt
                 || saved.worldview !== char.worldview || JSON.stringify(saved.mountedWorldbooks) !== JSON.stringify(char.mountedWorldbooks)
                 || live.revision !== settings.revision || live.mode !== settings.mode || live.presetId !== settings.presetId
-                || JSON.stringify(saved.sparkFriends) !== directory || (press && !await press.current())) return false;
+                || JSON.stringify(saved.sparkFriends) !== directory || (press && !await press.current())
+                || (shared && !await shared.current())) return false;
             try {
                 const stored = JSON.parse(localStorage.getItem('os_api_presets') || '[]') as ApiPreset[];
                 return JSON.stringify(resolveApi(stored, settings.presetId)) === JSON.stringify(api);
@@ -305,7 +318,7 @@ export async function refreshMoments(args: RefreshArgs): Promise<number> {
         if (cancelled()) return 0;
         const content = result?.choices?.[0]?.message?.content;
         const visible = Array.isArray(content) ? content.filter(c => !/reasoning|thought|thinking/i.test(c?.type)) : content;
-        const batch = parseActivity(extractContent({ choices: [{ message: { content: visible } }] }), scope, replyOnly, press);
+        const batch = parseActivity(extractContent({ choices: [{ message: { content: visible } }] }), scope, replyOnly, press, shared);
         if (!batch.posts.length && !batch.interactions.length && !batch.translations?.length) return 0;
         if (!(await current())) return 0;
         return await commitMomentActivity(char.id, settings, batch);

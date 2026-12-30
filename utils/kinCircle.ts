@@ -33,7 +33,17 @@ export interface KinMemory {
     relayedAt?: number;
 }
 
+export interface KinSocial {
+    moments?: string;
+    ins?: string;
+    stars: string[];
+    muted: string[];
+    cues: { memoryId: string; text: string }[];
+}
+
 export interface KinContact extends KinProfile {
+    /** Explicit links only. An imported contact's sourceId never grants access. */
+    social?: KinSocial;
     id: string;
     messages: KinMessage[];
     memories: KinMemory[];
@@ -83,6 +93,43 @@ function entry(row: Record<string, unknown>, id: string) {
     return { id, at, text: text(row.text, '正文', 64000, true) };
 }
 
+function socialLinks(raw: unknown, ownerId: string, person: KinContact): KinSocial {
+    if (!isRecord(raw) || person.promotedId) throw new Error('亲友关联数据异常');
+    const link: KinSocial = { stars: [], muted: [], cues: [] };
+    if (raw.moments !== undefined) {
+        const id = text(raw.moments, '朋友圈关联', 4096, true);
+        let pair: unknown;
+        if (id.startsWith('moments:friend:')) {
+            try { pair = JSON.parse(id.slice('moments:friend:'.length)); } catch { /* fail closed below */ }
+        }
+        if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== ownerId || typeof pair[1] !== 'string'
+            || !pair[1].trim() || id !== 'moments:friend:' + JSON.stringify(pair)) throw new Error('朋友圈好友与所属角色不符');
+        link.moments = id;
+    }
+    if (raw.ins !== undefined) {
+        const id = text(raw.ins, 'ins 关联', 1024, true);
+        if (!id.startsWith('friend:') || !id.slice(7).trim()) throw new Error('只能关联 ins 圈内好友');
+        link.ins = id;
+    }
+    for (const field of ['muted', 'stars'] as const) {
+        if (!Array.isArray(raw[field])) throw new Error('共同回忆标记异常');
+        const ids = new Set(Array.from(raw[field], (id: unknown) => text(id, '动态编号', 1024, true)));
+        link[field] = [...ids].filter(key => (link.moments && key.startsWith('moments:')) || (link.ins && key.startsWith('ins:')));
+    }
+    const muted = new Set(link.muted);
+    link.stars = link.stars.filter(k => !muted.has(k));
+    if (!Array.isArray(raw.cues) || raw.cues.length > 3) throw new Error('每位亲友最多保留 3 条社交提示');
+    for (const cue of raw.cues) {
+        if (!isRecord(cue)) throw new Error('社交提示格式异常');
+        const memoryId = text(cue.memoryId, '记忆编号', 512, true);
+        if ((link.moments || link.ins) && person.memories.some(m => m.id === memoryId)
+            && !link.cues.some(c => c.memoryId === memoryId)) {
+            link.cues.push({ memoryId, text: text(cue.text, '社交提示', 80, true).trim() });
+        }
+    }
+    return link;
+}
+
 function contact(row: Record<string, unknown>, id: string): KinContact {
     const { knowledge, source } = row;
     if (knowledge !== 'public' && knowledge !== 'close' && knowledge !== 'trusted') throw new Error('亲友的知情范围异常');
@@ -120,7 +167,20 @@ export function parseCircle(value: unknown, ownerId: string): KinCircle {
     if (!isRecord(value) || value.ownerId !== ownerId) throw new Error('亲友圈与所属角色不符');
     const revision = value.revision;
     if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) throw new Error('亲友圈版本异常');
-    return { ownerId, revision, apiId: text(value.apiId, 'API 预设编号', 512), contacts: rows(value.contacts, contact) };
+    const linked = new Set<string>();
+    const contacts = rows(value.contacts, (row, key) => {
+        const person = contact(row, key);
+        if (row.social !== undefined) {
+            person.social = socialLinks(row.social, ownerId, person);
+            for (const actor of [person.social.moments, person.social.ins]) {
+                if (!actor) continue;
+                if (linked.has(actor)) throw new Error('该好友已关联其他亲友，请先解除原关联');
+                linked.add(actor);
+            }
+        }
+        return person;
+    });
+    return { ownerId, revision, apiId: text(value.apiId, 'API 预设编号', 512), contacts };
 }
 
 function storedCircle(row: unknown, ownerId: string): KinCircle {
@@ -202,6 +262,20 @@ export async function saveKinCircle(next: KinCircle): Promise<KinCircle> {
             if (c.promotedId !== was?.promotedId) throw new Error('不能直接更改已关联的正式角色');
             if (was?.promotedId && archiveChanged(was, c)) throw new Error('升级后的亲友档案只读');
             if (was && (c.sourceId !== was.sourceId || c.source !== was.source)) throw new Error('不能将亲友记录改绑到其他人');
+            const links = c.social;
+            if (links && was) {
+                for (const source of ['moments', 'ins'] as const) {
+                    if (links[source] === was.social?.[source]) continue;
+                    links.stars = links.stars.filter(key => !key.startsWith(source + ':'));
+                    links.muted = links.muted.filter(key => !key.startsWith(source + ':'));
+                    links.cues = [];
+                }
+                links.cues = links.cues.filter(cue => {
+                    const prior = was.memories.find(m => m.id === cue.memoryId);
+                    const memory = c.memories.find(m => m.id === cue.memoryId);
+                    return memory && prior?.text === memory.text && prior.kind === memory.kind;
+                });
+            }
             if (c.sourceId && (c.source === 'phone' || c.source === 'ins')) {
                 const key = c.source + ':' + c.sourceId;
                 if (sources.has(key)) throw new Error('这位亲友已从该来源添加');
@@ -258,6 +332,7 @@ Promise<{ circle: KinCircle; character: CharacterProfile }> {
         if (selected.promotedId) throw new Error('这位亲友已升为正式角色');
         character = promotedCharacter(selected);
         characters.add(character);
+        delete selected.social;
         selected.promotedId = character.id;
         return saved;
     });

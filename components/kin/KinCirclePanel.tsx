@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
     AddressBook, ArrowUp, BookOpen, CaretLeft, CaretRight, Check, EnvelopeSimple,
     GearSix, LockSimple, MagnifyingGlass, PaperPlaneTilt, PencilSimple, Plus,
-    Trash, UserPlus, Users, X,
+    Trash, UserPlus, Users, Sparkle, X,
 } from '@phosphor-icons/react';
 import { useOS } from '../../context/OSContext';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
@@ -11,14 +11,20 @@ import { processImage } from '../../utils/file';
 import { askKin, kinApiIssue, openKinPresets } from '../../utils/kinAi';
 import {
     kinCandidates, kinId, promoteKin, readKinCircle, saveKinCircle,
-    type KinCircle, type KinContact, type KinMemory, type KinProfile,
+    type KinCircle, type KinContact, type KinMemory, type KinProfile, type KinSocial,
 } from '../../utils/kinCircle';
 import TokenImg from '../os/TokenImg';
 import { KinLetter } from './KinLetter';
+import { KinShared, type KinConfirm } from './KinShared';
 import './kin.css';
 
 type Props = { owner: CharacterProfile; onClose: () => void; excerpt?: string };
-type Tab = '私信' | '记忆' | '档案';
+type Tab = '私信' | '记忆' | '共同回忆' | '档案';
+function withoutCue(person: KinContact, memoryId: string) {
+    const current = person.social;
+    if (!current?.cues.some(c => c.memoryId === memoryId)) return person;
+    return { ...person, social: { ...current, cues: current.cues.filter(c => c.memoryId !== memoryId) } };
+}
 const kinds = { plan: '约定', witness: '亲历', told: '听说', chat: '私信' };
 const levels = { public: '只知公开信息', close: '熟悉日常', trusted: '彼此信任' };
 const blank: KinProfile = { name: '', relation: '', bio: '', known: '', knowledge: 'public', source: 'manual' };
@@ -32,8 +38,7 @@ function Portrait({ person }: { person: KinProfile }) {
         ? <TokenImg value={person.avatar} alt="" /> : Array.from(person.name.trim())[0] || <Users />}</span>;
 }
 
-type Overlay = '设置' | '添加亲友' | '编辑档案' | '从名单导入' | '添加记忆' | '修改记忆' | '确认转告';
-type Confirm = { title: string; detail: string; label: string; action: () => Promise<void> };
+type Overlay = '设置' | '添加亲友' | '编辑档案' | '从名单导入' | '添加记忆' | '修改记忆' | '确认转告' | '社交提示';
 
 export default function KinCirclePanel(props: Props) {
     return <KinPanel key={props.owner.id} {...props} env={useOS()} />;
@@ -49,7 +54,8 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
     const [who, setWho] = useState('');
     const [tab, setTab] = useState<Tab>('私信');
     const [overlay, setOverlay] = useState<Overlay>();
-    const [confirm, setConfirm] = useState<Confirm>();
+    const [confirm, setConfirm] = useState<KinConfirm>();
+    const [cue, setCue] = useState('');
     const [draft, setDraft] = useState('');
     const [historySize, setHistorySize] = useState(60);
     const [query, setQuery] = useState('');
@@ -165,7 +171,7 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             if (!ids.includes(c.id) || c.promotedId) return c;
             const entry = { id: editing?.id || kinId(), at: editing?.at || Date.now(), text: memo.trim(), kind };
             const memories = editing ? c.memories.map(m => m.id === entry.id ? entry : m) : [...c.memories, entry];
-            return { ...c, memories };
+            return { ...(editing ? withoutCue(c, editing.id) : c), memories };
         }));
         if (editing && editing.id === offer?.id) setOffer(undefined);
         if (recording) { addToast('已写入所选亲友的记忆'); onClose(); }
@@ -183,6 +189,23 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
         await update({ ...current, memories });
         setOffer(undefined);
         addToast(text ? '已允许在聊天时提及这段转告' : '以后不再带入这段转告');
+    }
+
+    function confirmCue(person: KinContact, item: KinMemory, social: KinSocial) {
+        const text = cue.trim();
+        if (!text || person.promotedId || (!social.ins && !social.moments)) return;
+        const cues = social.cues.filter(c => c.memoryId !== item.id);
+        if (cues.length >= 3) return;
+        setConfirm({
+            title: '允许用这条社交提示？',
+            detail: '「' + text + '」可供同圈的公开互动生成参考，不会直接发帖。请确保这句话可以公开。',
+            label: '确认允许',
+            action: async () => {
+                await update({ ...person, social: { ...social, cues: [...cues, { memoryId: item.id, text }] } });
+                setCue('');
+                addToast('已保存社交提示');
+            },
+        });
     }
 
     async function send() {
@@ -241,7 +264,7 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
                 {!visible.length && <div className="kin-empty"><AddressBook size={32} />
                     {contacts.length ? '没有找到这位亲友' : '把偶尔想聊两句的人，收进这本名册。'}</div>}
             </div>
-            <p className="kin-note"><LockSimple />私信由你发起。只有你确认转告的那句话，{owner.name} 才会知道。</p>
+            <p className="kin-note"><LockSimple />私信由你发起。转告只给 {owner.name}，社交提示另需确认。</p>
         </>;
     }
     function chat(person: KinContact) {
@@ -278,6 +301,26 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
         </div>;
     }
 
+    function cueActions(person: KinContact, memory: KinMemory) {
+        const social = person.social;
+        if (person.promotedId || !social || (!social.moments && !social.ins)) return null;
+        const saved = social.cues.find(c => c.memoryId === memory.id);
+        return <div className="kin-cue">
+            {saved && <blockquote>社交提示 · 已允许<br/>{saved.text}</blockquote>}
+            <div>
+                <button disabled={!saved && social.cues.length >= 3} onClick={() => {
+                    setEditing(memory);
+                    setCue(saved?.text || '');
+                    setOverlay('社交提示');
+                }}><Sparkle weight="duotone"/>{saved ? '修改社交提示' : social.cues.length >= 3 ? '社交提示已满' : '社交提示'}</button>
+                {saved && <button onClick={() => setConfirm({
+                    title: '撤回社交提示？', detail: '今后不再向社交场景提供这句话。原有互动和记忆保留。',
+                    label: '确认撤回', action: () => update(withoutCue(person, memory.id)),
+                })}>撤回提示</button>}
+            </div>
+        </div>;
+    }
+
     function notebook(person: KinContact) {
         return <>
             <div className="kin-heading"><h3>TA 记得的事</h3>
@@ -289,20 +332,23 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
                     {!person.promotedId && <>
                         <button aria-label="编辑记忆" onClick={() => editMemory(m)}><PencilSimple /></button>
                         <button aria-label="删除记忆" onClick={() => setConfirm({
-                            title: '删除这条记忆？', detail: '同时撤回关联转告。私信原文仍在，可从档案清空。', label: '删除记忆',
-                            action: () => update({ ...person, memories: person.memories.filter(item => item.id !== m.id) }),
+                            title: '删除这条记忆？', detail: '同时撤回关联转告和社交提示。私信原文仍在，可从档案清空。', label: '删除记忆',
+                            action: () => update({ ...withoutCue(person, m.id), memories: person.memories.filter(item => item.id !== m.id) }),
                         })}><Trash/></button>
                     </>}
                 </header>
                 <p>{m.text}</p>
                 {m.relay && <blockquote>已转告给 {owner.name}<br/>{m.relay}</blockquote>}
-                <footer>{m.kind === 'plan' ? '尚未确认发生' : m.relay ? '仅转告上方摘要' : '仅 TA 记得'}
+                <footer>{m.kind === 'plan' ? '尚未确认发生' : m.relay ? '仅转告上方摘要' : '记忆原文仅 TA 可见'}
                     {m.relay ? <button onClick={() => setConfirm({ title: '撤回转告？',
                         detail: '今后不再主动带入这句话，已经说过的话和已形成的记忆会保留。', label: '确认撤回',
                         action: () => share(m, '') })}>撤回转告</button>
                         : !person.promotedId && <button onClick={() => offerRelay(m)}><PaperPlaneTilt/>转告</button>}
                 </footer>
+                {cueActions(person, m)}
             </article>)}
+            {!person.promotedId && !person.social?.ins && !person.social?.moments &&
+                <button className="kin-link" onClick={() => setTab('共同回忆')}><Sparkle/>关联社交好友后可写社交提示<CaretRight/></button>}
             <p className="kin-note">私信里值得记住的事会随回复记在这里。长按和 {owner.name} 的聊天文字，也可以手动选谁知道。</p>
         </>;
     }
@@ -319,7 +365,7 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             {!person.promotedId && <>
                 <button className="kin-link" onClick={() => setConfirm({
                     title: '升级为正式角色？', label: '确认升级',
-                    detail: '将 TA 的档案和个人记忆复制到新角色，不带私信原文。即使已有同名角色，也会另建一位。此处转为只读，之后两边的记忆各自独立。',
+                    detail: '将 TA 的档案和个人记忆复制到新角色，不带私信原文。即使已有同名角色，也会另建一位。此处转为只读，解除社交关联并清空提示。两边的记忆各自独立。',
                     action: async () => {
                         if (!circle) return;
                         const result = await promoteKin(owner.id, person.id, circle.revision);
@@ -337,7 +383,7 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             </>}
             <button className="kin-link kin-danger" onClick={() => setConfirm({
                 title: '移除' + person.name + '？', label: '移除亲友',
-                detail: '永久删除本圈里的私信、记忆和转告。不会删除正式角色、原通讯录或已经发出的消息。',
+                detail: '永久删除本圈里的私信、记忆、转告和社交关联。不会删除正式角色、原通讯录或已经发出的消息。',
                 action: async () => { await save(contacts.filter(c => c.id !== person.id)); setWho(''); setDraft(''); setOffer(undefined); },
             })}><Trash/>从亲友圈移除</button>
         </>;
@@ -391,7 +437,8 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             </label>
             <label>记住这件事<textarea value={memo} maxLength={64000} rows={5}
                 placeholder="写清楚谁在场、谁说了什么…" onChange={e => setMemo(e.target.value)}/></label>
-            <p className="kin-note">{editing?.relay ? '修改会同时撤回这条转告，不影响既有聊天。' :
+            <p className="kin-note">{editing && (editing.relay || current?.social?.cues.some(c => c.memoryId === editing.id)) ?
+                '修改会同时撤回关联的转告和社交提示，不影响既有互动。' :
                 '请删去无关的私密内容。只有选中的亲友会记住这段文字，不会转发整段对话。'}</p>
         </div>;
     }
@@ -419,6 +466,15 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             {!people.length && <div className="kin-empty">没有可导入的新名字。<button onClick={() => editProfile()}>手动添加</button></div>}
         </>;
         if (overlay === '添加亲友' || overlay === '编辑档案') return profileFields();
+        if (overlay === '社交提示' && current?.social && editing) return <div className="kin-form">
+            <h3>{current.name} · {current.social.cues.length} / 3</h3>
+            <p className="kin-note">只写一句能公开的小事，供同圈的{[current.social.moments && '朋友圈', current.social.ins && 'ins'].filter(Boolean).join('、')}互动参考。TA 会自行判断要不要提及。</p>
+            <label>社交提示 · {cue.length} / 80
+                <textarea rows={3} value={cue} maxLength={80} placeholder="比如，最近在学做柠檬蛋糕"
+                    onChange={e => setCue(e.target.value)}/>
+            </label>
+            <p className="kin-note"><LockSimple/>请勿填写私信原文、私人称呼、秘密身份或其他隐私。原记忆不会随提示发送，转告给 {owner.name} 也需单独确认。</p>
+        </div>;
         if (overlay === '确认转告' && current && editing) return <div className="kin-form">
             <div className="kin-route"><Portrait person={current}/>{current.name}<PaperPlaneTilt/>{owner.name}</div>
             <div className="kin-paper"><span className="kin-tag">{kinds[editing.kind]} · 原文仅供你核对</span><p>{editing.text}</p></div>
@@ -429,6 +485,9 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
         </div>;
         if (recording || overlay === '添加记忆' || overlay === '修改记忆') return memoryFields();
         if (!current) return directory();
+        if (tab === '共同回忆') return <KinShared
+            key={JSON.stringify([owner.id, current.id, current.social?.moments, current.social?.ins])}
+            ownerId={owner.id} person={current} confirm={setConfirm} update={update} run={run}/>;
         return tab === '私信' ? chat(current) : tab === '记忆' ? notebook(current) : dossier(current);
     }
 
@@ -438,6 +497,10 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             onClick={() => run(() => save(contacts, api))}>保存设置</button>;
         if (overlay === '添加亲友' || overlay === '编辑档案') return <button className="kin-primary" disabled={!profile.name.trim()}
             onClick={() => run(saveProfile)}>保存档案</button>;
+        if (overlay === '社交提示' && current?.social && editing) {
+            const social = current.social;
+            return <button className="kin-primary" disabled={!cue.trim()} onClick={() => confirmCue(current, editing, social)}>预览社交提示</button>;
+        }
         if (overlay === '确认转告' && editing) return <button className="kin-primary" disabled={!relay.trim()}
             onClick={() => run(() => share(editing, relay))}>确认转告给 {owner.name}</button>;
         if (recording || overlay === '添加记忆' || overlay === '修改记忆') return <button className="kin-primary"
@@ -455,8 +518,8 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
                 <GearSix size={23}/></button> : <span/>}
         </div>
         {current && !overlay && <nav>
-            {(['私信', '记忆', '档案'] as const).map(label =>
-                <button key={label} aria-pressed={label === tab} disabled={busy} onClick={() => setTab(label)}>{label}</button>)}
+            {(['私信', '记忆', '共同回忆', '档案'] as const).map(label =>
+                <button key={label} aria-pressed={label === tab} disabled={busy || !!confirm} onClick={() => setTab(label)}>{label}</button>)}
         </nav>}
         <div className="kin-scroll" ref={scroll} {...((busy || confirm) && { inert: "" })}>{content()}</div>
         {foot && <div className="kin-foot" {...(((busy && !pending) || confirm) && { inert: "" })}>{foot}</div>}

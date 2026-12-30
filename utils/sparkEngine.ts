@@ -4,6 +4,7 @@ import { computeCurrentListening } from './charMusicSchedule';
 import type { ContextMessage } from './context';
 import { getDailyScheduleForChar } from './dailySchedule';
 import { DB } from './db';
+import { friendLabel, kinFeed, kinFeedRule } from './kinFeed';
 import { mealClock, readMealWindows } from './meals';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isScheduleFeatureOn } from './scheduleFeature';
@@ -260,7 +261,7 @@ function publicScope(source: Source, data: SparkData, now: Date, target?: string
     const byRef = new Map(selected.map((a,i) => ['A' + (i+1), a]));
     const refs = new Map([...byRef].map(([ref, a]) => [a.id, ref]));
     const profiles = [...byRef].map(([ref, a]) => ({
-        ref, handle: a.handle.slice(0, 40), bio: a.kind === 'user' && a.bio === user.bio ? undefined : clue(a.bio, 160),
+        ref, handle: (a.kind === 'friend' ? friendLabel(a.handle) : a.handle).slice(0, 40), bio: a.kind === 'user' && a.bio === user.bio ? undefined : clue(a.bio, 160),
         kind: a.kind === 'user' ? 'reader' : a.kind,
         privateStyle: a.kind === 'character' || (a.kind === 'friend' && !a.anonymous) ? clue(materials.clean(a.note), 240) : undefined,
         knowledge: a.kind === 'friend' ? (a.knowledge === 'close' || a.knowledge === 'trusted' ? a.knowledge : 'public') : undefined,
@@ -539,20 +540,45 @@ export async function refreshSpark(args: Request): Promise<number> {
         const scope = publicScope(args, data, now, reply ? postId : undefined, press?.blocked);
         if (reply && !scope.targets.size) return 0;
         const api = resolveApi(presets, config.presetId);
+        const main = config.accounts.find(a => a.kind === 'character');
+        const publicAuthor = (ref?: string) => {
+            const a = ref ? scope.byRef.get(ref) : undefined;
+            return a?.anonymous === false && !a.discoveredAt && !a.allowReveal
+                && (a.kind === 'user' ? a.id === 'me' : a.kind !== 'character' || a.id === main?.id);
+        };
+        const topic = scope.public.recent.filter(p => publicAuthor(p.author)
+            && p.comments.every(c => publicAuthor(c.author))).slice(0,2).reverse()
+            .flatMap(p => [p.content, ...p.comments.slice(-3).map(c => c.content)]).filter(Boolean).join('\n');
+        // Never attach even a public cue to a request containing anonymous participants.
+        const shared = [...scope.byRef.keys()].every(publicAuthor) ? await kinFeed({
+            char, source: 'ins', writers: scope.byRef, topic,
+            shown: new Set([...scope.targets.values()].map(p => p.post.id)),
+        }) : undefined;
         const current = async () => {
             const live = await readSparkConfig(char.id);
             return live?.revision === config.revision && live.mode === config.mode && live.presetId === config.presetId
-                && (!press || await press.current()) && await stillCurrent(args, config.presetId, api) && !cancelled();
+                && (!press || await press.current()) && (!shared || await shared.current())
+                && await stillCurrent(args, config.presetId, api) && !cancelled();
         };
+        if (shared) {
+            const blocked = scope.materials.blocked;
+            scope.materials = sparkMaterials(char,user,config,false, value => blocked(value) || shared.hidden(value));
+        }
         const hints = await lifeHints(args, now, scope.materials.blocked);
         const published = scope.public.recent.flatMap(p => [p.content, ...p.comments.map(c=>c.content)]);
         scope.unpublished = [hints.activity,...hints.goals,...hints.foods,hints.music]
             .filter((s):s is string => !!s && s.length >= 5 && !published.some(t=>t?.includes(s)));
         const feed = { ...scope.public, hints:reply ? mealClock(char,now) : hints };
-        const task = { role:'user', content:JSON.stringify(feed) };
-        const messages = scope.materials.messages(task, instructions(scope, reply) + (press ? '\n' + publicNewsRule : ''));
+        const filter = (_key: string, value: unknown) =>
+            typeof value === 'string' && shared?.hidden(value) ? undefined : value;
+        const task = { role:'user', content:JSON.stringify(feed, filter) };
+        const messages = scope.materials.messages(task, [
+            instructions(scope, reply), press && publicNewsRule, shared && kinFeedRule,
+        ].filter(Boolean).join('\n'));
         // Headlines must not activate keyword books or change friend selection.
-        if (press) task.content = JSON.stringify({ ...feed, publicNews:press.publicNews });
+        if (press || shared) task.content = JSON.stringify({
+            ...feed, publicNews: press?.publicNews, continuity: shared?.notes,
+        }, filter);
         if (!await current()) return 0;
         let claimed = false;
         await DB.mutateAsset(ledger(char.id), previous => {
@@ -563,6 +589,10 @@ export async function refreshSpark(args: Request): Promise<number> {
         if (!claimed || cancelled()) return 0;
         const raw = await requestJson(args, api, messages, reply ? '帖子互动' : '广场刷新');
         if (cancelled() || !await current()) return 0;
+        if (shared) {
+            const blocked = scope.materials.blocked;
+            scope.materials.blocked = value => blocked(value) || shared.blocked(value);
+        }
         const batch = parseBatch(raw, scope, reply);
         if (!batch.posts.length && !batch.interactions.length && !batch.follows.length && !batch.translations?.length) return 0;
         const posts = await commitSparkBatch(char.id, config, batch);

@@ -21,6 +21,7 @@ export type SparkAccount = {
   kind:'user'|'character'|'friend'|'stranger'; anonymous:boolean; allowReveal:boolean;
 };
 export type SparkConfig = {
+  chatRecall?:boolean;
   world?:SparkWorld;
   extractionMode?:SparkExtractionMode;
   searchForm?:SparkSearchForm;

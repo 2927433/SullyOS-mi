@@ -485,6 +485,11 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
             {menu('interests', <Tag size={23} />, config.interests.length ? config.interests.length + ' 个兴趣' : '随心发现')}
             {menu('pictures', <ImageSquare size={23} />, pictures.find(p => p[0] === config.pictures)?.[1] || '')}
           </section>
+          <section>
+            <Toggle label="私聊时想起 ins" value={config.chatRecall !== false}
+              change={chatRecall => run(() => onSave({ ...config, chatRecall }))} />
+            <p>聊到相关话题时，TA 和已关联的亲友可以各自想起在本空间参与过的公开互动。匿名账号不参与回想。</p>
+          </section>
           <button className="spset-row spset-danger" onClick={() => setConfirm('clear')}><Trash size={21} />清空本空间内容</button>
         </>}
 

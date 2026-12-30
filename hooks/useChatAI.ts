@@ -1048,6 +1048,7 @@ export const useChatAI = ({
                 const hints = await replyStep(() => Promise.all([
                     import('../utils/worldPressStore').then(m => m.pressContext(char.id, 'chat')).catch(() => ''),
                     query && import('../utils/momentChat').then(m => m.momentChatHint(char.id, query)).catch(() => ''),
+                    query && import('../utils/sparkSocial').then(m => m.sparkChatHint(char.id, query)).catch(() => ''),
                     query && import('../utils/kinCircle').then(m => m.kinOwnerHint(char.id, query)).catch(() => ''),
                 ]));
                 for (const content of hints) if (content) fullMessages.push({ role: 'system', content });

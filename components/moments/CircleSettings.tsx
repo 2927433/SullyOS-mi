@@ -48,7 +48,7 @@ export default function CircleSettings({char,presets,done}:{
     <label className="mc-choice">
       <input type="checkbox" aria-label="私聊时想起朋友圈" checked={value.chatRecall !== false}
         onChange={e => setValue({...value,chatRecall:e.target.checked})}/>
-      <span>私聊时想起朋友圈<small>提到朋友圈时，TA 可以参考近 30 天对自己可见的动态。聊到相关话题时，也可能想起自己赞过或评论过的内容。只带文字和图片数量，不额外调用 API。</small></span>
+      <span>私聊时想起朋友圈<small>提到朋友圈时，TA 可以参考近 30 天对自己可见的动态。聊到相关话题时，也可能想起自己赞过或评论过的内容。已关联的亲友只回想自己参与过的互动。只带文字和图片数量，不额外调用 API。</small></span>
     </label>
     <h3>更新方式</h3>
     {modes.map(([id,title,hint]) => <label className="mc-choice" key={id}>
