@@ -28,6 +28,7 @@ import {
   type McpResolvedToolCore,
 } from '../../../utils/mcpFireCore';
 import { sanitizeIntoSegments } from '../../../utils/sanitize';
+import { stripStellarTags } from '../../../utils/stellarDirective';
 import { stripPactTags } from '../../../utils/timePactDirective';
 import { AMSG_SILENT_MARK } from '../../../utils/amsgFirePack';
 import {
@@ -373,7 +374,7 @@ export function processLLMRound(
   // 正文解析认 mcp__ 前缀名（native 模式下模型在 tools 数组里见到的名字带前缀，
   // 掉格式写进正文时写的也是它）——core 的 alsoMatchPrefix 选项负责，exposedName 回裸名。
   const nativeToolCalls = mcp?.nativeToolCalls ?? [];
-  const toolText = stripPactTags(roundText);
+  const toolText = stripPactTags(stripStellarTags(roundText));
   const textCalls = mcp?.resolve.size
     ? extractTextFakedMcpCalls(toolText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX })
     : [];
@@ -473,8 +474,10 @@ export function processLLMRound(
   // Only the originating private reply may return a suggestion. Do not carry
   // the turn identifier through other bubbles, scheduled pushes or plain replies.
   const pactTurn = build.metadata?.amsgInstantChat === true && build.metadata.pactTurn;
+  const stellarTurn = build.messageType === 'instant' && build.metadata?.amsgInstantChat === true && build.metadata.stellarTurn;
   const directives = attachSceneSong(
-    finalScan.kind === 'finish' ? finalScan.directives.filter(d => d.type !== 'pact' || pactTurn) : [],
+    finalScan.kind === 'finish' ? finalScan.directives.filter(d =>
+      (d.type !== 'pact' || pactTurn) && (d.type !== 'stellar' || stellarTurn)) : [],
     build.sceneSong,
   );
 
@@ -485,7 +488,8 @@ export function processLLMRound(
     directives, state.xhsShareNotes ?? build.xhsNotes, build.xhsXsecTokens);
   const finishMeta = directives.length > 0
     ? { directives, ...(xhsSession ? { xhsSession } : {}),
-        ...(directives.some(d => d.type === 'pact') ? { pactTurn } : {}) }
+        ...(directives.some(d => d.type === 'pact') ? { pactTurn } : {}),
+        ...(directives.some(d => d.type === 'stellar') ? { stellarTurn } : {}) }
     : undefined;
   // 角色决定这次不说（见 AMSG_SILENT_MARK）。标记出现在哪一轮都算数：说了不发就整条
   // 不发，标记旁边多写的话是它在解释自己为什么不说，不是要发给对方的。
@@ -574,7 +578,7 @@ function buildScheduledPush(
   bannerBody?: string,
 ): Record<string, unknown> {
   const title = `来自 ${build.contactName}`;
-  const { pactTurn: _turn, ...metadata } = stripSarSnapshot(build.metadata);
+  const { pactTurn: _turn, stellarTurn: _stellar, ...metadata } = stripSarSnapshot(build.metadata);
   return {
     messageKind: 'content' as const,
     messageType: build.messageType,

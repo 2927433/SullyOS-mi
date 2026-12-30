@@ -158,6 +158,9 @@ export function normalizeMessageContent(
     if (type === 'score_card') {
         try {
             const card = msg.metadata?.scoreCard || JSON.parse(msg.content);
+            if (card?.type === 'stellar_reading_card') {
+                return `[星测] ${userName}分享给${charName}的趣味解读《${card.title}》${card.date || ''}（仅供娱乐）：${card.text}`;
+            }
             if (card?.type === 'lifesim_reset_card') {
                 return formatLifeSimResetCardForContext(card, charName);
             }

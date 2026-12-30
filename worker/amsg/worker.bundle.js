@@ -10885,7 +10885,7 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.3";
+var AMSG_BUNDLE_VERSION = "2026-12-30.4";
 
 // utils/amsgTaskKinds.ts
 var AMSG_TASK_KIND_KEY = "amsgKind";
@@ -16083,6 +16083,29 @@ function extractShijiAction(text2) {
   }
 }
 
+// utils/stellarDirective.ts
+function stripStellarTags(text2) {
+  if (!/STELLAR/i.test(text2)) return text2;
+  return text2.replace(/\[\[[ \t]*STELLAR\b[ \t]*[:：]?(?:[^\[\]]*?\]\]|[^\r\n]*(?:\r?\n[ \t]*["{}][^\r\n]*)*)/gi, "");
+}
+function parseStellarAction(input) {
+  if (!input || typeof input !== "object") return;
+  const { question, answer } = input;
+  if (typeof question !== "string" || typeof answer !== "string" || !question.trim() || !answer.trim() || question.length > 80 || answer.length > 180 || question.trim() === "\u4F60\u7684\u7591\u95EE" || answer.trim() === "\u4E00\u53E5\u6709\u8DA3\u7684\u89E3\u8BFB" || /[\u0000-\u001f[\]<>]/.test(question + answer)) return;
+  return { question: question.trim(), answer: answer.trim() };
+}
+function extractStellarAction(text2) {
+  if (!/\[\[\s*STELLAR\b/i.test(text2)) return;
+  const visible = text2.replace(/<(think|thinking|thought|译文|字幕|翻译|原文|语音|語音)>[\s\S]*?(?:<\/\1>|$)/gi, "").replace(/\[html\][\s\S]*?(?:\[\/html\]|$)/gi, "").replace(/\[\[(?:FS_)?DIARY_START[\s\S]*?(?:\[\[(?:FS_)?DIARY_END\]\]|$)/gi, "").replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, "");
+  const tag2 = /^[ \t]*\[\[[ \t]*STELLAR[ \t]*[:：][ \t]*([^\r\n[\]]{1,1024})\]\][ \t]*$/im.exec(visible);
+  if (!tag2) return;
+  try {
+    return parseStellarAction(JSON.parse(tag2[1]));
+  } catch {
+    return;
+  }
+}
+
 // utils/timePactDirective.ts
 var stripPactTags = (text2) => text2.replace(
   /\[\[[ \t]*PACT[ \t]*[:：](?:[^\[\]]*?\]\]|[^\r\n]*(?:\r?\n[ \t]*["{}][^\r\n]*)*)/gi,
@@ -16197,7 +16220,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => stripShijiTags(stripPactTags(t)).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => stripShijiTags(stripPactTags(stripStellarTags(t))).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes2 = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -16819,7 +16842,8 @@ function parseDiaryShort(m, type) {
   return { type, title, content };
 }
 function classifyLLMOutput(text2) {
-  const withoutPact = stripPactTags(text2);
+  const withoutStellar = stripStellarTags(text2);
+  const withoutPact = stripPactTags(withoutStellar);
   const withoutActions = stripShijiTags(withoutPact);
   const toolCalls = [];
   for (const spec of DATA_TAGS) {
@@ -16844,7 +16868,9 @@ function classifyLLMOutput(text2) {
   const directives = [];
   const shiji = extractShijiAction(withoutPact);
   if (shiji) directives.push({ type: "shiji", action: shiji });
-  const pact = extractPactAction(text2);
+  const stellar = extractStellarAction(text2);
+  if (stellar) directives.push({ type: "stellar", action: stellar });
+  const pact = extractPactAction(withoutStellar);
   if (pact) directives.push({ type: "pact", action: pact });
   const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(withoutActions);
   for (const ev of transferEvents) {
@@ -17162,7 +17188,7 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const roundText = sarMask ? sarMask.masked : llmOutputText;
   const restoreSurfaces = (text2) => sarMask ? sarMask.restore(text2) : text2;
   const nativeToolCalls = mcp?.nativeToolCalls ?? [];
-  const toolText = stripPactTags(roundText);
+  const toolText = stripPactTags(stripStellarTags(roundText));
   const textCalls = mcp?.resolve.size ? extractTextFakedMcpCalls(toolText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX }) : [];
   const nativeScheduleCalls = schedule?.nativeToolCalls ?? [];
   const hasNativeSchedule = nativeScheduleCalls.some(
@@ -17209,8 +17235,9 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const finalScan = sarParse ? classifyLLMOutput(sarParse.canonical) : fullText === scanText ? result : classifyLLMOutput(fullText);
   const cleanedText = finalScan.kind === "finish" ? finalScan.cleanedText : finalScan.prefix;
   const pactTurn = build.metadata?.amsgInstantChat === true && build.metadata.pactTurn;
+  const stellarTurn = build.messageType === "instant" && build.metadata?.amsgInstantChat === true && build.metadata.stellarTurn;
   const directives = attachSceneSong(
-    finalScan.kind === "finish" ? finalScan.directives.filter((d) => d.type !== "pact" || pactTurn) : [],
+    finalScan.kind === "finish" ? finalScan.directives.filter((d) => (d.type !== "pact" || pactTurn) && (d.type !== "stellar" || stellarTurn)) : [],
     build.sceneSong
   );
   const xhsSession = buildXhsSessionPayload(
@@ -17221,7 +17248,8 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const finishMeta = directives.length > 0 ? {
     directives,
     ...xhsSession ? { xhsSession } : {},
-    ...directives.some((d) => d.type === "pact") ? { pactTurn } : {}
+    ...directives.some((d) => d.type === "pact") ? { pactTurn } : {},
+    ...directives.some((d) => d.type === "stellar") ? { stellarTurn } : {}
   } : void 0;
   const declined = fullText.includes(AMSG_SILENT_MARK);
   const segments = declined ? [] : sanitizeIntoSegments(cleanedText);
@@ -17262,7 +17290,7 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
 }
 function buildScheduledPush(message, build, extraMeta, bannerBody) {
   const title = `\u6765\u81EA ${build.contactName}`;
-  const { pactTurn: _turn, ...metadata } = stripSarSnapshot(build.metadata);
+  const { pactTurn: _turn, stellarTurn: _stellar, ...metadata } = stripSarSnapshot(build.metadata);
   return {
     messageKind: "content",
     messageType: build.messageType,

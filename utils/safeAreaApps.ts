@@ -41,6 +41,7 @@ export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.VoiceDesigner,
     AppID.Guidebook,
     AppID.LifeSim,
+    AppID.Stellar,
     AppID.MemoryPalace,
     AppID.Handbook,
     AppID.QQBridge,

@@ -514,6 +514,7 @@ export interface InstantChatSendResult {
 export const sendInstantChatTurn = async (params: {
   shijiTurnId?: number;
   pactTurn?: import('./timePactDirective').PactTurn;
+  stellarTurn?: import('./stellarDirective').StellarTurn;
   signal?: AbortSignal;
   char: CharacterProfile;
   chatMessages: Array<{ role: string; content: unknown }>;
@@ -585,6 +586,7 @@ export const sendInstantChatTurn = async (params: {
       ...(params.sarModule ? { sarModule: params.sarModule } : {}),
       ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
       ...(params.pactTurn ? { pactTurn: params.pactTurn } : {}),
+      ...(params.stellarTurn ? { stellarTurn: params.stellarTurn } : {}),
       ...(supersedes ? { supersedesUuid: supersedes.uuid } : {}),
     });
     // A stop during POST still needs the accepted UUID so the remote task can be cancelled.

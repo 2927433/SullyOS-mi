@@ -68,6 +68,7 @@ const CallApp = lazyApp(() => import('../apps/CallApp'));
 const VoiceDesignerApp = lazyApp(() => import('../apps/VoiceDesignerApp'));
 const GuidebookApp = lazyApp(() => import('../apps/GuidebookApp'));
 const LifeSimApp = lazyApp(() => import('../apps/AstrologyApp'));
+const StellarApp = lazyApp(() => import('../apps/StellarApp'));
 const MemoryPalaceApp = lazyApp(() => import('../apps/MemoryPalaceApp'));
 const HandbookApp = lazyApp(() => import('../apps/HandbookApp'));
 const QQBridge = lazyApp(() => import('../apps/QQBridge'));
@@ -110,6 +111,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.WorldHome]: WorldHomeApp,
   [AppID.Preset]: PresetApp, [AppID.Agreement]: AgreementApp, [AppID.Monitor]: MonitorApp,
   [AppID.Meals]: MealApp,
+  [AppID.Stellar]: StellarApp,
   [AppID.Moments]: MomentsApp,
   [AppID.PurchaseApproval]: PurchaseApprovalApp,
 };
@@ -1060,6 +1062,7 @@ const PhoneShell: React.FC = () => {
       case AppID.VoiceDesigner: return <VoiceDesignerApp />;
       case AppID.Guidebook: return <GuidebookApp />;
       case AppID.LifeSim: return <LifeSimApp />;
+      case AppID.Stellar: return <StellarApp />;
       case AppID.MemoryPalace: return <MemoryPalaceApp />;
       case AppID.Handbook: return <HandbookApp />;
       case AppID.QQBridge: return <QQBridge />;

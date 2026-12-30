@@ -27,6 +27,7 @@ import { extractTransferCommands, parseTransferAmount } from '../../../utils/tra
 import { extractScheduleChangeDirectives } from '../../../utils/scheduleChangeParse';
 import { extractShijiAction, stripShijiTags } from '../../../utils/shijiDirective';
 import type { ShijiChatAction } from '../../../utils/shijiTypes';
+import { extractStellarAction, stripStellarTags, type StellarAction } from '../../../utils/stellarDirective';
 import { extractPactAction, stripPactTags, type PactAction } from '../../../utils/timePactDirective';
 
 export type ToolCall = {
@@ -77,6 +78,7 @@ export type Directive =
   | { type: 'life_record'; body: string }
   | { type: 'shiji'; action: ShijiChatAction }
   | { type: 'pact'; action: PactAction }
+  | { type: 'stellar'; action: StellarAction }
   // 分享热点卡片 [[NEWS_CARD: 来源|标题]] (来源可省略). body 原样带走, 客户端按 `|` 切。
   | { type: 'news_card'; body: string }
   // 写日记: 短形态 [[DIARY: title|content]] 或长形态 [[DIARY_START: title|mood]]\n content \n[[DIARY_END]],
@@ -336,7 +338,8 @@ function parseDiaryShort(m: RegExpMatchArray, type: DiaryDirectiveType): Directi
  */
 export function classifyLLMOutput(text: string): ClassificationResult {
   // 1. 先扫数据标签. 任意一个命中就走 tool-request, 同一轮多个 SEARCH/RECALL 也一次性收集.
-  const withoutPact = stripPactTags(text);
+  const withoutStellar = stripStellarTags(text);
+  const withoutPact = stripPactTags(withoutStellar);
   const withoutActions = stripShijiTags(withoutPact);
   const toolCalls: ToolCall[] = [];
   for (const spec of DATA_TAGS) {
@@ -368,7 +371,9 @@ export function classifyLLMOutput(text: string): ClassificationResult {
   // 拾集只搭这一轮的回程，不触发工具调用或二轮生成。
   const shiji = extractShijiAction(withoutPact);
   if (shiji) directives.push({ type: 'shiji', action: shiji });
-  const pact = extractPactAction(text);
+  const stellar = extractStellarAction(text);
+  if (stellar) directives.push({ type: 'stellar', action: stellar });
+  const pact = extractPactAction(withoutStellar);
   if (pact) directives.push({ type: 'pact', action: pact });
 
   // 2.0 转账先走 utils/transferFormat —— 跟客户端 chatParser 共用同一份解析, 规范标签

@@ -588,6 +588,8 @@ const renderCoreContext = async (
              * 只有聊天主路径（chatPrompts.buildSystemPromptParts）用；其他 App 不传，行为不变。
              */
             deferVolatile?: boolean;
+            /** Omit the private plan book from standalone readings. */
+            skipAgreements?: boolean;
             emotion?: EmotionContextOptions;
         },
     ): Promise<string> => {
@@ -613,7 +615,12 @@ const renderCoreContext = async (
         // Never pool a character's calendar with other participants. Private
         // chat reads it once in the live block, preserving the stable prefix.
         if (!groupOptions && !layout?.deferVolatile) context += await userCalendarContext(char, '', timeOptions?.skipTimeAwareness);
-        try {const {DB}=await import('./db');context+=renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id, new Date(), { includeSchedules: false });}catch{}
+        if (!layout?.skipAgreements) {
+            try {
+                const {DB} = await import('./db');
+                context += renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id, new Date(), { includeSchedules: false });
+            } catch {}
+        }
 
         // 1b. 自我领悟词条 (Self Insights) — 消化过程中反刍产生的常驻自我认知
         // 像情绪底色一样影响角色的行为和感受，注入在角色设定紧下方

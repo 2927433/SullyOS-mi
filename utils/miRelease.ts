@@ -1,12 +1,12 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.78';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_trpg_ins_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.78 · 今晚，一起翻开剧本';
+export const MI_RELEASE_ID='km1.79';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_stellar_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.79 · 星测，搬去独立的观星台';
 export const MI_RELEASE_ITEMS=[
- ['ins 评论接话','回复指定的人，TA 优先接话，其他人可以接着聊。刷新一次可带回多条评论和翻译，过滤冒名代答。'],
- ['剧本馆开场','六种玩法、十九本剧本，试试关外雪夜的《雪驿灯影》。也可以自写剧本，或请 AI 帮你写世界观。'],
- ['随故事换景','古风山水、悬疑卷宗、灵异夜色等七种风格跟随剧本切换，也可以自己选。小浣熊负责看守信箱和存档。'],
- ['画一张封面','点开剧本封面，改好画面描述再画。仅在点绘制时使用已配置的 NAI 或 GPT 生图，读档会沿用原图。'],
- ['这一回合怎么走','点行动卡可以先改再发。开启骰子后，属性加值会参与判定，重新推演保留原骰点。'],
- ['收到一封邀请','在邀请页为每位角色单独开启，TA 可以顺着聊天邀你开场。剧本馆单独选择 API 和预设。'],
+ ['桌面见','星梦集保留塔罗和解梦馆。星测有了独立入口，继续使用原有生日和仍在本机的星测记录。'],
+ ['今日星笺','先在右上角选择独立 API 和星测预设，拆开今天的星笺。重读时不再请求。'],
+ ['我的星盘','按出生资料在本机排盘。只记得月日也能建档，资料不足的星位会留空。'],
+ ['双人合盘','六个相处话题，搭配彼此的星位和相处片段。星座小测试可以选题，也可以自己出题。'],
+ ['星光收藏册','按日期、角色和类型回看，收藏喜欢的解读。只有你确认分享后，才会从你这边发出卡片。'],
+ ['TA 偷偷测','在「TA 的观星记录」里为角色单独开启。TA 偶尔会在私聊时悄悄写一封手记，不额外调用 API。'],
 ] as const;

@@ -85,7 +85,7 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'social_card': return '[分享了 ins 动态]';
         case 'chat_forward': return '[转发的聊天记录]';
         case 'xhs_card': return '[小红书笔记]';
-        case 'score_card': return '[评分卡]';
+        case 'score_card': return meta.scoreCard?.type === 'stellar_reading_card' ? '[星测]' : '[评分卡]';
         case 'music_card': return '[分享音乐]';
         case 'mcd_card': return '[麦当劳点餐]';
         case 'html_card': return '[HTML卡片]';
@@ -1377,7 +1377,9 @@ ${voiceActingGuide()}`;
                     try {
                         const card = m.metadata?.scoreCard || JSON.parse(m.content);
                         const qixiCard = tryParseQixiEventChatCard(card);
-                        if (card?.type === 'lifesim_reset_card') {
+                        if (card?.type === 'stellar_reading_card') {
+                            content = `${timeStr} ${normalizeMessageContent(m, char?.name || '你', userProfile?.name || '用户')}（可以结合你们的相处接话、质疑或调侃，别复述整篇。）`;
+                        } else if (card?.type === 'lifesim_reset_card') {
                             content = `${timeStr} ${formatLifeSimResetCardForContext(card, char?.name)}`;
                         } else if (qixiCard) {
                             content = `${timeStr} ${formatQixiEventCardForContext(qixiCard, 'char')}`;

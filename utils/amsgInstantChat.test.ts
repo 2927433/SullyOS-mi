@@ -280,6 +280,20 @@ describe('POST /instant-chat 的形状', () => {
     expect(task.metadata).not.toHaveProperty('amsgSar');
     expect(task.metadata).not.toHaveProperty('shijiTurnId');
     expect(task.metadata).not.toHaveProperty('pactTurn');
+    expect(task.metadata).not.toHaveProperty('stellarTurn');
+  });
+
+  it('星测只在本轮符合条件时携带原话版本和开关编号', async () => {
+    stubFirePackDeps();
+    const calls = mockInstantChatFetch(202, { status: 'accepted', uuid: 'uuid-stellar' });
+    const stellarTurn = { id: 105, revision: 1234567, optIn: 'turn-token' };
+    await sendInstantChatTurn({
+      char: CHAR, userProfile: USER, groups: [], realtimeConfig: {} as any,
+      api: API, chatMessages: [{ role: 'user', content: '你也想我了吗' }], stellarTurn,
+    });
+    const call = calls.find(c => String(c.url).includes('/instant-chat'))!;
+    const task = JSON.parse(JSON.parse(String(call.init.body)).taskPayload.encryptedData);
+    expect(task.metadata).toMatchObject({ amsgInstantChat: true, stellarTurn });
   });
 
   it('时光契约只在有候选安排时携带同轮编号、原话版本和当时的模式', async () => {

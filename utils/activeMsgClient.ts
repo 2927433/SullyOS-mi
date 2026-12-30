@@ -2836,6 +2836,7 @@ export const ActiveMsgClient = {
   async sendInstantChat(params: {
     shijiTurnId?: number;
     pactTurn?: import('./timePactDirective').PactTurn;
+    stellarTurn?: import('./stellarDirective').StellarTurn;
     uuid?: string;
     signal?: AbortSignal;
     char: CharacterProfile;
@@ -2992,6 +2993,7 @@ export const ActiveMsgClient = {
         amsgInstantChat: true,
         ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
         ...(params.pactTurn ? { pactTurn: params.pactTurn } : {}),
+        ...(params.stellarTurn ? { stellarTurn: params.stellarTurn } : {}),
         amsgClientTaskId: clientTaskId,
         // 情绪评估交给云端跑：worker 到点和主回复并行发起，结果随最后一条推送回来
         // （见 worker/amsg/src/emotionEval.ts）。凭据走引用时这里只剩提示词模板；

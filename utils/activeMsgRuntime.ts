@@ -3,6 +3,7 @@ import { loadCharacterContextMessages } from './chatContextRange';
 import { ActiveMsg2InboxMessage, ActiveMsg2TaskRecord, APIConfig, RealtimeConfig, UserProfile } from '../types';
 import { DB } from './db';
 import { ChatPrompts } from './chatPrompts';
+import { stripStellarTags } from './stellarDirective';
 import { ActiveMsgStore } from './activeMsgStore';
 import { ActiveMsgClient, type AmsgOutboxEntry, type RemoteTaskStatus } from './activeMsgClient';
 import { AMSG_CHAT_FAIL_KEY, amsgStateNamespace, parseChatFailRecord } from './amsgFirePack';
@@ -650,6 +651,7 @@ const processInboxMessageWithPostProcessing = async (
     replyRun,
     trpg: true,
     shijiTurnId: message.metadata?.amsgInstantChat === true ? message.metadata?.shijiTurnId : undefined,
+    stellarTurn: message.messageType === 'instant' && message.metadata?.amsgInstantChat === true ? message.metadata?.stellarTurn : undefined,
     pactTurn: message.metadata?.amsgInstantChat === true ? message.metadata?.pactTurn : undefined,
     char,
     userProfile,
@@ -941,10 +943,11 @@ async function applyRemoteTaskMutations(message: ActiveMsg2InboxMessage): Promis
   }
 }
 
-// Calendar suggestions belong in the private task inbox only, never in future chat history.
+// Suggestions and private notes belong in their own apps, never in future chat history.
 function bubbleMetadata(metadata: ActiveMsg2InboxMessage['metadata']) {
-  const { pactTurn, ...rest } = stripAmsgSarTransportKeys(metadata);
-  if (Array.isArray(rest.directives)) rest.directives = rest.directives.filter((d: any) => d?.type !== 'pact');
+  const { pactTurn, stellarTurn, ...rest } = stripAmsgSarTransportKeys(metadata);
+  if (typeof rest.amsgReasoning === 'string') rest.amsgReasoning = stripStellarTags(rest.amsgReasoning);
+  if (Array.isArray(rest.directives)) rest.directives = rest.directives.filter((d: any) => d?.type !== 'pact' && d?.type !== 'stellar');
   return rest;
 }
 
@@ -1731,7 +1734,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
             charId: message.charId,
             role: 'assistant',
             type: 'text',
-            content: message.body,
+            content: stripStellarTags(message.body || ''),
             timestamp: persistTimestamp,
             metadata: {
               source: 'active_msg_2',
@@ -1821,7 +1824,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
         detail: {
           charId: message.charId,
           charName: message.charName,
-          body: message.previewBody || message.body,
+          body: stripStellarTags(message.previewBody || message.body || ''),
           avatarUrl: message.avatarUrl,
           sentAt: eventSentAt,
         },

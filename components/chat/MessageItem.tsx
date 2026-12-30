@@ -1,6 +1,7 @@
 import ShijiOrderCard from './ShijiOrderCard';
 import AgreementCard from './AgreementCard';
 import TrpgCard from './TrpgCard';
+import StellarCard from './StellarCard';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../../utils/anniversaryGifts';
 
 
@@ -1808,7 +1809,7 @@ const MessageItem = React.memo(({
                         {...interactionProps}
                     >
                     {!centerModules && thinkingChainNode}
-                    <div className={`${selectionMode ? 'pointer-events-none' : ''} ${m.type === 'agreement_card' || m.type === 'trpg_card' ? 'max-w-full' : ''}`}>
+                    <div className={`${selectionMode ? 'pointer-events-none' : ''} ${m.type === 'agreement_card' || m.type === 'trpg_card' || m.metadata?.scoreCard?.type === 'stellar_reading_card' ? 'max-w-full' : ''}`}>
                         {<ChatCardSurface message={m}>{content}</ChatCardSurface>}
                     </div>
                     {isLastInGroup && showTimestamp !== 'never' && (
@@ -2902,6 +2903,10 @@ const MessageItem = React.memo(({
     if (m.type === 'score_card') {
         let scoreData: any = null;
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
+
+        if (scoreData?.type === 'stellar_reading_card') {
+            return commonLayout(<StellarCard card={scoreData} selectionMode={selectionMode} />);
+        }
 
         if (scoreData?.type === 'lifesim_reset_card') {
             return commonLayout(<LifeSimResetCardView card={scoreData} />);

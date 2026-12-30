@@ -43,6 +43,7 @@
     "@zip.js/zip.js": "^2.8.43",
     "ag-psd": "^31.0.2",
     "animal-island-ui": "2.1.0",
+    "astronomy-engine": "2.1.19",
     "classnames": "^2.5.1",
 
     "html2canvas": "1.4.1",

@@ -556,6 +556,12 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           if (index >= 0) next.splice(index, 1);
           next.splice(Math.min(10, next.length), 0, AppID.Meals);
       }
+      // Place 星测 beside its former home on first install, then respect manual moves.
+      if (has.has(AppID.Stellar) && next.includes(AppID.LifeSim) && !theme.launcherAppOrder?.includes(AppID.Stellar)) {
+          const index = next.indexOf(AppID.Stellar);
+          if (index >= 0) next.splice(index, 1);
+          next.splice(next.indexOf(AppID.LifeSim) + 1, 0, AppID.Stellar);
+      }
       if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
       if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
       // 旧桌面已保存了图标顺序。仅在存钱罐还占首页位置时对调一次，保留其余自定义位置。

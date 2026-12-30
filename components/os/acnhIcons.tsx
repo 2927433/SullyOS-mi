@@ -63,6 +63,10 @@ const ACNH_ICON_MAP: Partial<Record<AppID, React.ReactNode>> = {
   </>),
   [AppID.Character]: draw([20, 15, 80, 86], faceGlyph),
   [AppID.LifeSim]: draw([20, 15, 80, 86], faceGlyph),
+  [AppID.Stellar]: draw([15, 13, 87, 85], <>
+    <path d="M48 13a36 36 0 1 0 37 44A30 30 0 0 1 48 13Z" fill={CREAM} />
+    <path d="M69 13Q71 28 87 31Q71 33 69 49Q67 33 51 31Q67 28 69 13Z" fill="#F8CF77" />
+  </>),
   [AppID.MemoryPalace]: draw([14, 18, 86, 84], <>
     <path d="M50 18 L86 46 H14 Z" fill={CREAM} />
     <rect x="24" y="46" width="52" height="38" rx="5" fill={CREAM} />

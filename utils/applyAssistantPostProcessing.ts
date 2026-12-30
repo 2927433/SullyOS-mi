@@ -1,3 +1,5 @@
+import { rememberStellarSecret } from './stellarChat';
+import { extractStellarAction, parseStellarAction, stripStellarTags, type StellarAction, type StellarTurn } from './stellarDirective';
 import { deliverTrpgInvitation, takeTrpgTicket } from './trpgInvite';
 import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 /**
@@ -108,7 +110,7 @@ export const splitSARChatSurfaceBubbles = (raw: string): string[] => {
     // Match canonical preprocessing before splitting. History-style stickers must
     // become emoji tokens, not text chunks that consume the next speech's slot.
     // This only normalizes display text; surface commands are never executed.
-    const withoutShares = extractMimickedXhsShares(normalizeChatText(stripShijiTags(stripPactTags(raw)))).cleanedContent;
+    const withoutShares = extractMimickedXhsShares(normalizeChatText(stripShijiTags(stripPactTags(stripStellarTags(raw))))).cleanedContent;
     const withoutCards = extractHtmlBlocks(withoutShares).cleanedContent;
     let content = ChatParser.sanitize(withoutCards, { keepCitations: true });
     // Only speech takes a surface slot. Card/action directives belong to canonical;
@@ -348,6 +350,7 @@ export type PostProcessDirective =
     | { type: 'life_record'; body: string }
     | { type: 'shiji'; action: ShijiChatAction }
     | { type: 'pact'; action: PactAction }
+    | { type: 'stellar'; action: StellarAction }
     | { type: 'news_card'; body: string }
     // Notion / 飞书 写日记 — worker classifier 提取 title/content/mood, 我们拼回原 tag 给
     // line 465 (Notion) / 649 (飞书) 既有 handler 跑. title 可空, 客户端兜底.
@@ -418,6 +421,7 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
             case 'life_record':
                 parts.push(`[[LIFE:${d.body}]]`);
                 break;
+            case 'stellar':
             case 'pact':
             case 'shiji':
                 // Read this object directly below. A note must never be re-parsed as a tool call.
@@ -515,6 +519,8 @@ export interface PostProcessCtx {
     shijiTurnId?: number;
     trpg?: boolean;
     pactTurn?: PactTurn;
+    stellarTurn?: StellarTurn;
+    stellarAction?: StellarAction;
     char: CharacterProfile;
     userProfile: UserProfile;
     emojis: Emoji[];
@@ -786,7 +792,11 @@ export async function applyAssistantPostProcessing(
     let pact = skipSecondPassLLM
         ? parsePactAction(directives?.find(d => d.type === 'pact')?.action)
         : undefined;
+    const stellar = ctx.stellarTurn && (skipSecondPassLLM
+        ? parseStellarAction(directives?.find(d => d.type === 'stellar')?.action)
+        : ctx.stellarAction ?? extractStellarAction(rawAiContent));
     const normalizeAiContent = (raw: string): string => {
+        raw = stripStellarTags(raw);
         if (!skipSecondPassLLM && ctx.pactTurn) pact ??= extractPactAction(raw);
         const clean = stripPactTags(raw);
         if (!skipSecondPassLLM && ctx.shijiTurnId != null) shiji ??= extractShijiAction(clean);
@@ -835,7 +845,7 @@ export async function applyAssistantPostProcessing(
             const openOnly = lastRaw.match(/<(?:think|thinking|thought)>([\s\S]*$)/i);
             if (openOnly && openOnly[1].trim()) thinkBlocks.push(openOnly[1].trim());
         }
-        const chain = [lastReasoning, ...thinkBlocks].filter(s => !!s).join('\n\n').trim();
+        const chain = [lastReasoning, ...thinkBlocks].map(stripStellarTags).filter(s => !!s).join('\n\n').trim();
         return chain || null;
     };
 
@@ -2435,6 +2445,16 @@ export async function applyAssistantPostProcessing(
             await replyStep(async () => renderAndPersist('嗯...', pendingThinkingChain));
         } else {
             setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+        }
+    }
+    // Commit a private note only after a visible reply has been saved. A
+    // missing local notebook must never cause chat delivery to be retried.
+    if (stellar && ctx.stellarTurn && ChatParser.sanitize(aiContent).trim()) {
+        const turn=ctx.stellarTurn;
+        try { await replyStep(() => rememberStellarSecret(char.id,turn,stellar,ctx.replyRun?.signal)); }
+        catch {
+            ctx.replyRun?.check();
+            addToast('星测手记未能保存，请检查本机存储空间', 'error');
         }
     }
     const story = ticket?.story;

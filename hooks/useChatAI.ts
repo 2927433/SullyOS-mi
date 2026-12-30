@@ -1,4 +1,6 @@
 import {prepareChatMeta} from '../utils/chatMeta';
+import { stellarOpportunity } from '../utils/stellarChat';
+import { extractStellarAction, stripStellarTags } from '../utils/stellarDirective';
 import { buildTrpgInvitePrompt } from '../utils/trpgInvite';
 import { buildShijiChatPrompt } from '../utils/shijiActions';
 import { buildPactPrompt, getPactMode } from '../utils/timePact';
@@ -848,10 +850,13 @@ export const useChatAI = ({
             // Never attach a suggestion to old history, a regeneration or a card.
             // The private-chat gate above excludes secondary phones and ordering apps.
             const pactMode = shijiUser && !skipEmotionInjection ? getPactMode(char.id) : 'off';
-            const pactUser = pactMode !== 'off' && shijiUser
+            const newPrivateTurn = !skipEmotionInjection && shijiUser
                 && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id
                 && (unansweredUserTurn || [...contextMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id)
                 ? shijiUser : undefined;
+            const stellar = newPrivateTurn && !sarModulePlan.requiresEnvelope
+                ? stellarOpportunity(char.id,newPrivateTurn) : undefined;
+            const pactUser = pactMode !== 'off' ? newPrivateTurn : undefined;
             const pactPrompt = pactUser ? buildPactPrompt(char.id, pactUser) : '';
             // 本机 / 内网的 MCP 服务器（docs/mcp-client.md 教用户填的 http://localhost:18061
             // 就是这一类）：上云那一轮前端不注入 MCP 说明块，而 worker 从 CF 那头连不上这类
@@ -886,6 +891,7 @@ export const useChatAI = ({
                 // into notifications or drop it, so this turn stays local.
                 ?? (instantChatOn && shijiPrompt && instantChatReadiness.workerBundleCurrent !== true ? 'shiji-worker-version' : null)
                 ?? (instantChatOn && pactPrompt && instantChatReadiness.workerBundleCurrent !== true ? 'pact-worker-version' : null)
+                ?? (instantChatOn && stellar && instantChatReadiness.workerBundleCurrent !== true ? 'stellar-worker-version' : null)
                 ?? (luckinChatOn ? 'luckin-chat'
                 : mcdMiniOpen ? 'mcd'
                     : luckinMiniOpen ? 'luckin'
@@ -916,6 +922,8 @@ export const useChatAI = ({
                         ? '[AmsgInstantChat] 这一轮没上云（角色计划需要写入本机计划本），本地生成，计划工具照常可用'
                         : skipReason === 'shiji-worker-version'
                         ? '[AmsgInstantChat] 本轮在本地处理拾集卡片。更新并连接 Worker 后即可使用云端即时对话'
+                        : skipReason === 'stellar-worker-version'
+                        ? '[AmsgInstantChat] 本轮在本地处理星测。更新并连接 Worker 后即可使用云端即时对话'
                         : skipReason === 'pact-worker-version'
                         ? '[AmsgInstantChat] 本轮在本地处理时光契约。更新并连接 Worker 后即可使用云端即时对话'
                         : `[AmsgInstantChat] 这一轮没上云（${skipReason} 点单流程需要客户端交互），本地生成`,
@@ -1026,6 +1034,8 @@ export const useChatAI = ({
             const pactTurn: PactTurn | undefined = pactUser && pactPrompt && pactMode !== 'off' && !payload.flags.promptBuildSkipped
                 ? { id: pactUser.id, revision: pactRevision(pactUser), mode: pactMode } : undefined;
             if (pactTurn) fullMessages.push({ role: 'system', content: pactPrompt });
+            const stellarTurn = !payload.flags.promptBuildSkipped ? stellar?.turn : undefined;
+            if (stellarTurn && stellar) fullMessages.push({ role: 'system', content: stellar.prompt });
             const trpgPrompt = shijiUser && !skipEmotionInjection && !payload.flags.promptBuildSkipped
                 && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id
                 ? buildTrpgInvitePrompt(char.id, shijiUser) : '';
@@ -1363,6 +1373,7 @@ export const useChatAI = ({
                     char,
                     shijiTurnId,
                     pactTurn,
+                    stellarTurn,
                     // 云端要发给模型的就是本地这一份，一个字不改（见 fire_pack 的 chat 段）。
                     chatMessages: (amsg2NoticesBlock
                         ? [...fullMessages, { role: 'system', content: amsg2NoticesBlock }]
@@ -1444,7 +1455,7 @@ export const useChatAI = ({
             let latestNativeReasoning = '';
             let latestEmbeddedThinking = '';
             const publishStreamingThinking = () => {
-                const combined = [latestNativeReasoning, latestEmbeddedThinking]
+                const combined = [latestNativeReasoning, latestEmbeddedThinking].map(stripStellarTags)
                     .map(text => text.trim())
                     .filter(Boolean)
                     .join('\n\n');
@@ -2041,7 +2052,7 @@ export const useChatAI = ({
                     const contentNow: string = data.choices?.[0]?.message?.content || '';
                     // 兼容协议约定每轮只发一行。一次只执行一个，既让 12 轮真正按步骤自适应，
                     // 也避免一段失控正文批量触发多个副作用。
-                    const allFaked = extractTextFakedMcpCalls(stripPactTags(contentNow), mcpToolResolve).slice(0, 1);
+                    const allFaked = extractTextFakedMcpCalls(stripPactTags(stripStellarTags(contentNow)), mcpToolResolve).slice(0, 1);
                     const faked = allFaked
                         .filter(c => toolCallFingerprint(c.exposedName, c.args) !== lastExecutedSig);
                     // 兼容模式没有原生 tool_call id，模型重复写同名同参时绝不能再次执行
@@ -2108,8 +2119,8 @@ export const useChatAI = ({
                 finish_reason: data.choices?.[0]?.finish_reason,
                 usage: data.usage,
                 content_length: data.choices?.[0]?.message?.content?.length,
-                raw_content: data.choices?.[0]?.message?.content,
-                reasoning_content: data.choices?.[0]?.message?.reasoning_content,
+                raw_content: stellarTurn ? undefined : data.choices?.[0]?.message?.content,
+                reasoning_content: stellarTurn ? undefined : data.choices?.[0]?.message?.reasoning_content,
                 reasoning_content_length: data.choices?.[0]?.message?.reasoning_content?.length,
                 model: data.model,
                 id: data.id,
@@ -2179,12 +2190,15 @@ export const useChatAI = ({
                 commentAuthorNameCache: commentAuthorNameCacheRef.current,
                 commentParentIdCache: commentParentIdCacheRef.current,
             };
-            const naiReply = extractNaiScene(sarReply.canonical);
+            const stellarAction = stellarTurn ? extractStellarAction(sarReply.canonical) : undefined;
+            const naiReply = extractNaiScene(stripStellarTags(sarReply.canonical));
             if (naiReply.text.trim()) await replyStep(async () => applyAssistantPostProcessing(naiReply.text, {
                 replyRun,
                 char,
                 shijiTurnId,
                 pactTurn,
+                stellarTurn,
+                stellarAction,
                 trpg: !!trpgPrompt,
                 userProfile,
                 emojis,

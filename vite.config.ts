@@ -183,6 +183,8 @@ export default defineConfig({
             if (id.includes('@mediapipe/tasks-vision')) {
               return 'vendor-mediapipe';
             }
+            // The offline ephemeris belongs to the lazy 星测 app, not desktop startup.
+            if (id.includes('astronomy-engine')) return 'vendor-stellar';
             // Optional parsers and UI must stay out of the eagerly loaded common vendor.
             if (/[\\/]node_modules[\\/]animal-island-ui[\\/]/.test(id)) return 'vendor-island';
             if (/[\\/]node_modules[\\/]ag-psd[\\/]/.test(id)) return 'vendor-psd';
