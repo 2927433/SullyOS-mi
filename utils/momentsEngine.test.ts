@@ -18,7 +18,7 @@ const char = {
     id: 'private-internal-id', name: '青禾', systemPrompt: '独立插画师', avatar: 'private-avatar',
     scheduleFeatureEnabled: true, customTimezoneEnabled: true, customTimezone: 'Asia/Tokyo',
     mountedWorldbooks: [{id: 'book-id', title: '市集', content: '{{char}}在湖边画画'}],
-    sparkFriends: [{name: '阿黄', description: '爱钓鱼'}, {name: '未选中的朋友', description: '不开放'}],
+    sparkFriends: [{name: '阿黄', description: '爱钓鱼', knowledge:'close'}, {name: '未选中的朋友', description: '不开放'}],
 } as CharacterProfile;
 const other = { ...char, id: 'other-world-id', name: '明天', systemPrompt: '隔壁世界' };
 const presets = [{
@@ -97,6 +97,7 @@ it('uses one preset call with scoped references, current character time and no r
     expect(options?.headers).toMatchObject({ Authorization: 'Bearer dedicated' });
     const raw = String(options?.body);
     expect(JSON.parse(raw).model).toBe('circle');
+    expect(JSON.parse(JSON.parse(raw).messages.at(-1).content).profiles[1].knowledge).toBe('close');
     for (const value of ['爱钓鱼','独立插画师','青禾在湖边画画','路过一间书店','门口有只猫','语气较亲昵','挑画纸','抹茶面包','练习素描']) expect(raw).toContain(value);
     for (const value of [id, char.id, other.id, '未选中的朋友','家在山上','私下说的话','私人想法','未来餐点','个人饮食','无关餐点',
         '订一束花','晚上逛夜市','仅朋友可见','hidden-vision-key','hidden-image','hidden-face','private-avatar','moments:photo','audience']) expect(raw).not.toContain(value);
@@ -127,6 +128,77 @@ it('keeps reply actions on the chosen post and never spends for missing or hidde
     expect(network.mock.calls[0][1]?.body).not.toContain('不要带上我');
     expect((await listMoments()).every(p => p.author.id === MINE)).toBe(true);
     expect((await listMoments()).find(p => p.id === id)?.comments[0].text).toBe('好！');
+});
+
+it('keeps Japanese captions, comments and replies with Chinese translations and optional picture briefs in one call', async () => {
+    const postId = await publish('一起等车');
+    await saveMomentSettings(char.id,{mode:'manual',presetId:'moments',friends:['阿黄'],revision:'',pictures:'tap',picturePresetId:'private-artist'});
+    network.mockImplementationOnce(async () => response({
+        posts:[
+            {author:'A1',text:'駅に着いた！',translation:'駅にいます',contentZh:'到车站了！',prompt:'station platform',photoType:'scenery',
+                comments:[{author:'A2',text:'もうすぐ！',zhCN:'就快到了！'}]},
+            {author:'A2',text:'おはよう',translation:'真实身份是小路',prompt:'https://example.org/photo',photoType:'selfie'},
+        ],
+        interactions:[{post:'P1',author:'A1',text:'待ってね',zh_cn:'等我一下'}],
+    }));
+    expect(await run()).toBe(3);
+    const first=await listMoments();
+    expect(first.find(p=>p.author.id===char.id)).toMatchObject({
+        text:'駅に着いた！',translation:'到车站了！',prompt:'station platform',photoType:'scenery',images:[],
+        comments:[{text:'もうすぐ！',translation:'就快到了！'}],
+    });
+    const invalid=first.find(p=>p.author.kind==='friend')!;
+    expect(invalid.prompt).toBeUndefined();
+    expect(invalid.translation).toBeUndefined();
+    expect(first.find(p=>p.id===postId)?.comments[0]).toMatchObject({text:'待ってね',translation:'等我一下'});
+    expect(network).toHaveBeenCalledOnce();
+    const req=String(network.mock.calls[0][1]?.body);
+    expect(req).toContain('translation');
+    expect(req).toContain('photoType');
+    expect(req).not.toContain('private-artist');
+});
+
+it('backfills only visible untranslated originals on replies, even when no one comments; text-only ignores prompts',async()=>{
+    network.mockImplementationOnce(async()=>response({posts:[{
+        author:'A1',text:'朝ごはん',prompt:'a pancake',photoType:'food',
+        comments:[{author:'A2',text:'おいしそう'}, {author:'A2',text:'いいね',translation:'好呀'}],
+    }]}));
+    expect(await run()).toBe(1);
+    const [post]=await listMoments();
+    expect(post.prompt).toBeUndefined();
+    expect(network.mock.calls[0][1]?.body).not.toContain('photoType');
+    await commentOnMoment(post.id,user,'Good morning!');
+    network.mockImplementationOnce(async()=>response({translations:{P1:'早餐',C1:{zh:'看起来很美味'},C2:'覆盖',C3:'代替我发言'}}));
+    expect(await run('reply',post.id)).toBe(2);
+    const [updated]=await listMoments();
+    expect(updated).toMatchObject({text:'朝ごはん',translation:'早餐'});
+    expect(updated.comments.map(c=>c.translation)).toEqual(['看起来很美味','好呀',undefined]);
+    expect(network.mock.calls[1][1]?.body).toContain('补译');
+    expect(await run('reply',post.id)).toBe(0);
+    expect(network.mock.calls[2][1]?.body).not.toContain('补译');
+    expect(network).toHaveBeenCalledTimes(3);
+});
+
+it('keeps private information and names out of image briefs and translated captions',async()=>{
+    await saveMomentSettings(char.id,{mode:'manual',presetId:'moments',friends:['阿黄'],revision:'',pictures:'tap'});
+    network.mockImplementationOnce(async()=>response({posts:[
+        {author:'A1',text:'おはよう',photoType:'selfie',prompt:'portrait of 青禾',zh:'本名是小路'},
+        {author:'A2',text:'おやすみ',photoType:'scenery',prompt:'alter ego in the city',zh_cn:'代号是伏笔'},
+    ]}));
+    expect(await run()).toBe(2);
+    for(const p of await listMoments()) {
+        expect(p.prompt).toBeUndefined();
+        expect(p.translation).toBeUndefined();
+    }
+});
+
+it.each([{worldview:'新世界'},{mountedWorldbooks:[]}])('discards text if the character lore changed mid-flight',async patch=>{
+    network.mockImplementationOnce(async()=>{
+        await DB.saveCharacter({...char,...patch});
+        return response({posts:[{author:'A1',text:'旧记录'}]});
+    });
+    expect(await run()).toBe(0);
+    expect(await listMoments()).toHaveLength(0);
 });
 
 it('stops on missing presets and invalid output without fallback, retries or leaking reasoning', async () => {

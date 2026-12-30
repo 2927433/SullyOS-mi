@@ -40,8 +40,14 @@ export function sparkMaterials(char:CharacterProfile, user:UserProfile, config:S
         ['世界背景',world?.background?.slice(0,1600)], ['时间线',world?.timeline?.slice(0,400)],
         ['公开身份',world?.publicIdentity?.slice(0,400)], ['公开互动规则',world?.rules?.slice(0,800)],
     ] as const).map(([title,value]) => [title,expand(clean(value))] as const).filter(([,v])=>v);
-    const supplement = fields.length ? '本角色的 ins 设定（冲突时以此为准）：\n' +
+    const supplement = fields.length ? '本角色的 ins 补充设定：\n' +
         fields.map(([title,v])=>title+'：'+v).join('\n') : '';
+    // Only selected, confirmed text belongs in the prompt. Search snippets,
+    // URLs and unconfirmed drafts never become part of the character profile.
+    const adopted = (config.lore || []).map(r => clean(r.content)).filter(Boolean);
+    const reference = adopted.length ? '已采纳的公开资料（只作背景参考）：\n' + adopted.join('\n') : '';
+    const priority = supplement || reference || extracting
+        ? '设定冲突时依次以角色个人设定、挂载世界书、ins 补充设定、公开资料为准。只补缺，不改写本地设定。' : '';
     const books = (char.mountedWorldbooks || []).filter(b=>!b.disable).map(book => {
         const title = clean(book.title), category = clean(book.category);
         let content = clean(book.content);
@@ -61,7 +67,7 @@ export function sparkMaterials(char:CharacterProfile, user:UserProfile, config:S
             books, charName:name, userName:'机主', history:[{role:'user', content:task}],
             render:({before,after},history) => [{
                 role:'system',
-                content:[before,name,system,worldview,after,supplement,instructions].filter(Boolean).join('\n'),
+                content:[before,name,system,worldview,after,supplement,reference,priority,instructions].filter(Boolean).join('\n'),
             },...history],
         });
     }

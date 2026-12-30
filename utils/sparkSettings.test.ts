@@ -15,7 +15,8 @@ vi.mock('./blobRef', () => ({
 }));
 vi.mock('./socialGeneration', () => ({ getSparkHandles: vi.fn() }));
 
-const onBack = vi.fn(), onFriends = vi.fn(), onClear = vi.fn(), onExtract = vi.fn();
+vi.mock('./naiService',()=>({loadNaiState:async()=>({presets:[{id:'art',name:'手绘',category:'水彩'},{id:'rain',name:'雨天'}]})}));
+const onBack = vi.fn(), onFriends = vi.fn(), onClear = vi.fn(), onExtract = vi.fn(), onImport = vi.fn();
 const onSave = vi.fn(async (updated: SparkConfig) => {
   config = updated;
   draw();
@@ -51,7 +52,7 @@ afterEach(async () => {
 
 function draw(extra: SparkAccount[] = []) {
   root.render(React.createElement(SparkSettings, {
-    char, config, presets, initial, onSave, onBack, onExtract, onFriends, onClear,
+    char, config, presets, initial, onSave, onBack, onExtract, onFriends, onClear, onImport,
     people: [...config.accounts, { ...config.accounts[0], kind: 'stranger', id: 'random', handle: 'cloud' }, ...extra]
   }));
 }
@@ -150,11 +151,11 @@ it('仅剩一个角色账号时不能移除，匿名不沿用角色头像，公�
 
 it('社交圈只在主动提取时调用独立方案，保留手填朋友，核对后才写入', async () => {
   config.presetId = 'p';
-  onExtract.mockResolvedValueOnce([
+  onExtract.mockResolvedValueOnce({friends:[
     {name:'星星',description:'不要覆盖',source:'profile'},
     {name:'小熊',description:'同学',source:'profile',evidence:'明的同学是小熊'},
     {name:'小云',description:'原作角色',source:'canon'},
-  ]);
+  ],lore:[]});
   await mount();
   await press('社交圈');
   expect(onExtract).not.toHaveBeenCalled();
@@ -220,17 +221,17 @@ it('允许原作补全即时保存，按角色关闭；原作项必须勾选，�
   const original={...config,presetId:'p',scopeId:'a'};
   config=original;
   char={...char,sparkFriends:[{name:'星星',description:'朋友',group:'家庭',knowledge:'close'}]};
-  onExtract.mockResolvedValueOnce([
+  onExtract.mockResolvedValueOnce({friends:[
     {name:'伍',description:'停车场同事',source:'profile',group:'同事'},
     {name:'阿香',description:'老师',source:'canon',group:'其他'},
     {name:'阿花',description:'邻居',source:'canon'},
-  ]);
+  ],lore:[]});
   await mount();
   await press('社交圈');
-  const toggle=()=>host.querySelector<HTMLInputElement>('[role=switch]')!;
-  expect(toggle().checked).toBe(false);
-  await press('允许原作补全');
-  expect(onSave).toHaveBeenCalledWith({...original,allowCanon:true});
+  const activeMode=()=>host.querySelector('.spset-tabs [aria-pressed=true]')?.textContent;
+  expect(activeMode()).toBe('仅本地设定');
+  await press('原作补全');
+  expect(onSave).toHaveBeenCalledWith({...original,extractionMode:'canon',allowCanon:true});
   expect(onExtract).not.toHaveBeenCalled();
   await enter('textarea','小梅|画师');
   await press('从角色设定和世界书提取');
@@ -258,14 +259,14 @@ it('允许原作补全即时保存，按角色关闭；原作项必须勾选，�
   config={...original,scopeId:'b'};
   await mount();
   await press('社交圈');
-  expect(toggle().checked).toBe(false);
+  expect(activeMode()).toBe('仅本地设定');
   expect(host.textContent).not.toContain('阿湘');
 });
 
 it('取消核对保留手填未保存内容；返回退出和切换角色不会写入候选',async()=>{
   config={...config,presetId:'p',allowCanon:true};
   const picks=[{name:'原作人物',source:'canon',description:'咖啡店老板'}];
-  onExtract.mockResolvedValueOnce(picks).mockResolvedValueOnce(picks);
+  onExtract.mockResolvedValue({friends:picks,lore:[]});
   await mount();
   await press('社交圈');
   await enter('textarea','小松|同事');
@@ -345,6 +346,111 @@ it('公开名单中含秘密账号时设置页不变，重名检查和普通路�
   await press('保存');
   expect(host.querySelector('[role=alert]')!.textContent).toEqual(collision);
   expect(onSave).not.toHaveBeenCalled();
+});
+
+const article = {title:'河畔 · 介绍',url:'https://books.example.org/river',description:'完整摘要不要持久化'};
+const sea = {category:'城市与地区',content:'城市北侧有一座码头。',citations:[article]};
+const found = {friends:[{name:'小梅',source:'web',description:'摄影师',knowledge:'close',citations:[article]}],lore:[sea]};
+const lookup = async () => {
+  onExtract.mockResolvedValueOnce(found);
+  await mount();
+  await press('社交圈');
+  await press('联网补全');
+  await enter('[aria-label=所属作品]','河畔');
+  await enter('[aria-label=原作版本]','原著');
+  await enter('[aria-label=自定义检索范围]','港口协会');
+  await press('添加范围');
+  await enter('[aria-label="本次检索 Key"]','temp-only');
+  expect(host.querySelector('.spset-query')?.textContent).toContain('河畔 明 原著 家人 朋友 队友 港口协会');
+  expect(onExtract).not.toHaveBeenCalled();
+  await press('搜索并提取');
+};
+const tick = (label:string)=>act(async()=>host.querySelector<HTMLInputElement>('[aria-label="'+label+'"]')!.click());
+
+it.each([true,false])('联网两份草稿能按任意顺序分别保存，不写原有设定和世界书 · 名单优先 %s',async first=>{
+  const before={category:'社会背景',content:'茶市兴盛。',citations:[]};
+  const world={background:'旧背景',secrets:'禁词'};
+  config={...config,presetId:'p',lore:[before],world};
+  await lookup();
+  expect(onExtract).toHaveBeenCalledWith('p',expect.any(AbortSignal),{form:config.searchForm,key:'temp-only'});
+  expect(JSON.stringify(config)).not.toContain('temp-only');
+  expect(named('保存名单')?.hasAttribute('disabled')).toBe(true);
+  await press('编辑朋友 小梅');
+  expect(host.querySelector('a')?.href).toBe(article.url);
+  await tick('选中 小梅');
+  await press('世界观');
+  await tick('采纳 城市与地区 1');
+  await enter('[aria-label="修改资料 1"]','港区有座旧码头。');
+  const people=async()=>{
+    await press('社交圈');
+    await press('保存名单');
+    expect(onFriends).not.toHaveBeenCalled();
+    await press('确认加入');
+    expect(onFriends).toHaveBeenCalledWith([...char.sparkFriends!,{name:'小梅',description:'摄影师',knowledge:'close'}]);
+    char={...char,sparkFriends:onFriends.mock.calls[0][0]};
+    await mount();
+  };
+  const lore=async()=>{
+    await press('世界观');
+    await press('保存资料');
+    expect(config.lore).toEqual([before]);
+    await press('确认采纳');
+    expect(config.lore).toEqual([before,{...sea,content:'港区有座旧码头。',citations:[{...article,description:''}]}]);
+  };
+  if(first){await people();expect(config.lore).toEqual([before]);await lore();}
+  else {await lore();expect(onFriends).not.toHaveBeenCalled();await people();}
+  expect(onExtract).toHaveBeenCalledOnce();
+  expect(onFriends).toHaveBeenCalledOnce();
+  expect(config.world).toEqual(world);
+  await press('完成');
+  await back();
+  await press('世界观');
+  expect(host.textContent).toContain('港区有座旧码头。');
+  await press('导入世界书');
+  await press('取消');
+  expect(onImport).not.toHaveBeenCalled();
+  await press('导入世界书');
+  await press('确认导入');
+  expect(onImport).toHaveBeenCalledOnce();
+  expect(onImport.mock.calls[0][0]).toMatchObject({id:expect.stringMatching(/^wb-ins-/),content:'茶市兴盛。'});
+  expect(char.mountedWorldbooks).toBeUndefined();
+});
+
+it('取消联网核对和切换角色不会写候选、泄漏 Key 或改名册',async()=>{
+  config={...config,presetId:'p'};
+  await lookup();
+  await tick('选中 小梅');
+  await press('保存名单');
+  await press('取消');
+  await back();
+  await press('结束核对');
+  expect(config.lore).toBeUndefined();
+  expect(onFriends).not.toHaveBeenCalled();
+  expect(onImport).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('');
+  char={...char,id:'b',name:'另一位'};
+  config={...config,scopeId:'b',extractionMode:undefined,searchForm:undefined};
+  await mount();
+  await press('社交圈');
+  expect(host.textContent).not.toContain('港口协会');
+  expect(host.querySelector('[aria-pressed=true]')?.textContent).toBe('仅本地设定');
+});
+
+it('按角色保存两个画师组合 ID，不请求网络，也不修改账号',async()=>{
+  await mount();
+  const prev=config.accounts;
+  await press('配图方式');
+  await enter('select[aria-label="NPC 与其他配图"]','0');
+  await enter('select[aria-label="角色自拍"]','1');
+  await press('保存');
+  expect(config).toMatchObject({accounts:prev,picturePresetId:'art',selfiePresetId:'rain'});
+  await press('配图方式');
+  await enter('select[aria-label="NPC 与其他配图"]','none');
+  await enter('select[aria-label="角色自拍"]','inherit');
+  await press('保存');
+  expect(config.picturePresetId).toBe('');
+  expect(config.selfiePresetId).toBeUndefined();
+  expect(onExtract).not.toHaveBeenCalled();
 });
 
 it('主页背景图和 ins ID 独立保存在我的每个账号中，移除背景无须再次上传', async () => {

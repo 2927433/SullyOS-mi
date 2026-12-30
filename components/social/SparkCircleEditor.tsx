@@ -1,9 +1,16 @@
 import React, { useState } from 'react';
 import { CaretDown, CaretUp, Plus, Trash } from '@phosphor-icons/react';
 import type { SparkFriend } from '../../utils/sparkSpaces';
-import type { SparkCandidate } from '../../utils/sparkTypes';
+import type { SparkCandidate, SparkCitation } from '../../utils/sparkTypes';
 
-export type CandidateRow = Pick<SparkCandidate, 'source' | 'evidence'> & { friend: SparkFriend; selected: boolean };
+export type CandidateRow = Pick<SparkCandidate, 'source' | 'evidence' | 'citations'> & { friend: SparkFriend; selected: boolean };
+
+export function Sources({pages}: {pages?:SparkCitation[]}) {
+  return <>{pages?.map(page => /^https?:\/\//i.test(page.url) &&
+    <a key={page.url} className="spset-source" href={page.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+      ↗ {page.title}
+    </a>)}</>;
+}
 const groups = ['家庭', '朋友', '同事', '队友', '其他'];
 const knowledge = { public: '仅公开', close: '熟知日常', trusted: '核心知情' } as const;
 const groupOf = (friend: SparkFriend) => friend.group?.trim() || '其他';
@@ -35,6 +42,7 @@ function FriendRow({ friend, change, options, candidate, select, remove, initial
     </div>
     {open && <div className="spset-friend-edit">
       {candidate?.evidence && <p>设定原文　{candidate.evidence}</p>}
+      <Sources pages={candidate?.citations}/>
       <label className="spset-field">姓名
         <input type="text" aria-label="朋友姓名" value={friend.name} maxLength={80}
           onChange={e => change({ ...friend, name: e.target.value })}/>
@@ -71,7 +79,7 @@ export function CircleReview({ rows, change, friends, cancel }: {
   rows: CandidateRow[];
   change: (rows: CandidateRow[]) => void;
   friends: SparkFriend[];
-  cancel: () => void;
+  cancel?: () => void;
 }) {
   const options = [...new Set([...groups, ...friends.map(groupOf), ...rows.map(r => groupOf(r.friend))])];
   const update = (index: number, patch: Partial<CandidateRow>) =>
@@ -79,12 +87,13 @@ export function CircleReview({ rows, change, friends, cancel }: {
   return <>
     <div className="spset-review-head">
       <b>已选 {rows.filter(r => r.selected).length} / {rows.length}</b>
-      <button onClick={cancel}>取消提取</button>
+      {cancel && <button onClick={cancel}>取消提取</button>}
     </div>
-    <p>点名字可以修改。确认加入只更新草稿，回到社交圈后点「保存」才会写入。</p>
-    {(['profile', 'canon'] as const).map(source => rows.some(r => r.source === source) &&
+    <p>{cancel ? '点名字可以修改。确认加入只更新草稿，回到社交圈后点「保存」才会写入。'
+      : '点名字查看来源，修改公开印象、分组和知情范围。只把勾选的人追加到原名单。'}</p>
+    {(['profile', 'canon','web'] as const).map(source => rows.some(r => r.source === source) &&
       <section key={source}>
-        <h3>{source === 'profile' ? '来自设定' : '原作建议 · 请核对版本和关系'}</h3>
+        <h3>{source === 'profile' ? '来自设定' : source === 'web' ? '来自网页 · 请核对版本和关系' : '原作建议 · 请核对版本和关系'}</h3>
         {rows.map((row, i) => row.source === source && <FriendRow key={i} options={options}
           friend={row.friend} candidate={row} change={friend => update(i, { friend })}
           select={selected => update(i, { selected })}/>)}

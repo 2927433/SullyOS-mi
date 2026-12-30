@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { ApiPreset, CharacterProfile } from '../../types';
 import { readMomentSettings, saveMomentSettings, type MomentSettings } from '../../utils/moments';
+import SocialArtPresets from '../social/SocialArtPresets';
 
 const modes = [
   ['manual', '手动更新', '点刷新或「看看回应」时，才会请求一次。'],
@@ -49,6 +50,14 @@ export default function CircleSettings({char,presets,done}:{
       <input type="radio" name="mc-mode" value={id} checked={value.mode === id} onChange={() => setValue({...value,mode:id})}/>
       <span>{title}<small>{hint}</small></span>
     </label>)}
+    <h3>配图</h3>
+    <label className="mc-choice">
+      <input type="checkbox" aria-label="按需配图" checked={value.pictures === 'tap'}
+        onChange={e => setValue({...value,pictures:e.target.checked ? 'tap' : 'text'})}/>
+      <span>按需配图<small>轻点动态下的「配图」才会画一张，已有照片可以重画。自己的照片保持原样。</small></span>
+    </label>
+    {value.pictures === 'tap' && <SocialArtPresets picturePresetId={value.picturePresetId}
+      selfiePresetId={value.selfiePresetId} onChange={patch => setValue({...value,...patch})}/>}
     <h3>圈内好友</h3>
     <p className="mc-hint">{friends.length ? '勾选后可以在这个圈子里发动态、点赞和评论。' : '可在 ins 的「设置 → 社交圈」里添加 TA 的好友，再回来选择。'}</p>
     {friends.map(name => <label className="mc-choice" key={name}>

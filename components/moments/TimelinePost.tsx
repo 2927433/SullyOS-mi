@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { DotsThree, Heart, LockSimple, MapPin } from '@phosphor-icons/react';
+import { DotsThree, Heart, LockSimple, MapPin, ImageSquare } from '@phosphor-icons/react';
 import { MINE, type MomentActor, type MomentComment, type MomentPost } from '../../utils/moments';
 import { isImageValue } from '../../utils/blobRef';
 import TokenImg from '../os/TokenImg';
 import { MomentImage } from './MomentsComposer';
+import { hasSocialTranslation } from '../../utils/sparkTranslations';
 
 export function momentTime(at:number, now:number) {
   const date = new Date(at), today = new Date(now);
@@ -34,11 +35,13 @@ type Props = {
   more: ()=>void;
   comment: (c?:MomentComment)=>void;
   audience: ()=>void;
+  draw?: ()=>void;
+  drawing?: boolean;
 };
-export default function TimelinePost({post:p,now,person,profile,preview,more,comment,audience}:Props) {
+export default function TimelinePost({post:p,now,person,profile,preview,more,comment,audience,draw,drawing}:Props) {
   const [expand,setExpand] = useState(false);
   const author = person(p.author);
-  const long = p.text.length > 165 || p.text.split('\n').length > 6;
+  const long = [p.text,p.translation].some(s => s && (s.length > 165 || s.split('\n').length > 6));
   const byId = new Map(p.comments.map(c => [c.id,c]));
   const name = (a:MomentActor) => <button className="mc-name" onClick={() => profile(person(a))}>{person(a).name}</button>;
   return <article className="mc-post">
@@ -46,6 +49,7 @@ export default function TimelinePost({post:p,now,person,profile,preview,more,com
     <div className="mc-content">
       <div className="mc-by">{name(author)}</div>
       {p.text && <p className={'mc-copy' + (long && !expand ? ' mc-clamp' : '')}>{p.text}</p>}
+      {hasSocialTranslation(p.text,p.translation) && <p lang="zh-Hans" className={'mc-translation' + (long && !expand ? ' mc-clamp' : '')}>{p.translation}</p>}
       {long && <button className="mc-name mc-expand" onClick={() => setExpand(!expand)}>{expand?'收起':'全文'}</button>}
       {!!p.images.length && <div className="mc-photos" data-count={p.images.length}>
         {p.images.map((img,i) => <button key={img} aria-label={'照片 ' + (i+1)} onClick={() => preview(i)}>
@@ -55,6 +59,9 @@ export default function TimelinePost({post:p,now,person,profile,preview,more,com
       {p.location && <div className="mc-location"><MapPin size={14}/>{p.location}</div>}
       <div className="mc-meta">
         <time dateTime={new Date(p.at).toISOString()}>{momentTime(p.at,now)}</time>
+        {draw && <button disabled={drawing} onClick={draw}>
+          <ImageSquare size={15}/>{drawing ? '配图中…' : p.generatedPhoto ? '重画' : '配图'}
+        </button>}
         {author.id === MINE && <button aria-label="查看可见范围" onClick={audience}>
           {p.audience.length ? '可见范围' : <><LockSimple size={12}/>仅自己</>}
         </button>}
@@ -68,6 +75,7 @@ export default function TimelinePost({post:p,now,person,profile,preview,more,com
           const target = c.replyTo && byId.get(c.replyTo)?.author;
           return <div key={c.id} className="mc-comment">
             {name(c.author)}{target && <> 回复 {name(target)}</>}<button className="mc-reply" onClick={() => comment(c)}>{'：'+c.text}</button>
+            {hasSocialTranslation(c.text,c.translation) && <p lang="zh-Hans" className="mc-translation">{c.translation}</p>}
           </div>;
         })}
       </div>}

@@ -10,9 +10,10 @@ import { DB } from '../utils/db';
 import {
   MINE, MOMENTS_CHANGED, commentOnMoment, deleteMoment, deleteMomentComment, listMoments,
   momentCharacter, momentMe, momentNotices, momentsForCircle, publishMoment, readMomentSettings,
-  toggleMomentLike, type MomentActor, type MomentComment, type MomentPost,
+  toggleMomentLike, canDrawMoment, momentPictureSettings, type MomentActor, type MomentComment, type MomentPost, type MomentSettings,
 } from '../utils/moments';
 import { refreshMoments } from '../utils/momentsEngine';
+import { hasSocialTranslation, needsSocialTranslation } from '../utils/sparkTranslations';
 import MomentsComposer, { MomentViewer, resizeMomentImage } from '../components/moments/MomentsComposer';
 import TimelinePost, { Avatar, momentTime } from '../components/moments/TimelinePost';
 import CircleSettings from '../components/moments/CircleSettings';
@@ -55,6 +56,9 @@ export default function MomentsApp() {
   const [preview,setPreview] = useState<{images:string[];index:number}>();
   const [compose,setCompose] = useState(false);
   const [busy,setBusy] = useState(false);
+  const [pictures,setPictures] = useState(new Map<string,MomentSettings>());
+  const [drawing,setDrawing] = useState<string[]>([]);
+  const drawingJobs = useRef(new Map<string,AbortController>());
   const [limit,setLimit] = useState(25);
   const [coverVersion,setCoverVersion] = useState(0);
   const [reply,setReply] = useState('');
@@ -83,15 +87,18 @@ export default function MomentsApp() {
     let seq = 0;
     const load = () => {
       const order = ++seq;
-      listMoments().then(data => {
-        if (order === seq) { setPosts(data); setReady(true); setNow(Date.now()); }
+      Promise.all([listMoments(),momentPictureSettings()]).then(([data,art]) => {
+        if (order === seq) { setPosts(data); setPictures(art); setReady(true); setNow(Date.now()); }
       },() => { if (order === seq) addToast('无法读取朋友圈','error'); });
     };
     load();
     DB.getAssetRaw(seenKey).then(t => setSeen(s => Math.max(s,Number(t) || 0))).catch(() => {});
     window.addEventListener(MOMENTS_CHANGED,load);
     const timer = window.setInterval(() => setNow(Date.now()),60_000);
-    return () => { seq++; clearInterval(timer); window.removeEventListener(MOMENTS_CHANGED,load); abort.current?.abort(); };
+    return () => {
+      seq++; clearInterval(timer); window.removeEventListener(MOMENTS_CHANGED,load); abort.current?.abort();
+      for (const job of drawingJobs.current.values()) job.abort();
+    };
   },[]);
   useEffect(() => {
     if (route?.kind === 'inbox' && unread) {
@@ -160,6 +167,26 @@ export default function MomentsApp() {
     if (id) void update(id,post);
     else setPanel({kind:'refresh',post});
   };
+  const drawAction = (post: MomentPost) => {
+    const id = post.author.circle;
+    const art = id && pictures.get(id);
+    const char = art && characters.find(c => c.id === id);
+    if (!char || !art || !canDrawMoment(post,char,art)) return;
+    return async () => {
+      if (drawingJobs.current.has(post.id)) return;
+      const ctrl = new AbortController();
+      drawingJobs.current.set(post.id,ctrl);
+      setDrawing([...drawingJobs.current.keys()]);
+      try {
+        const {generateMomentPicture} = await import('../utils/momentsPictures');
+        await generateMomentPicture(char,art,post,ctrl.signal,userProfile.name);
+      } catch (e) { if (!ctrl.signal.aborted) error(e); }
+      finally {
+        drawingJobs.current.delete(post.id);
+        if (!ctrl.signal.aborted) setDrawing([...drawingJobs.current.keys()]);
+      }
+    };
+  };
   const editCover = async (image?:File) => {
     setPanel(undefined);
     try {
@@ -214,10 +241,11 @@ export default function MomentsApp() {
       }
       case 'menu': {
         const post = panel.post, liked = post.likedBy.some(a => a.id === MINE);
+        const missing = [post,...post.comments].some(item => item.author.kind !== 'me' && !hasSocialTranslation(item.text,item.translation) && needsSocialTranslation(item.text));
         return <>
           <button className="mc-action" onClick={() => commit(toggleMomentLike(post.id,userProfile))}>{liked?'取消赞':'赞'}</button>
           <button className="mc-action" onClick={() => openComment(post)}>评论</button>
-          {!!post.audience.length && <button className="mc-action" disabled={busy} onClick={() => chooseUpdate(post)}>看看回应</button>}
+          {!!post.audience.length && <button className="mc-action" disabled={busy} onClick={() => chooseUpdate(post)}>{missing?'看看回应并补译':'看看回应'}</button>}
           <button className="mc-action mc-danger" onClick={() => setPanel({kind:'delete',post})}>删除动态</button>
         </>;
       }
@@ -289,6 +317,7 @@ export default function MomentsApp() {
             return <React.Fragment key={post.id}>
               {heading && <h2 className="mc-month">{month.getFullYear()} 年 {month.getMonth()+1} 月</h2>}
               <TimelinePost post={post} now={now} person={person} profile={showProfile}
+                draw={drawAction(post)} drawing={drawing.includes(post.id)}
                 preview={index => setPreview({images:post.images,index})} more={() => setPanel({kind:'menu',post})}
                 comment={c => openComment(post,c)} audience={() => setPanel({kind:'audience',post:posts.find(p => p.id === post.id) || post})}/>
             </React.Fragment>;

@@ -3,14 +3,18 @@ import {
   ArrowLeft, Camera, CaretRight, Check, CheckCircle, GlobeHemisphereWest, ImageSquare, Plus,
   SlidersHorizontal, Sparkle, Tag, Trash, UserCircle, Users, X
 } from '@phosphor-icons/react';
-import type { ApiPreset, CharacterProfile } from '../../types';
-import type { SparkAccount, SparkCandidate, SparkConfig } from '../../utils/sparkTypes';
+import type { ApiPreset, CharacterProfile, Worldbook } from '../../types';
+import { sparkExtractionMode, type SparkAccount, type SparkConfig, type SparkExtraction, type SparkSearchForm } from '../../utils/sparkTypes';
+import { getSparkSearchKey, sparkSearchQuery, suggestSparkSearch } from '../../utils/sparkSearch';
+import { sparkPrivacy } from '../../utils/sparkWorld';
 import { parseSparkFriends, type SparkFriend } from '../../utils/sparkSpaces';
 import { isImageValue, putImageBlob } from '../../utils/blobRef';
 import { processImageToBlob } from '../../utils/file';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import TokenImg from '../os/TokenImg';
 import { CircleDraft, CircleReview, type CandidateRow } from './SparkCircleEditor';
+import { LoreReview, SavedLore, SearchFields, type LoreRow } from './SparkResearchEditor';
+import SocialArtPresets from './SocialArtPresets';
 import './settings.css';
 
 type SettingsProps = {
@@ -21,7 +25,8 @@ type SettingsProps = {
   onSave: (config: SparkConfig) => Promise<void>;
   onBack: () => void;
   onClear: () => Promise<void>;
-  onExtract: (presetId: string, signal: AbortSignal) => Promise<SparkCandidate[]>;
+  onExtract: (presetId: string, signal: AbortSignal, web?: {form:SparkSearchForm;key:string}) => Promise<SparkExtraction>;
+  onImport: (book:Worldbook) => void;
   onFriends: (friends: SparkFriend[]) => void;
   initial?: 'accounts';
 };
@@ -32,6 +37,10 @@ const titles = {
 };
 type Page = keyof typeof titles;
 const confirmations = {
+  savePeople: ['把选中的人加入社交圈？', '只追加新朋友，保留原名单。世界观草稿仍需单独确认。', '确认加入'],
+  saveLore: ['采纳选中的资料？', '只补充当前角色的 ins 世界观。原设定、世界书和社交圈保持原样。', '确认采纳'],
+  dropReview: ['结束核对？', '已保存的内容会保留，未保存的候选会被丢弃。', '结束核对'],
+  importLore: ['新建一条世界书？', '将这条已采纳的资料新增到世界书库，不会自动挂载到任何角色。', '确认导入'],
   clear: ['清空这个空间？', '本空间的帖子、限时动态、精选、互动、收藏和浏览记录都会清空。保留账号、设置、关注关系和已分享的卡片。', '清空'],
   remove: ['移除这个账号？', '移除后将无法继续使用这个身份。', '移除'],
   friends: ['清空社交圈？', '朋友圈中也将无法选择这些朋友。', '确认清空'],
@@ -84,13 +93,23 @@ export default function SparkSettings(props: SettingsProps) {
   return <SettingsPanel key={props.char.id} {...props} />;
 }
 
-function SettingsPanel({ char, config, people, presets, initial, onBack, onSave, onClear, onExtract, onFriends }: SettingsProps) {
+function SettingsPanel({ char, config, people, presets, initial, onBack, onSave, onClear, onExtract, onFriends, onImport }: SettingsProps) {
   const [page, setPage] = useState<Page>(initial || 'home');
   const [draft, setDraft] = useState(config);
   const [account, setAccount] = useState<SparkAccount>();
   const [friends, setFriends] = useState<SparkFriend[]>([]);
   const [manual, setManual] = useState('');
   const [review, setReview] = useState<CandidateRow[]>();
+  const [research,setResearch] = useState<{tab:'friends'|'lore'; lore:LoreRow[]; friendsSaved:boolean; loreSaved:boolean}>();
+  const [form,setForm] = useState(()=>suggestSparkSearch(char,config));
+  const [token,setToken] = useState('');
+  const [bookIndex,setBookIndex] = useState(-1);
+  const mode = sparkExtractionMode(config);
+  const accepted = config.lore || [];
+  const web = mode === 'web';
+  const suggestedForm = React.useMemo(()=>suggestSparkSearch(char,config),[char,config]);
+  const changedForm = web && JSON.stringify(form) !== JSON.stringify(suggestedForm);
+  const rosterBase = useRef(char.sparkFriends);
   const [tag, setTag] = useState('');
   const [confirm, setConfirm] = useState<keyof typeof confirmations>();
   const [error, setError] = useState('');
@@ -109,11 +128,13 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   const savedFriends = char.sparkFriends || [];
   const preset = presets.find(p => p.id === config.presetId);
   const editing = page !== 'home' && page !== 'accounts';
-  const dirty = page === 'friends' ? !!manual.trim() || JSON.stringify(friends) !== JSON.stringify(savedFriends)
-    : page === 'world' ? JSON.stringify(draft.world) !== JSON.stringify(config.world)
+  const changedRoster = !!manual.trim() || JSON.stringify(friends) !== JSON.stringify(savedFriends);
+  const dirty = page === 'friends' ? changedForm || changedRoster
+    : page === 'world' ? JSON.stringify(draft.world) !== JSON.stringify(config.world) || JSON.stringify(draft.lore) !== JSON.stringify(config.lore)
     : page === 'account' ? JSON.stringify(account) !== JSON.stringify(existing)
     : editing && (draft.presetId !== config.presetId || draft.prompt !== config.prompt || draft.mode !== config.mode
       || draft.onlyChar !== config.onlyChar || draft.pictures !== config.pictures
+      || draft.picturePresetId !== config.picturePresetId || draft.selfiePresetId !== config.selfiePresetId
       || tag.trim() || JSON.stringify(draft.interests) !== JSON.stringify(config.interests));
 
   function open(next: Page, edit?: SparkAccount) {
@@ -121,8 +142,12 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     setAccount(edit);
     setDraft(config);
     setFriends(savedFriends);
+    rosterBase.current=char.sparkFriends;
     setManual('');
     setReview(undefined);
+    setResearch(undefined);
+    setForm(suggestSparkSearch(char,config));
+    setToken('');
     setTag('');
     setNotice('');
     setError('');
@@ -136,13 +161,14 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     if (extracting.current) return extracting.current.abort();
     if (lock.current) return;
     if (confirm) setConfirm(undefined);
-    else if (review) { setReview(undefined); setError(''); }
+    else if (research && ((review?.length && !research.friendsSaved) || (research.lore.length && !research.loreSaved))) setConfirm('dropReview');
+    else if (review) { setReview(undefined); setResearch(undefined); setError(''); setNotice(''); }
     else if (dirty) setConfirm('discard');
     else leave();
   }
   useLocalBackHandler(() => {
     const el = document.activeElement;
-    if (el instanceof HTMLElement && panel.current?.contains(el) && el.matches('input[type=text],textarea')) el.blur();
+    if (el instanceof HTMLElement && panel.current?.contains(el) && el.matches('input[type=text],input[type=password],textarea')) el.blur();
     else back();
     return true;
   }, 80);
@@ -155,7 +181,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
     const frame = scroll.current;
     const reveal = () => {
       const el = document.activeElement;
-      if (el instanceof HTMLElement && frame?.contains(el) && el.matches('input[type=text],textarea')) {
+      if (el instanceof HTMLElement && frame?.contains(el) && el.matches('input[type=text],input[type=password],textarea')) {
         const rect = el.getBoundingClientRect(), bounds = frame.getBoundingClientRect();
         if (rect.bottom > bounds.bottom - 10) frame.scrollTop += rect.bottom - bounds.bottom + 10;
         else if (rect.top < bounds.top + 10) frame.scrollTop -= bounds.top - rect.top + 10;
@@ -177,7 +203,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
       frame?.removeEventListener('focusin', reveal);
       viewport?.removeEventListener('resize', resize);
     };
-  }, [page, !!review]);
+  }, [page, !!review, research?.tab]);
 
   async function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -234,27 +260,45 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
       return { ...f, name: f.name.trim(), description: f.description.trim(), ...(f.group && { group: f.group.trim() }) };
     });
   }
+  function checkRoster() {
+    if (JSON.stringify(rosterBase.current || []) !== JSON.stringify(savedFriends)) {
+      throw new Error('好友名单已变动，请重新打开社交圈核对');
+    }
+  }
   async function extract() {
     if (!preset) throw new Error('请先在「独立 API 与更新」里选择方案');
+    checkRoster();
+    if (web && changedRoster) throw new Error('请先保存正在编辑的好友名单，再联网提取');
     const old = roster();
-    if (old.length >= 60) throw new Error('名单已满，最多保留 60 位朋友');
+    if (!web && old.length >= 60) throw new Error('名单已满，最多保留 60 位朋友');
     const request = new AbortController();
     extracting.current = request;
     try {
-      const result = await onExtract(preset.id, request.signal);
+      const key = web ? token.trim() || getSparkSearchKey() : '';
+      if (web) {
+        const query = sparkSearchQuery(form);
+        if (!query || sparkPrivacy(config)(query)) throw new Error('请检查公开检索词，补全作品、角色原名和检索范围，避开屏蔽词');
+        if (!key) throw new Error('先填写 Brave Search Key，或在系统设置中配置');
+        if (changedForm) await onSave({...config,searchForm:form});
+        if (request.signal.aborted) return;
+        setToken('');
+      }
+      const result = web ? await onExtract(preset.id, request.signal, {form,key}) : await onExtract(preset.id,request.signal);
       if (request.signal.aborted) return;
       const names = new Set([keyOf(char.name), ...old.map(o => keyOf(o.name)), ...people.map(a => keyOf(a.handle))]);
       const added: CandidateRow[] = [];
       let room = 60 - old.length;
-      for (const { name, description, group, source, evidence } of result) {
+      for (const { name, description, group, source, evidence, citations, knowledge } of result.friends) {
         const key = keyOf(name);
-        if (!key || names.has(key) || (source === 'canon' && !config.allowCanon)) continue;
+        if (!key || names.has(key) || (source !== 'profile' && mode !== source)) continue;
         names.add(key);
         const selected = source === 'profile' && room > 0;
         if (selected) room--;
-        added.push({ friend: { name, description, ...(group && { group }) }, source, evidence, selected });
+        added.push({ friend: { name, description, ...(group && { group }), ...(knowledge && {knowledge}) }, source, evidence, citations, selected });
       }
-      if (!added.length) return setNotice('没找到新的朋友，可以手动补充。');
+      if (!added.length && !(web && result.lore.length)) return setNotice(web?'没有找到新的公开资料，请试试其他检索范围。':'没找到新的朋友，可以手动补充。');
+      if (web) setResearch({tab:added.length?'friends':'lore', friendsSaved:false,loreSaved:false,
+        lore:result.lore.map(item=>({...item,selected:false}))});
       setReview(added);
     } catch (e) {
       if (!request.signal.aborted) throw e;
@@ -285,10 +329,11 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         break;
       }
       case 'friends': {
+        checkRoster();
         if (review) {
           const selected = review.filter(r => r.selected);
           if (!selected.length) throw new Error('请先选择要加入的人');
-          if (!config.allowCanon && selected.some(r => r.source === 'canon')) throw new Error('原作补全已关闭，请取消勾选原作建议');
+          if (selected.some(r=>r.source!=='profile' && r.source!==mode)) throw new Error('提取方式有变化，请重新核对');
           setFriends(roster(selected.map(r => r.friend)));
           setManual('');
           setReview(undefined);
@@ -296,8 +341,9 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           return;
         }
         const list = roster();
+        if (changedForm) await onSave({...config,searchForm:form});
         if (!list.length && savedFriends.length) return setConfirm('friends');
-        await onFriends(list);
+        if (changedRoster) await onFriends(list);
         return leave();
       }
       case 'api': {
@@ -306,8 +352,9 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         patch = { presetId, mode, prompt };
         break;
       }
-      case 'world': patch = { world: draft.world }; break;
-      case 'pictures': patch = { pictures: draft.pictures, onlyChar: draft.onlyChar }; break;
+      case 'world': patch = { world: draft.world, lore:draft.lore }; break;
+      case 'pictures': patch = { pictures: draft.pictures, onlyChar: draft.onlyChar,
+        selfiePresetId:draft.selfiePresetId,picturePresetId:draft.picturePresetId }; break;
       case 'interests': patch = { interests: tag.trim() ? addInterest(tag) : draft.interests }; break;
       default: return;
     }
@@ -316,6 +363,50 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   }
   async function confirmed() {
     if (confirm === 'discard') return leave();
+    if (confirm === 'dropReview') {
+      setResearch(undefined);setReview(undefined);setNotice('');return;
+    }
+    if (confirm === 'importLore') {
+      const entry = draft.lore?.[bookIndex];
+      if (!entry || !accepted.some(a=>a.category===entry.category&&a.content===entry.content)
+          || sparkPrivacy(config)(entry.content) || sparkPrivacy(draft)(entry.content)) throw new Error('资料已变动或含屏蔽词，请先核对');
+      const now = Date.now();
+      await onImport({id:'wb-ins-'+crypto.randomUUID(), title:char.name+' · '+entry.category,
+        category:char.name+' · ins',content:entry.content,constant:true,createdAt:now,updatedAt:now});
+      setNotice('已新增到世界书库，尚未挂载。');
+      return;
+    }
+    if (confirm === 'savePeople' && review && research && !research.friendsSaved && web) {
+      checkRoster();
+      const selected = review.filter(r=>r.selected).map(r=>r.friend);
+      if (!selected.length) throw new Error('请先勾选要加入的朋友');
+      const next = roster(selected);
+      await onFriends(next);
+      rosterBase.current=next;
+      setFriends(next);
+      setResearch({...research,friendsSaved:true,tab:research.lore.length && !research.loreSaved?'lore':'friends'});
+      setNotice('已加入 '+selected.length+' 位朋友');
+      return;
+    }
+    if (confirm === 'saveLore' && research && !research.loreSaved && web) {
+      const picked=research.lore.filter(r=>r.selected);
+      if (!picked.length) throw new Error('请先勾选要采纳的资料');
+      const seen=new Set(accepted.map(r=>keyOf(r.content)));
+      const blocked=sparkPrivacy(config);
+      const additions=picked.map(({category,content,citations})=>{
+        const key=keyOf(content);
+        if (!key || blocked(content) || /\{\{/.test(content)) throw new Error('请检查空白资料、屏蔽词或未处理的标记');
+        if (seen.has(key)) throw new Error('资料有重复，请重新核对');
+        seen.add(key);
+        return {category,content:content.trim(),citations:citations.map(({title,url})=>({title,url,description:''}))};
+      });
+      const lore=[...accepted,...additions];
+      if (lore.reduce((n,r)=>n+r.content.length,0)>2400) throw new Error('补充资料总长超过 2400 字，请精简或减少勾选');
+      await onSave({...config,lore});
+      setResearch({...research,loreSaved:true,tab:review?.length&&!research.friendsSaved?'friends':'lore'});
+      setNotice('已采纳 '+additions.length+' 条，在「世界观」里可查看或导入世界书。');
+      return;
+    }
     if (confirm === 'remove' && existing && canRemove) {
       await onSave({ ...config, accounts: config.accounts.filter(a => a.id !== existing.id),
         activeId: config.activeId === existing.id ? 'me' : config.activeId });
@@ -356,7 +447,11 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   }
 
   const options = page === 'api' ? modes : pictures;
-  const title = review ? '核对名单' : page === 'account' && !existing ? '添加小号' : titles[page];
+  const title = research ? '核对检索结果' : review ? '核对名单' : page === 'account' && !existing ? '添加小号' : titles[page];
+  const reviewingPeople = research?.tab === 'friends';
+  const finished = research && (!review?.length || research.friendsSaved) && (!research.lore.length || research.loreSaved);
+  const canSave = reviewingPeople ? review?.some(r=>r.selected) && !research?.friendsSaved
+    : research?.lore.some(r=>r.selected) && !research?.loreSaved;
   return <div className="spset-root" ref={panel} onKeyDown={e => {
     if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); back(); }
   }}>
@@ -364,11 +459,14 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
       <button aria-label="返回" onClick={back} disabled={!!confirm || (busy && !extracting.current)}><ArrowLeft size={23} /></button>
       <h2>{title}</h2>
       {extracting.current ? <button className="spset-link" onClick={back}>停止</button>
+        : research ? <button className="spset-link" disabled={busy||!!confirm||(!finished&&!canSave)}
+          onClick={()=>finished?back():setConfirm(reviewingPeople?'savePeople':'saveLore')}>
+          {finished?'完成':reviewingPeople?'保存名单':'保存资料'}</button>
         : editing && <button className="spset-link" disabled={busy || !!confirm} onClick={() => run(save)}>{busy ? '稍等' : review ? '确认加入' : '保存'}</button>}
     </div>
     {error && <div role="alert" className="spset-alert">{error}</div>}
     {notice && <div role="status" className="spset-notice">{notice}</div>}
-    <div className="spset-scroll" ref={scroll} key={review ? 'review' : page}>
+    <div className="spset-scroll" ref={scroll} key={research?.tab ? 'results-'+research.tab : review ? 'review' : page}>
       <fieldset disabled={busy || !!confirm}>
         {page === 'home' && <>
           <div className="spset-profile">
@@ -378,7 +476,7 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           <section>
             <h3>账号与朋友</h3>
             {menu('accounts', <UserCircle size={23} />, active?.handle || '')}
-            {menu('world', <GlobeHemisphereWest size={23} />, Object.values(config.world || {}).some(v => v?.trim()) ? '已补充' : '沿用角色设定')}
+            {menu('world', <GlobeHemisphereWest size={23} />, accepted.length ? '已采纳 '+accepted.length+' 条' : Object.values(config.world || {}).some(v => v?.trim()) ? '已补充' : '沿用角色设定')}
             {menu('friends', <Users size={23} />, (char.sparkFriends?.length || 0) + ' 位朋友')}
           </section>
           <section>
@@ -442,6 +540,8 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         </>}
 
         {page === 'world' && <>
+          {!!draft.lore?.length && <SavedLore items={draft.lore} remove={n=>setDraft({...draft,lore:draft.lore?.filter((_,i)=>i!==n)})}
+            copy={n=>{setBookIndex(n);setConfirm('importLore');}}/>}
           <section>
             <h3>{char.name} 的世界</h3>
             <p>沿用神经链接里的设定和已挂载的世界书。只填想为 ins 补充的内容，留空即可沿用原设定。</p>
@@ -455,15 +555,31 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           </section>
         </>}
 
-        {page === 'friends' && (review
+        {page === 'friends' && (research && review ? <>
+          <div className="spset-tabs">
+            <button aria-pressed={reviewingPeople} onClick={()=>setResearch({...research,tab:'friends'})}>社交圈 {research.friendsSaved?'✓':review.length}</button>
+            <button aria-pressed={!reviewingPeople} onClick={()=>setResearch({...research,tab:'lore'})}>世界观 {research.loreSaved?'✓':research.lore.length}</button>
+          </div>
+          {reviewingPeople
+            ? research.friendsSaved ? <p>选中的朋友已加入社交圈。</p> : !review.length ? <p>本次没有新的朋友。</p>
+              : <CircleReview rows={review} change={setReview} friends={friends}/>
+            : research.loreSaved ? <p>选中的资料已追加，原有设定保持原样。</p> : !research.lore.length ? <p>本次没有新的世界观资料。</p>
+              : <LoreReview rows={research.lore} change={lore=>setResearch({...research,lore})}/>}
+        </> : review
           ? <CircleReview rows={review} change={setReview} friends={friends} cancel={back}/>
           : <>
           <section>
-            <Toggle label="允许原作补全" value={config.allowCanon === true}
-              change={allowCanon => run(() => onSave({ ...config, allowCanon }))} />
-            <p>仅对 {char.name} 生效。开启后，提取时会一并建议原作里的亲友和同伴，等你逐一确认。</p>
-            <button className="spset-pill" onClick={() => run(extract)}><Sparkle size={17} />{busy ? '请稍等…' : '从角色设定和世界书提取'}</button>
-            <p>提取使用独立 API，只补充新名字。会一并查找已启用世界书里的亲友关系，包括关键词条目，仍遵守概率设置。</p>
+            <h3>{char.name} · 提取方式</h3>
+            <div className="spset-tabs">
+              {([['local','仅本地设定'],['canon','原作补全'],['web','联网补全']] as const).map(([id,label])=>
+                <button key={id} aria-pressed={mode===id} onClick={()=>mode!==id && run(async()=>{
+                  await onSave({...config,extractionMode:id,allowCanon:id==='canon'});
+                  if (id!=='web') setToken('');
+                })}>{label}</button>)}
+            </div>
+            {web ? <SearchFields form={form} change={setForm} token={token} setToken={setToken} hasKey={!!getSparkSearchKey()}/>
+              : <p>{mode==='canon'?'结合角色设定、世界书与模型了解的原作，列出可能认识的人。':'只从角色设定和已启用的世界书中找人。'} 使用一次独立文字请求，候选可逐一核对。</p>}
+            <button className="spset-research" onClick={()=>run(extract)}><Sparkle size={17}/>{busy ? '请稍等…' : web ? '搜索并提取' : '从角色设定和世界书提取'}</button>
           </section>
           <CircleDraft friends={friends} change={setFriends} manual={manual} setManual={setManual} />
         </>)}
@@ -490,6 +606,8 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
           </label>)}
           {page === 'pictures' && draft.pictures === 'auto' &&
             <Toggle label="仅自动生成 TA 的配图" value={draft.onlyChar} change={onlyChar => setDraft({ ...draft, onlyChar })} />}
+          {page === 'pictures' && <SocialArtPresets picturePresetId={draft.picturePresetId} selfiePresetId={draft.selfiePresetId}
+            onChange={patch=>setDraft({...draft,...patch})}/>}
         </section>}
         {page === 'api' && <label className="spset-field">附加提示词
           <textarea rows={5} value={draft.prompt} maxLength={2000} placeholder="例如，用短句写日常，不必每条都加话题。"

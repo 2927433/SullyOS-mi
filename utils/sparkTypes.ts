@@ -1,5 +1,17 @@
 import type {SocialPost} from '../types';
-export type SparkCandidate = {name:string;description:string;group?:string;source:'profile'|'canon';evidence?:string};
+export type SparkSearchForm = {work:string;name:string;version:string;scopes:string[]};
+export type SparkCitation = {title:string;description:string;url:string};
+export type SparkCandidate = {
+  name:string; description:string; group?:string; source:'profile'|'canon'|'web'; evidence?:string;
+  citations?:SparkCitation[]; knowledge?:'public'|'close'|'trusted';
+};
+export type SparkLoreDraft = {category:string;content:string;citations:SparkCitation[]};
+export type SparkExtraction = {friends:SparkCandidate[];lore:SparkLoreDraft[]};
+export type SparkExtractionMode = 'local'|'canon'|'web';
+export function sparkExtractionMode(config:SparkConfig):SparkExtractionMode {
+  const mode = config.extractionMode;
+  return mode === 'web' || mode === 'canon' || mode === 'local' ? mode : config.allowCanon ? 'canon' : 'local';
+}
 export type SparkWorld = {background?:string;timeline?:string;publicIdentity?:string;rules?:string;secrets?:string};
 export type SparkAccount = {
   group?:string; knowledge?:'public'|'close'|'trusted';
@@ -10,6 +22,11 @@ export type SparkAccount = {
 };
 export type SparkConfig = {
   world?:SparkWorld;
+  extractionMode?:SparkExtractionMode;
+  searchForm?:SparkSearchForm;
+  lore?:SparkLoreDraft[];
+  picturePresetId?:string;
+  selfiePresetId?:string;
   allowCanon?:boolean;
   allowSecret?:boolean;
   scopeId?:string;

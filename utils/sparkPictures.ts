@@ -1,28 +1,17 @@
 import type { CharacterProfile, SocialPost } from '../types';
 import type { SparkConfig } from './sparkTypes';
-import { readSparkConfig, saveSparkImage } from './sparkStore';
+import { readSparkPicture, saveSparkImage, sameSparkPicture, sparkPicturePrompt } from './sparkStore';
 import { sparkPrivacy } from './sparkWorld';
-import { openDB } from './db';
-import { buildNaiRequest, type NaiState } from './nai';
+import { buildNaiRequest, emptyNaiCharacter, type NaiState } from './nai';
 import { generateNaiImages, loadNaiState } from './naiService';
-
-// A job may wait behind other photos. Recheck the saved post before spending a request.
-async function loadPost(id: string): Promise<SocialPost | undefined> {
-    const db = await openDB();
-    const request = db.transaction('social_posts').objectStore('social_posts').get(id);
-    return new Promise((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-}
 
 function inScope(charId: string, post: SocialPost) {
     return !!charId && post.sparkScopeCharId === charId && post.authorType !== 'user'
-        && (!post.authorCharId || post.authorCharId === charId)
-        && (post.authorType !== 'character' || post.authorCharId === charId);
+        && (!post.authorCharId || post.authorCharId === charId);
 }
 
-function photoSettings(source: NaiState, charId: string): NaiState {
+function photoSettings(source: NaiState, charId: string, presetId?: string, redraw?: boolean): NaiState {
+    if (presetId && !source.presets.some(p => p.id === presetId)) throw new Error('所选画师组合已不存在，请重新选择');
     // Imported PNG parameters can carry prompts or even a previous subject's images.
     const parameters = { ...source.parameters };
     for (const key of Object.keys(parameters)) {
@@ -31,24 +20,25 @@ function photoSettings(source: NaiState, charId: string): NaiState {
         }
     }
     parameters.n_samples = 1;
-    const profile = charId && source.characters[charId];
+    if (redraw) parameters.seed = -1;
+    const profile = charId && (source.characters[charId] || emptyNaiCharacter());
     return {
         ...source, parameters, promptApi: undefined, references: [], referenceMode: 'none',
-        characters: profile ? { [charId]: { ...profile, includeUser: false } } : {},
+        defaultPresetId: presetId ?? source.defaultPresetId,
+        characters: profile ? { [charId]: { ...profile, presetId: presetId ?? profile.presetId, includeUser: false } } : {},
     };
 }
 
-async function render(charId: string, config: SparkConfig, post: SocialPost, index: number, signal?: AbortSignal) {
+// One shared image service for ins and Moments. Only a named selfie may carry
+// the owner's appearance. Settings and imported prompts are never written back.
+export async function renderSocialPicture({prompt,subject,photoType,presetId,signal,redraw}: {
+    prompt:string; subject:string; photoType?:SocialPost['photoType']; presetId?:string; signal?:AbortSignal; redraw?:boolean;
+}):Promise<string> {
     signal?.throwIfAborted();
-    const [current, saved] = await Promise.all([readSparkConfig(charId), loadPost(post.id)]);
-    if (!current || current.revision !== config.revision || current.pictures !== config.pictures
-        || !saved || !inScope(charId, saved) || saved.accountId !== post.accountId
-        || saved.prompts?.[index] !== post.prompts?.[index] || saved.images?.[index]) return;
-    const prompt = saved.prompts?.[index]?.trim();
-    if (!prompt || sparkPrivacy(current)(prompt)) return;
-    const subject = saved.authorType === 'character' && !saved.anonymous && saved.photoType === 'selfie' ? charId : '';
-    const state = photoSettings(await loadNaiState(), subject);
-    const request = buildNaiRequest(state, subject, prompt, 'watermark, logo', undefined, { photoType: saved.photoType });
+    if (!prompt.trim()) throw new Error('暂时没有可用的照片描述');
+    if (photoType !== 'selfie' || subject === '__user__') subject = '';
+    const state = photoSettings(await loadNaiState(),subject,presetId,redraw);
+    const request = buildNaiRequest(state,subject,prompt,'watermark, logo',undefined,{photoType});
     const profile = state.characters[subject];
     // Raw V4 Vibes would cause a second /encode-vibe request. Only pass ready references.
     const useSavedReferences = !!profile && (profile.referenceMode === 'precise'
@@ -58,23 +48,44 @@ async function render(charId: string, config: SparkConfig, post: SocialPost, ind
     const [image] = await generateNaiImages(state, request, signal, { charId: subject, useSavedReferences });
     signal?.throwIfAborted();
     if (!image?.token) throw new Error('没有收到照片，请稍后再试');
-    await saveSparkImage(charId, post.id, index, image.token, current.revision);
+    return image.token;
 }
 
 // The shared image service runs one task at a time. A tap during auto rendering joins that task.
 const pending = new Map<string, Promise<void>>();
 let queue = Promise.resolve();
 
-export function generateSparkPicture(char: CharacterProfile, config: SparkConfig, post: SocialPost, index: number, signal?: AbortSignal): Promise<void> {
-    if (config.pictures === 'text' || !inScope(char.id, post) || !Number.isInteger(index) || index < 0
-        || !post.prompts?.[index]?.trim() || post.images?.[index]) return Promise.resolve();
-    const key = JSON.stringify([char.id, config.revision, post.id, index]);
+export function queueSocialPicture(key:string, run:()=>Promise<void>):Promise<void> {
     const running = pending.get(key);
     if (running) return running;
-    const job = queue.then(() => render(char.id, config, post, index, signal)).finally(() => pending.delete(key));
+    const job = queue.then(run).finally(() => pending.delete(key));
     pending.set(key, job);
     queue = job.catch(() => {});
     return job;
+}
+
+export function generateSparkPicture(char: CharacterProfile, config: SparkConfig, post: SocialPost, index: number, signal?: AbortSignal, redraw = false): Promise<void> {
+    if (config.pictures === 'text' || !inScope(char.id, post) || !Number.isInteger(index) || index < 0
+        || !sparkPicturePrompt(post,index) || (!!post.images?.[index] !== redraw)) return Promise.resolve();
+    const key = 'ins:' + JSON.stringify([char.id,config.revision,post.id,index]);
+    return queueSocialPicture(key,async () => {
+        signal?.throwIfAborted();
+        const snapshot = await readSparkPicture(char.id,post.id,config.revision);
+        if (!snapshot) return;
+        const {current,saved} = snapshot;
+        if (current.pictures !== config.pictures || !inScope(char.id,saved) || !sameSparkPicture(saved,post,index)) return;
+        const prompt = sparkPicturePrompt(saved,index);
+        if (!prompt || sparkPrivacy(current)(prompt)) return;
+        const named = saved.authorType === 'character' && saved.authorCharId === char.id
+            && saved.anonymous === false && saved.photoType === 'selfie'
+            && current.accounts.some(a => a.kind === 'character' && !a.anonymous && a.id === saved.accountId);
+        const ref = await renderSocialPicture({
+            prompt,subject:named ? char.id : '',photoType:saved.photoType,
+            presetId:named ? current.selfiePresetId : current.picturePresetId,signal,redraw,
+        });
+        signal?.throwIfAborted();
+        await saveSparkImage(char.id,post.id,index,ref,current.revision,saved,current);
+    });
 }
 
 export async function autoSparkPictures(char: CharacterProfile, config: SparkConfig, posts: SocialPost[], signal?: AbortSignal): Promise<void> {
@@ -83,6 +94,7 @@ export async function autoSparkPictures(char: CharacterProfile, config: SparkCon
         // A secret account must look just like any other public blogger.
         if (config.onlyChar && (post.authorType !== 'character' || post.accountId?.startsWith('npc:'))) continue;
         for (let index = 0; index < (post.prompts?.length ?? 0); index++) {
+            if (!post.prompts?.[index]?.trim()) continue; // Descriptions alone are for manual requests.
             await generateSparkPicture(char, config, post, index, signal);
         }
     }

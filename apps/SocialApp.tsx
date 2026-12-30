@@ -32,7 +32,7 @@ export default function SocialApp(){
 }
 
 function Space({char,select}:{char:CharacterProfile;select:(id:string)=>void}){
-  const {characters,apiPresets,userProfile,updateCharacter,closeApp,addToast,setActiveCharacterId,openApp}=useOS();
+  const {characters,apiPresets,userProfile,updateCharacter,addWorldbook,closeApp,addToast,setActiveCharacterId,openApp}=useOS();
   const [data,set]=useState<SparkData>();
   const mounted=useRef(true);
   const [failure,error]=useState(false);
@@ -178,9 +178,9 @@ function Space({char,select}:{char:CharacterProfile;select:(id:string)=>void}){
     action:async(p,a)=>{try{await actSpark(id,cfg,p.id,a);return true;}catch(e){fail(e);return false;}},
     preview:(p,i)=>{view({images:p.images.filter(isImageValue),index:p.images.slice(0,i).filter(isImageValue).length});void ctx.action(p,{type:'seen'});},
     menu:p=>show({type:'menu',id:p.id}),
-    picture:(p,i)=>{void work(p.id+':'+i,async signal=>{
+    picture:(p,i,redraw)=>{void work(p.id+':'+i,async signal=>{
       const {generateSparkPicture}=await import('../utils/sparkPictures');
-      await generateSparkPicture(char,cfg,p,i,signal);
+      await generateSparkPicture(char,cfg,p,i,signal,redraw);
     });},
     share:p=>show({type:'share',id:p.id})
   };
@@ -286,7 +286,8 @@ function Space({char,select}:{char:CharacterProfile;select:(id:string)=>void}){
     {panel && <div className="sp-modal" onClick={e=>{if(e.target===e.currentTarget)show(undefined);}}>
       {panel.type==='settings'||panel.type==='accounts'?<SparkSettings char={char} config={cfg} people={data.people} presets={apiPresets} initial={panel.type==='accounts'?'accounts':undefined}
         onBack={()=>show(undefined)} onClear={async()=>{await clearSpark(id,cfg);nav({page:'home'},true);}}
-        onExtract={(presetId,signal)=>extractSparkFriends({char,user:userProfile,presets:apiPresets,presetId,signal})}
+        onExtract={(presetId,signal,web)=>extractSparkFriends({char,user:userProfile,presets:apiPresets,presetId,signal,web})}
+        onImport={book=>addWorldbook(book)}
         onSave={async next=>{
           await saveSparkConfig(id,next);
           if(next.activeId!==me.id){watch('');group('posts');search('');route([{page:base==='me'?'me':'home'}]);}

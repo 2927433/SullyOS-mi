@@ -3,8 +3,8 @@ import {BookmarkSimple, ChatCircle, DotsThree, Heart, Images, MusicNotes, PaperP
 import TokenImg from '../os/TokenImg';
 import {isImageValue} from '../../utils/blobRef';
 import {sparkPreviewImage} from '../../utils/sparkShare';
-import {storyActive, type SparkAction} from '../../utils/sparkStore';
-import {needsSparkTranslation} from '../../utils/sparkTranslations';
+import {sparkPicturePrompt, storyActive, type SparkAction} from '../../utils/sparkStore';
+import {isSocialChinese,needsSparkTranslation} from '../../utils/sparkTranslations';
 import type {SparkAccount, SparkData} from '../../utils/sparkTypes';
 import type {SocialComment, SocialPost} from '../../types';
 
@@ -22,7 +22,7 @@ export type FeedProps={
   story:(p:SocialPost)=>void; create:(story:boolean)=>void;
   action:(p:SocialPost,a:SparkAction)=>Promise<boolean>; tag:(s:string)=>void;
   preview:(p:SocialPost,index:number)=>void; menu:(p:SocialPost)=>void;
-  picture:(p:SocialPost,i:number)=>void; share:(p:SocialPost)=>void;
+  picture:(p:SocialPost,i:number,redraw?:boolean)=>void; share:(p:SocialPost)=>void;
   busy:string; refresh:(p?:SocialPost)=>void;
 };
 export function Avatar({a,size=34}:{a:Actor;size?:number}){
@@ -74,6 +74,16 @@ export function Person({ctx:s,a,copy}:{ctx:FeedProps;a:SparkAccount;copy?:string
   </div>;
 }
 
+function PictureAction({post:p,ctx:s,index,redraw=false}:{post:SocialPost;ctx:FeedProps;index:number;redraw?:boolean}){
+  if(s.data.config.pictures==='text' || !sparkPicturePrompt(p,index))return null;
+  const waiting=s.busy===p.id+':'+index;
+  return <button className={redraw?'sp-redraw':'sp-pill'} disabled={!!s.busy} aria-busy={waiting}
+    aria-label={(redraw?'重画':'生成')+'第 '+(index+1)+' 张照片'} onClick={()=>s.picture(p,index,redraw)}>
+    {redraw && <ArrowClockwise className={waiting?'sp-spin':''} size={16}/>}
+    {waiting?'冲印中…':redraw?'重画':'生成这张照片'}
+  </button>;
+}
+
 function Gallery({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
   const [pos,set]=useState(0);
   const n=Math.max(p.images.length,p.descriptions?.length||0,s.data.config.pictures==='text'?0:p.prompts?.length||0);
@@ -81,12 +91,15 @@ function Gallery({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
   return <div className="sp-media">
     <div className="sp-track" onScroll={e=>set(Math.round(e.currentTarget.scrollLeft/(e.currentTarget.clientWidth||1)))}>
       {Array.from({length:n},(_,i)=>{
-        const v=p.images[i], canDraw=p.prompts?.[i] && s.data.config.pictures!=='text';
-        if(isImageValue(v))return <button key={i} className="sp-slide" aria-label="查看大图" onClick={()=>s.preview(p,i)}>
-          <TokenImg value={v} loading="lazy" alt={p.descriptions?.[i] || p.title || '动态照片'} draggable={false}/>
-        </button>;
+        const v=p.images[i];
+        if(isImageValue(v))return <div key={i} className="sp-slide">
+          <button className="sp-fullphoto" aria-label="查看大图" onClick={()=>s.preview(p,i)}>
+            <TokenImg value={v} loading="lazy" alt={p.descriptions?.[i] || p.title || '动态照片'} draggable={false}/>
+          </button>
+          <PictureAction post={p} ctx={s} index={i} redraw/>
+        </div>;
         return <div key={i} className={'sp-slide sp-blank'+(v?' sp-emoji':'')}><span>{sparkPreviewImage(v) || p.descriptions?.[i] || <ImageSquare size={36}/>}</span>
-          {canDraw && <button className="sp-pill" disabled={!!s.busy} onClick={()=>s.picture(p,i)}>{s.busy===p.id+':'+i?'冲印中…':'生成这张照片'}</button>}
+          {!v && <PictureAction post={p} ctx={s} index={i}/>}
         </div>;
       })}
     </div>
@@ -95,9 +108,9 @@ function Gallery({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
 }
 
 function Translation({item}:{item:SocialPost|SocialComment}){
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(true);
   const value=typeof item.translation==='string' && item.translation.trim();
-  if(!value || value===item.content.trim())return null;
+  if(!value || value===item.content.trim() || !isSocialChinese(value))return null;
   return <>
     {open && <p className="sp-translation" lang="zh-Hans">{value}</p>}
     <button type="button" className="sp-translate" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'收起翻译':'查看翻译'}</button>
@@ -201,7 +214,7 @@ export function Story({post:p,ctx:s,close}:{post:SocialPost;ctx:FeedProps;close:
       <section>{p.music && <small><MusicNotes/> {p.music}</small>}
         <p>{p.content || p.descriptions?.[0]}</p>
         <Translation key={p.id} item={p}/>
-        {active && !p.images[0] && p.prompts?.[0] && s.data.config.pictures!=='text' && <button disabled={!!s.busy} onClick={()=>s.picture(p,0)}>{s.busy?'冲印中…':'生成照片'}</button>}
+        {(active || p.highlight) && <PictureAction post={p} ctx={s} index={0} redraw={!!p.images[0]}/>}
         {p.poll?.map((option,k)=><button key={k} disabled={!active||p.votes?.[s.me.id]!==undefined} onClick={()=>s.action(p,{type:'vote',option:k})}>{p.votes?.[s.me.id]===k?'✓ ':''}{option} · {Object.values(p.votes||{}).filter(v=>v===k).length}</button>)}
       </section>
     </div>

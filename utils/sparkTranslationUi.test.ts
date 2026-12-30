@@ -40,49 +40,73 @@ afterEach(() => {
 const render = (node:React.ReactNode) => act(() => root.render(node));
 function toggle(where:string) {
   const button = host.querySelector<HTMLButtonElement>(where+' .sp-translate')!;
-  expect(button.textContent).toBe('查看翻译');
-  act(() => button.click());
   expect(button.textContent).toBe('收起翻译');
   expect(button.getAttribute('aria-expanded')).toBe('true');
+  act(() => button.click());
+  expect(button.textContent).toBe('查看翻译');
+  expect(button.getAttribute('aria-expanded')).toBe('false');
   return button;
 }
 
 it.each([false,true])('动态原文与译文可同看，展开和收起不刷新或跳转，详情模式 %s', detail => {
   render(React.createElement(Post,{post,ctx,detail}));
-  expect(host.textContent).not.toContain(post.translation);
+  expect(host.textContent).toContain(post.translation);
   const button = toggle('.sp-caption');
   expect(host.textContent).toContain(post.content);
-  expect(host.textContent).toContain(post.translation);
-  act(() => button.click());
   expect(host.textContent).not.toContain(post.translation);
+  act(() => button.click());
+  expect(host.textContent).toContain(post.translation);
   expect(ctx.detail).not.toHaveBeenCalled();
   expect(ctx.refresh).not.toHaveBeenCalled();
 });
 
-it('楼中楼与评论单独展开，不触发回复', () => {
+it('楼中楼与评论默认展开，可单独收起，不触发回复', () => {
   render(React.createElement(Thread,{post,ctx}));
-  toggle('.sp-reply.child');
   expect(host.textContent).toContain(post.comments[1].translation);
-  expect(host.textContent).not.toContain(post.comments[0].translation);
-  toggle('.sp-reply:not(.child)');
+  toggle('.sp-reply.child');
+  expect(host.textContent).not.toContain(post.comments[1].translation);
   expect(host.textContent).toContain(post.comments[0].translation);
   expect(host.querySelector('.sp-type>button')).toBeNull();
   expect(ctx.refresh).not.toHaveBeenCalled();
 });
 
-it('下一条限时动态默认收起译文', () => {
+it('切换到下一条日文限时动态默认展开译文', () => {
   const close = vi.fn();
   const first = {...post,story:true};
-  const second = {...first,id:'next',content:'Late again.',translation:'又迟到了。'};
+  const second = {...first,id:'next',content:'また遅刻した。',translation:'又迟到了。'};
   ctx.data.posts=[second,first];
   render(React.createElement(Story,{post:first,ctx,close}));
-  toggle('.sp-storymain');
   expect(host.textContent).toContain(first.translation);
+  toggle('.sp-storymain');
   render(React.createElement(Story,{post:second,ctx,close}));
-  expect(host.textContent).not.toContain(second.translation);
+  expect(host.textContent).toContain(second.translation);
   expect(host.textContent).not.toContain(first.translation);
   expect(ctx.story).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
+});
+
+it.each([false,true])('第 2 张照片可单独重画，不影响查看大图或触发刷新，详情模式 %s', detail=>{
+  const p = {...post,images:['data:image/png;base64,QQ==','data:image/png;base64,Qg=='],prompts:['one','two']};
+  render(React.createElement(Post,{post:p,ctx,detail}));
+  act(()=>host.querySelector<HTMLButtonElement>('[aria-label="重画第 2 张照片"]')!.click());
+  expect(ctx.picture).toHaveBeenCalledWith(p,1,true);
+  expect(ctx.preview).not.toHaveBeenCalled();
+  act(()=>host.querySelectorAll<HTMLButtonElement>('[aria-label="查看大图"]')[1].click());
+  expect(ctx.preview).toHaveBeenCalledWith(p,1);
+  expect(ctx.refresh).not.toHaveBeenCalled();
+  render(React.createElement(Post,{post:{...p,authorType:'user'},ctx,detail}));
+  expect(host.querySelector('.sp-redraw')).toBeNull();
+});
+
+it('限时动态支持重画，纯文字模式不显示入口',()=>{
+  const p={...post,story:true,images:['data:image/png;base64,QQ=='],descriptions:['树上的雪']};
+  ctx.data.posts=[p];
+  render(React.createElement(Story,{post:p,ctx,close:vi.fn()}));
+  act(()=>host.querySelector<HTMLButtonElement>('.sp-storymain .sp-redraw')!.click());
+  expect(ctx.picture).toHaveBeenCalledWith(p,0,true);
+  ctx.data.config.pictures='text';
+  render(React.createElement(Story,{post:p,ctx,close:vi.fn()}));
+  expect(host.querySelector('.sp-redraw')).toBeNull();
 });
 
 it('旧帖和漏译的评论沿用原有刷新入口，中文和本人发言不提示补译', () => {

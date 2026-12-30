@@ -36,6 +36,8 @@
 .mc-name { font-weight:550; color:var(--mc-name); text-align:left; overflow-wrap:anywhere; }
 .mc-by { margin:-2px 0 3px; }
 .mc-copy { line-height:1.55; white-space:pre-wrap; user-select:text; }
+.mc-translation { margin:5px 0 3px; color:var(--mc-name); font-size:.93em; white-space:pre-wrap; user-select:text; line-height:1.55; }
+.mc-comment .mc-translation { margin-top:1px; }
 .mc-clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden; }
 .mc-expand { font-size:14px; margin-top:4px; }
 .mc-location { margin-top:9px; color:var(--mc-name); font-size:13px; }
@@ -72,6 +74,8 @@
 .mc-contact span:not(.mc-avatar),.mc-notice span:not(.mc-avatar) { flex:1; min-width:0; overflow-wrap:anywhere; }
 .mc-contact svg { color:var(--mc-sub); }
 .mc-switch { justify-content:space-between; font-size:15px; }
+.mc-sheet .mc-switch.spset-field { display:flex; margin:0; font-weight:inherit; font-size:15px; }
+.mc-sheet .mc-switch.spset-field select { margin:0; }
 .mc-switch select { color:var(--mc-name); max-width:54%; font-size:16px; text-align:right; text-overflow:ellipsis; padding:4px 1px; background:var(--mc-bg); }
 .mc-choice { border:0; font-size:15px; min-height:38px; cursor:pointer; overflow-wrap:anywhere; }
 .mc-choice input { width:18px; height:18px; flex:none; accent-color:var(--mc-accent); }

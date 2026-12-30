@@ -1,6 +1,7 @@
 import type { CharacterProfile, SocialComment, SocialPost, SubAccount, UserProfile } from '../types';
 import type { SparkAccount, SparkBatch, SparkConfig, SparkData, SparkDraft } from './sparkTypes';
 import { DB, openDB, transactionDone } from './db';
+import { needsSparkTranslation } from './sparkTranslations';
 
 export const SPARK_CHANGED = 'spark:changed';
 const configPrefix = 'spark:v2:config:';
@@ -238,7 +239,7 @@ export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatc
       const p=posts.get(patch.postId);
       if(!p || (p.story && !storyActive(p)) || !writer(patch.authorId))continue;
       const row=patch.commentId===undefined ? p : p.comments.find(c=>c.id===patch.commentId);
-      if(!row || row.accountId!==patch.authorId || row.content!==patch.content || row.translation?.trim())continue;
+      if(!row || row.accountId!==patch.authorId || row.content!==patch.content || !needsSparkTranslation(row))continue;
       row.translation=patch.translation;
       updated.set(p.id,p);
     }
@@ -259,12 +260,47 @@ export const guessSparkAccount=(id:string,cfg:SparkConfig,accountId:string)=>
     return true;
   });
 
-export async function saveSparkImage(id:string,postId:string,index:number,ref:string,revision:string) {
-  const config=await readSparkConfig(id);
+export const sparkPicturePrompt = (p:SocialPost,index:number) =>
+  p.authorType && p.authorType !== 'user' && p.accountId !== 'me' ? (p.prompts?.[index]?.trim() || p.descriptions?.[index]?.trim() || '') : '';
+
+// The feed resolves older authors by handle. Apply that same mapping to just
+// the requested row, without rescanning the entire photo archive or migrating it.
+export async function readSparkPicture(id:string,postId:string,revision:string) {
+  const db=await openDB();
+  const request=db.transaction('social_posts').objectStore('social_posts').get(postId);
+  const [post,stored]=await Promise.all([new Promise<SocialPost|undefined>((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  }), readSparkConfig(id)]);
+  if(!post || post.sparkScopeCharId!==id || (post.authorCharId && post.authorCharId!==id)
+    || (stored?.revision || '')!==revision)return;
+  if(stored && post.accountId)return {current:stored,saved:post};
+  const owner=await DB.getCharacter(id);
+  if(!owner)return;
+  const current=stored ?? await defaults(owner,await DB.getUserProfile() ?? {name:'我',avatar:'',bio:''});
+  const people=roster(owner,current,await DB.getAssetRaw(stateKey(id)) ?? empty());
+  const saved=normalize(post,people,current.activeId);
+  if(!saved.accountId || (!post.accountId && people.filter(a=>a.kind===post.authorType && a.handle===post.authorName).length!==1)){
+    throw new Error('无法确认旧动态的作者，请核对这个世界的账号和社交圈');
+  }
+  return {current,saved};
+}
+
+// Ignore concurrent likes and replies, but never replace a changed slot or expose
+// a new owner's appearance after an account / anonymity change.
+export function sameSparkPicture(p:SocialPost,expected:SocialPost,index:number) {
+  return p.id===expected.id && p.accountId===expected.accountId && p.authorType===expected.authorType && p.authorName===expected.authorName
+    && p.authorCharId===expected.authorCharId && p.anonymous===expected.anonymous && p.photoType===expected.photoType
+    && (p.images?.[index] || '')===(expected.images?.[index] || '')
+    && sparkPicturePrompt(p,index)===sparkPicturePrompt(expected,index);
+}
+
+export async function saveSparkImage(id:string,postId:string,index:number,ref:string,revision:string,expected?:SocialPost,initial?:SparkConfig) {
+  const config=await readSparkConfig(id) ?? (revision==='' && initial?.scopeId===id ? initial : undefined);
   if(!config || config.revision!==revision || !Number.isInteger(index) || index<0 || !ref)return false;
   return write(id,config,[postId],({posts,put})=>{
     const p=posts.get(postId);
-    if(!p || !p.prompts?.[index] || p.images[index])return false;
+    if(!p || !sparkPicturePrompt(p,index) || (expected ? !sameSparkPicture(p,expected,index) : !!p.images[index]))return false;
     while(p.images.length<=index)p.images.push('');
     p.images[index]=ref;
     put(p);

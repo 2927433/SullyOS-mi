@@ -146,7 +146,7 @@ body.ios-keyboard-open .spset-scroll { margin-bottom: 52px; }
   box-sizing: content-box;
 }
 .spset-field { font-weight: 600; display: block; margin: 18px 0 12px; font-size: 14px; }
-.spset-root input[type=text], .spset-root textarea, .spset-root select {
+.spset-root input[type=text], .spset-root input[type=password], .spset-root textarea, .spset-root select {
   display: block;
   box-sizing: border-box;
   color: var(--sp-ink);
@@ -212,3 +212,15 @@ body.ios-keyboard-open .spset-scroll { margin-bottom: 52px; }
 .spset-friend-edit .spset-pill { font-size: 13px; padding: 5px 11px; min-height: 32px; }
 .spset-friend-actions { margin-top: 12px; }
 .spset-friend-actions .spset-mini { margin-left: auto; }
+.spset-root .spset-tabs { display:flex; padding:3px; gap:3px; border-radius:12px; background:var(--sp-soft); margin:15px 0; }
+.spset-root .spset-tabs button { flex:1; min-height:37px; border-radius:10px; font-size:14px; color:var(--sp-sub); }
+.spset-root .spset-tabs [aria-pressed=true] { background:var(--sp-bg); color:var(--sp-ink); box-shadow:0 1px 3px #0001; font-weight:600; }
+.spset-query { padding:13px; margin-top:15px; border:1px solid var(--sp-line); border-radius:13px; font-size:14px; }
+.spset-query h3 { display:flex; align-items:center; gap:5px; }
+.spset-root .spset-research { min-height:44px; width:100%; border-radius:12px; font-weight:600; color:var(--sp-bg); background:var(--sp-ink); }
+.spset-source { display:block; font-size:13px; padding:5px 0; color:var(--sp-link); text-decoration:underline; text-underline-offset:3px; }
+.spset-lore { border-top:1px solid var(--sp-line); padding:16px 0; }
+.spset-lore .spset-friend-line { justify-content:flex-start; margin-bottom:10px; }
+.spset-root .spset-lore textarea { margin:0; }
+.spset-root .mc-switch { display:block; border:0; padding:0; }
+.spset-root .mc-switch select { max-width:100%; text-align:left; }

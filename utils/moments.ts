@@ -1,20 +1,28 @@
-import type { CharacterProfile, UserProfile } from '../types';
+import type { CharacterProfile, SocialPost, UserProfile } from '../types';
+import { isBlobRef } from './blobRef';
+import { hasSocialTranslation } from './sparkTranslations';
 import { DB, openDB, transactionDone } from './db';
 
 export const MINE = 'moments:me';
 export const MOMENTS_CHANGED = 'moments:changed';
 export type MomentDraft = { text: string; images: string[]; location?: string; audience: string[] };
 export type MomentActor = { id: string; name: string; avatar: string; description?: string; kind: 'me'|'character'|'friend'; circle?: string };
-export type MomentComment = { id: string; author: MomentActor; text: string; at: number; replyTo?: string; circle?: string };
-export type MomentPost = MomentDraft & {
+type Caption = { text: string; translation?: string };
+type MomentPicture = { prompt?: string; photoType?: SocialPost['photoType'] };
+export type MomentComment = Caption & { id: string; author: MomentActor; at: number; replyTo?: string; circle?: string };
+export type MomentPost = MomentDraft & MomentPicture & {
+  translation?: string;
+  generatedPhoto?: boolean;
   id: string; author: MomentActor; at: number; likedBy: MomentActor[]; likedAt?: Record<string,number>; comments: MomentComment[];
 };
 export type MomentSettings = {
   presetId: string; mode: 'manual'|'chat'|'auto'; friends: string[]; revision: string; historyDays?: number;
+  pictures?: 'tap'|'text'; picturePresetId?: string; selfiePresetId?: string; circleId?: string;
 };
 export type MomentActivity = {
-  posts: { authorId: string; text: string; location?: string; likes?: string[]; comments?: { authorId: string; text: string }[] }[];
-  interactions: { postId: string; authorId: string; like?: boolean; text?: string; replyTo?: string }[];
+  posts: (Caption & MomentPicture & { authorId: string; location?: string; likes?: string[]; comments?: (Caption & { authorId: string })[] })[];
+  interactions: { postId: string; authorId: string; like?: boolean; text?: string; translation?: string; replyTo?: string }[];
+  translations?: (Caption & { postId: string; commentId?: string; authorId:string; translation: string })[];
 };
 
 const prefix = 'moments:post:';
@@ -24,7 +32,9 @@ const newId = () => crypto.randomUUID();
 const changed = (charId?: string) => window.dispatchEvent(new CustomEvent(MOMENTS_CHANGED, {detail: {charId}}));
 const defaults = (): MomentSettings => ({ presetId: '', mode: 'manual', friends: [], revision: '' });
 export async function readMomentSettings(id: string): Promise<MomentSettings> {
-  return await DB.getAssetRaw(configKey(id)) ?? defaults();
+  const value: MomentSettings | null = await DB.getAssetRaw(configKey(id));
+  if (value?.circleId && value.circleId !== id) throw new Error('朋友圈设置与角色不符');
+  return value ?? defaults();
 }
 async function rows<T>(start: string): Promise<{id:string; data:T}[]> {
   const db = await openDB();
@@ -39,8 +49,17 @@ export async function autoMomentCircles() {
     .filter(row => row.data?.mode === 'auto' && row.data.presetId)
     .map(row => row.id.slice(settingsPrefix.length));
 }
+export async function momentPictureSettings() {
+  const enabled = new Map<string,MomentSettings>();
+  for (const row of await rows<MomentSettings>(settingsPrefix)) {
+    const id = row.id.slice(settingsPrefix.length);
+    if (row.data?.pictures === 'tap' && (!row.data.circleId || row.data.circleId === id)) enabled.set(id,row.data);
+  }
+  return enabled;
+}
 export async function saveMomentSettings(id: string, value: MomentSettings) {
-  const next = {...value, friends: [...new Set(value.friends)], revision: newId()};
+  if (value.circleId && value.circleId !== id) throw new Error('朋友圈设置与角色不符');
+  const next = {...value, circleId:id, friends: [...new Set(value.friends)], revision: newId()};
   await DB.saveAssetRaw(configKey(id), next);
   changed(id);
   return next;
@@ -142,6 +161,45 @@ export async function deleteMoment(id: string) {
     store.delete(prefix + id);
   });
 }
+
+// A user upload is never eligible for generation or replacement. Keep this check
+// on the stored record too: a filtered timeline is not the source of authority.
+export function canDrawMoment(p: MomentPost, char: CharacterProfile, config: MomentSettings) {
+  const id = char.id;
+  return !!id && config.pictures === 'tap' && (!config.circleId || config.circleId === id)
+    && p.author.kind !== 'me' && p.author.id !== MINE && p.author.circle === id
+    && p.audience.length === 1 && p.audience[0] === id
+    && circleActors(char, config).some(a => a.kind === p.author.kind && a.id === p.author.id)
+    && (p.images.length === 0 || (p.generatedPhoto === true && p.images.length === 1 && isBlobRef(p.images[0])))
+    && !!(p.prompt || p.text)?.trim();
+}
+
+function matchesPicture(saved: MomentPost, source: MomentPost) {
+  return saved.id === source.id && saved.author.kind === source.author.kind && saved.author.id === source.author.id
+    && saved.author.circle === source.author.circle && saved.at === source.at && saved.text === source.text
+    && saved.prompt === source.prompt && saved.photoType === source.photoType
+    && saved.images.length === source.images.length && saved.images[0] === source.images[0];
+}
+
+export async function getMomentPictureSource(id:string, source:MomentPost, revision:string) {
+  const [char, config, saved] = await Promise.all([
+    DB.getCharacter(id),readMomentSettings(id),DB.getAssetRaw(prefix + source.id) as Promise<MomentPost|null>,
+  ]);
+  if (!char || !saved || config.revision !== revision || !matchesPicture(saved,source) || !canDrawMoment(saved,char,config)) return;
+  return {saved,config};
+}
+
+export async function saveMomentPicture(id:string, source:MomentPost, revision:string, token:string) {
+  if (!isBlobRef(token)) throw new Error('未收到有效照片');
+  return mutate([source.id], (store, posts, char, config) => {
+    const saved = posts.get(source.id);
+    if (!char || !saved || !config || config.revision !== revision || !matchesPicture(saved,source)
+        || !canDrawMoment(saved,char,config)) return 0;
+    put(store,{...saved,images:[token],generatedPhoto:true});
+    return 1;
+  },id);
+}
+
 function like(p: MomentPost, actor: MomentActor) {
   if (p.likedBy.some(a => a.id === actor.id)) return false;
   p.likedBy.push(snapshot(actor));
@@ -159,11 +217,12 @@ export async function toggleMomentLike(id: string, user: UserProfile) {
     put(store,p);
   });
 }
-function comment(p: MomentPost, author: MomentActor, text: string, replyTo?: string, circle?: string) {
+function comment(p: MomentPost, author: MomentActor, text: string, replyTo?: string, circle?: string, translation?:string) {
   const body = text.trim().slice(0,500);
   if (!body || (replyTo && !p.comments.some(c => c.id === replyTo))) return false;
   if (p.comments.some(c => c.author.id === author.id && c.text === body && c.replyTo === replyTo && c.circle === circle)) return false;
-  p.comments.push({id: newId(), at: Date.now(), author: snapshot(author), text: body, replyTo, circle});
+  p.comments.push({id: newId(), at: Date.now(), author: snapshot(author), text: body, replyTo, circle,
+    ...(translation && author.kind !== 'me' && {translation})});
   return true;
 }
 export async function commentOnMoment(id: string, user: UserProfile, text: string, replyTo?: string, circle?: string) {
@@ -190,18 +249,28 @@ export async function deleteMomentComment(id: string, commentId: string) {
 
 export async function commitMomentActivity(charId: string, settings: MomentSettings, batch: MomentActivity): Promise<number> {
   if (!charId || !settings.presetId) return 0;
-  const ids = batch.interactions.map(i => i.postId);
+  const ids = [...batch.interactions,...(batch.translations || [])].map(i => i.postId);
   return mutate(ids, (store, posts, char, current) => {
     if (!char || !current || current.revision !== settings.revision || current.presetId !== settings.presetId || current.mode !== settings.mode) return 0;
     const actors = new Map(circleActors(char, current).map(a => [a.id,a]));
     const visible = new Map(momentsForCircle([...posts.values()], charId, current.historyDays, new Set(actors.keys())).map(p => [p.id,p]));
     let count = 0;
+    for (const item of batch.translations || []) {
+      const p = posts.get(item.postId), view = visible.get(item.postId);
+      if (!p || !view || !actors.has(item.authorId)) continue;
+      const target = item.commentId ? view.comments.find(c => c.id === item.commentId) : p;
+      if (!target || target.author.kind === 'me' || target.author.id !== item.authorId ||
+          target.text !== item.text || hasSocialTranslation(target.text,target.translation) || !item.translation.trim()) continue;
+      target.translation = item.translation;
+      put(store,p);
+      count++;
+    }
     for (const item of batch.interactions) {
       const actor = actors.get(item.authorId), p = posts.get(item.postId), view = visible.get(item.postId);
       if (!p || !view || !actor || (p.author.id !== MINE && !actors.has(p.author.id))) continue;
       if (item.replyTo && !view.comments.some(c => c.id === item.replyTo)) continue;
       if (item.like && actor.id !== p.author.id && like(p,actor)) count++;
-      if (item.text && comment(p,actor,item.text,item.replyTo)) count++;
+      if (item.text && comment(p,actor,item.text,item.replyTo,undefined,item.translation)) count++;
       put(store,p);
     }
     const seen = new Set<string>();
@@ -211,13 +280,18 @@ export async function commitMomentActivity(charId: string, settings: MomentSetti
       if (!text || !actor || seen.has(text)) continue;
       seen.add(text);
       const p = makePost(actor,[charId],text,item.location);
+      if (item.translation) p.translation = item.translation;
+      if (current.pictures === 'tap' && item.prompt) {
+        p.prompt = item.prompt;
+        p.photoType = item.photoType;
+      }
       for (const id of item.likes || []) {
         const a = actors.get(id);
         if (a && id !== actor.id) like(p,a);
       }
       for (const c of item.comments || []) {
         const a = actors.get(c.authorId);
-        if (a) comment(p,a,c.text);
+        if (a) comment(p,a,c.text,undefined,undefined,c.translation);
       }
       put(store,p);
       count++;

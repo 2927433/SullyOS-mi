@@ -6,8 +6,8 @@ import type { CharacterProfile, SocialPost, UserProfile } from '../types';
 import SparkStudio from '../components/social/SparkStudio';
 import { DB } from './db';
 import { defaultNaiState, emptyNaiCharacter, NAI_ASSET_ID } from './nai';
-import { autoSparkPictures, generateSparkPicture } from './sparkPictures';
-import { commitSparkBatch, readSparkData, saveSparkConfig } from './sparkStore';
+import { autoSparkPictures, generateSparkPicture, queueSocialPicture, renderSocialPicture } from './sparkPictures';
+import { commitSparkBatch, readSparkData, saveSparkConfig, saveSparkImage } from './sparkStore';
 import type { SparkAccount, SparkConfig } from './sparkTypes';
 import { handleLocalBack } from './localBackHandlers';
 import { putImageBlob } from './blobRef';
@@ -36,7 +36,8 @@ describe('Spark photos', () => {
     beforeEach(async () => {
         await DB.saveCharacter(char);
         const data = await readSparkData(char, user);
-        config = await saveSparkConfig(char.id, { ...data.config, world:undefined, presetId: 'independent', pictures: 'tap' });
+        config = await saveSparkConfig(char.id, { ...data.config, world:undefined, picturePresetId:undefined,
+            selfiePresetId:undefined, presetId: 'independent', pictures: 'tap' });
         const authorId = config.accounts.find(a => a.kind === 'character')!.id;
         const draft = { content: 'A day out', images: [], tags: [], authorId };
         [selfie, landscape, unknown] = await commitSparkBatch(char.id, config, {
@@ -48,11 +49,14 @@ describe('Spark photos', () => {
             ],
         });
         const state = defaultNaiState();
+        state.presets = ['global','portrait','places','self'].map(id=>({id,name:id,category:'',positive:id+'-style',negative:id+'-negative'}));
+        state.defaultPresetId = 'global';
+        state.parameters.seed = 29;
         state.connection.apiKey = 'test';
         state.promptApi = { enabled: true, apiKey: 'not-used', baseUrl: 'https://llm.invalid', model: 'not-used' };
         state.parameters.n_samples = 3;
         state.parameters.director_reference_images = ['imported-reference'];
-        state.characters[char.id] = { ...emptyNaiCharacter(), positive: 'cat-profile', includeUser: true,
+        state.characters[char.id] = { ...emptyNaiCharacter(), presetId:'self', positive: 'cat-profile', includeUser: true,
             referenceMode: 'vibe', references: [{ id: 'raw', imageToken: 'raw', name: 'raw', enabled: true, kind: 'character',
                 strength: 1, fidelity: 1, informationExtracted: 1 }] };
         state.characters.__user__ = { ...emptyNaiCharacter(), positive: 'user-profile' };
@@ -72,6 +76,38 @@ describe('Spark photos', () => {
         await DB.deleteSocialPost(selfie.id);
         await generateSparkPicture(char, config, selfie, 0);
         expect(network).not.toHaveBeenCalled();
+    });
+
+    it('resolves legacy handles like the feed, for both the initial photo and a redraw with no stored settings',async()=>{
+        const key='spark:v2:config:'+char.id;
+        await DB.deleteAsset(key);
+        await DB.saveSocialPost({...selfie,accountId:undefined,anonymous:undefined,authorCharId:undefined});
+        const read=async()=>{
+            const {config,posts}=await readSparkData(char,user);
+            return {config,p:posts.find(p=>p.id===selfie.id)!};
+        };
+        const old=await read();
+        expect(old.config.revision).toBe('');
+        expect(old.p.accountId).toBe(selfie.accountId);
+        await generateSparkPicture(char,old.config,old.p,0);
+        const first=await read();
+        expect(first.p.images[0]).toMatch(/^blobref:/);
+        await generateSparkPicture(char,first.config,first.p,0,undefined,true);
+        expect((await read()).p.images[0]).not.toBe(first.p.images[0]);
+        expect(await DB.getAssetRaw(key)).toBeNull();
+        expect(network).toHaveBeenCalledTimes(2);
+        for(const [,init] of network.mock.calls) expect(init?.body).not.toMatch(/profile|self-style/);
+    });
+
+    it('does not attach an appearance to an old post with uncertain anonymity, or guess a missing author',async()=>{
+        const read=async()=> (await readSparkData(char,user)).posts.find(p=>p.id===selfie.id)!;
+        await DB.saveSocialPost({...selfie,accountId:undefined,anonymous:undefined});
+        await generateSparkPicture(char,config,await read(),0);
+        expect(network.mock.calls[0][1]?.body).not.toContain('cat-profile');
+        expect((await read()).images[0]).toMatch(/^blobref:/);
+        await DB.saveSocialPost({...selfie,accountId:undefined,authorName:'Unknown legacy account'});
+        await expect(generateSparkPicture(char,config,await read(),0)).rejects.toThrow('旧动态的作者');
+        expect(network).toHaveBeenCalledTimes(1);
     });
 
     it('respects newly blocked words on previously saved photo prompts', async () => {
@@ -94,6 +130,121 @@ describe('Spark photos', () => {
         await generateSparkPicture(char, config, landscape, 0);
         expect(network).toHaveBeenCalledTimes(3);
         for (const [, opts] of network.mock.calls.slice(1)) expect(opts?.body).not.toMatch(/-profile|imported-reference/);
+    });
+
+    it('applies two scoped styles, keeps the named selfie appearance private, and leaves saved settings intact',async()=>{
+        const settings=await saveSparkConfig(char.id,{...config, picturePresetId:'places',selfiePresetId:'portrait'});
+        for (const p of [selfie,landscape,unknown]) await generateSparkPicture(char,settings,p,0);
+        expect(network).toHaveBeenCalledTimes(3);
+        const payloads = network.mock.calls.map(([,init])=>String(init?.body));
+        expect(payloads[0]).toContain('portrait-style');
+        expect(payloads[0]).toContain('cat-profile');
+        expect(payloads[0]).not.toMatch(/self-style|global-style|places-style|user-profile/);
+        for(const body of payloads.slice(1)){
+            expect(body).toContain('places-style');
+            expect(body).toContain('places-negative');
+            expect(body).not.toMatch(/profile|self-style|global-style|portrait-style/);
+        }
+        const state = await DB.getAssetRaw(NAI_ASSET_ID);
+        expect(state.defaultPresetId).toBe('global');
+        expect(state.characters[char.id].presetId).toBe('self');
+        expect(state.characters[char.id].includeUser).toBe(true);
+    });
+
+    it('uses the saved styles when unbound, supports explicit no style and refuses deleted bindings',async()=>{
+        await generateSparkPicture(char,config,selfie,0);
+        await generateSparkPicture(char,config,landscape,0);
+        expect(network.mock.calls[0][1]?.body).toContain('self-style');
+        expect(network.mock.calls[1][1]?.body).toContain('global-style');
+        const settings=await saveSparkConfig(char.id,{...config,picturePresetId:'missing',selfiePresetId:''});
+        await generateSparkPicture(char,settings,selfie,1);
+        expect(network.mock.calls[2][1]?.body).not.toContain('-style');
+        expect(network.mock.calls[2][1]?.body).toContain('cat-profile');
+        await expect(generateSparkPicture(char,settings,unknown,0)).rejects.toThrow('画师组合');
+        expect(network).toHaveBeenCalledTimes(3);
+    });
+
+    it('redraws a single existing slot once, preserving both original images on error',async()=>{
+        const read = async()=> (await readSparkData(char,user)).posts.find(p=>p.id===selfie.id)!;
+        await generateSparkPicture(char,config,selfie,0);
+        await generateSparkPicture(char,config,selfie,1);
+        const p = await read();
+        const redraw = ()=>generateSparkPicture(char,config,p,1,undefined,true);
+        network.mockResolvedValueOnce(new Response('{}',{status:429}));
+        await expect(redraw()).rejects.toThrow('429');
+        expect((await read()).images).toEqual(p.images);
+        await Promise.all([redraw(),redraw()]);
+        await redraw(); // stale copy
+        const saved = await read();
+        expect(saved.images[0]).toBe(p.images[0]);
+        expect(saved.images[1]).not.toBe(p.images[1]);
+        expect(network).toHaveBeenCalledTimes(4);
+        expect(JSON.parse(String(network.mock.calls[0][1]?.body)).parameters.seed).toBe(29);
+        expect(JSON.parse(String(network.mock.calls[3][1]?.body)).parameters.seed).not.toBe(29);
+        expect(await saveSparkImage(char.id,p.id,1,'stale',config.revision,p)).toBe(false);
+    });
+
+    it('does not overwrite a prompt or picture changed while an image request was in flight',async()=>{
+        const read = async()=> (await readSparkData(char,user)).posts.find(p=>p.id===selfie.id)!;
+        await generateSparkPicture(char,config,selfie,0);
+        const before = await read();
+        for (const changed of [{...before,prompts:['replaced']},{...before,images:['blobref:newer']}]) {
+            await DB.saveSocialPost(before);
+            network.mockImplementationOnce(async()=>{
+                await DB.saveSocialPost(changed);
+                return new Response('picture',{headers:{'Content-Type':'image/png'}});
+            });
+            await generateSparkPicture(char,config,before,0,undefined,true);
+            const after = await read();
+            expect(after.images).toEqual(changed.images);
+            expect(after.prompts).toEqual(changed.prompts);
+        }
+        expect(network).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps anonymous accounts on the scene style even for an old public selfie',async()=>{
+        const settings = await saveSparkConfig(char.id, {...config,
+            accounts:config.accounts.map(a=>a.id===selfie.accountId ? {...a,anonymous:true} : a),
+            picturePresetId:'places',selfiePresetId:'portrait'});
+        try {
+            await generateSparkPicture(char,settings,selfie,0);
+            const body = network.mock.calls[0][1]?.body;
+            expect(body).toContain('places-style');
+            expect(body).not.toMatch(/profile|portrait-style/);
+            const saved=(await readSparkData(char,user)).posts.find(p=>p.id===selfie.id)!;
+            await generateSparkPicture(char,settings,{...saved,authorType:'user'},0,undefined,true);
+            expect(network).toHaveBeenCalledTimes(1);
+        } finally {
+            await saveSparkConfig(char.id,{...settings,accounts:config.accounts});
+        }
+    });
+
+    it('coalesces overlapping Moments jobs with a serialized ins image queue', async()=>{
+        const events:string[]=[];
+        const job=()=>queueSocialPicture('moments:abc',async()=>{
+            events.push('start');
+            const token=await renderSocialPicture({prompt:'trees',subject:char.id,photoType:'scenery'});
+            expect(token).toMatch(/^blobref:/);
+            expect(network.mock.calls[0][1]?.body).not.toContain('cat-profile');
+            expect(network).toHaveBeenCalledTimes(1);
+            events.push('end');
+        });
+        await Promise.all([job(),job(),generateSparkPicture(char,config,selfie,0)]);
+        expect(network).toHaveBeenCalledTimes(2);
+        expect(events).toEqual(['start','end']);
+    });
+
+    it('can draw a description-only old photo on demand but never auto-generates from a description',async()=>{
+        const settings = await saveSparkConfig(char.id,{...config,pictures:'auto'});
+        const [old] = await commitSparkBatch(char.id,settings,{
+            strangers:[],interactions:[],follows:[],
+            posts:[{authorId:selfie.accountId!,content:'fall',descriptions:['树叶'],images:[],tags:[],photoType:'scenery'}],
+        });
+        await autoSparkPictures(char,settings,[old]);
+        expect(network).not.toHaveBeenCalled();
+        await generateSparkPicture(char,settings,old,0);
+        expect(network.mock.calls[0][1]?.body).toContain('树叶');
+        expect(network).toHaveBeenCalledTimes(1);
     });
 
     it('uses GPT image directly when selected and does not fall back or retry on failure', async () => {
