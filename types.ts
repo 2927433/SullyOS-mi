@@ -4333,12 +4333,30 @@ export interface CloudBackupFile {
 }
 
 // --- GUIDEBOOK (攻略本) APP TYPES ---
+export type GuideStyle = 'reverse' | 'duet' | 'sync' | 'story' | 'first' | 'rivals';
+export interface GuideTurn {
+    scene: string;
+    options: GuidebookOption[];
+    favorite?: number;
+}
+
+export interface GuidePick {
+    charId: string;
+    index: number;
+    thought: string;
+    reaction: string;
+}
 export interface GuidebookOption {
+    rated?: boolean;
     text: string;
     affinity: number;
 }
 
 export interface GuidebookRound {
+    playerChoice?: number;
+    picks?: GuidePick[];
+    favorite?: number;
+    direction?: string;
     id: string;
     roundNumber: number;
     scenario: string;
@@ -4364,6 +4382,12 @@ export interface GuidebookEndCard {
 }
 
 export interface GuidebookSession {
+    // Optional for original reverse-game saves.
+    playStyle?: GuideStyle;
+    participantIds?: string[];
+    turn?: GuideTurn;
+    research?: string;
+    ending?: 'true' | 'normal' | 'bad';
     id: string;
     charId: string;
     initialAffinity: number;

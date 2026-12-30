@@ -1,0 +1,217 @@
+import type { GuidebookSession as Game, GuidebookRound, GuideStyle, GuideTurn, GuidePick } from '../types';
+
+export const games = [
+    { id: 'reverse', name: '反向攻略', sub: '你出题，TA 来猜', intro: '为三个行动偷偷打分。TA 只能看到题目，交卷后才揭晓好感度。' },
+    { id: 'duet', name: '双向攻略', sub: '换你来打动 TA', intro: '单数回合你出题，双数回合换 TA 藏起心仪的答案。猜中加 15，猜错扣 5。' },
+    { id: 'sync', name: '默契挑战', sub: '答案会一样吗？', intro: '在同一道题里独立作答。你的答案留在本机，选中同一项加 10 分。' },
+    { id: 'story', name: '恋爱模拟器', sub: '你的选择写结局', intro: '每次选一个想做的行动，TA 的反应决定好感和下一幕。' },
+    { id: 'first', name: '平行初遇', sub: '重新认识一次', intro: '从陌生人开始，像反向攻略一样打分。沿用人设与世界书，跳过私聊、记忆和旧攻略心得。' },
+    { id: 'rivals', name: '恋爱修罗场', sub: '谁会更懂你？', intro: '选 2–3 位角色同时答题，分别计分。同场仅使用名字、简介与公共预设，各自的私聊、记忆和世界书不参与。' },
+] as const;
+export const gameType = (s?: GuideStyle) => games.find(g => g.id === s) || games[0];
+export const castIds = (g: Game) => g.playStyle === 'rivals' ? g.participantIds || [] : [g.charId];
+export const isSolo = (g: Game) => g.playStyle !== 'rivals' && (!g.participantIds ||
+    (g.participantIds.length === 1 && g.participantIds[0] === g.charId));
+export function task(g: Pick<Game, 'playStyle' | 'currentRound'>): 'user' | 'char' | 'both' | 'story' {
+    if (g.playStyle === 'sync') return 'both';
+    if (g.playStyle === 'story') return 'story';
+    if (g.playStyle === 'duet' && g.currentRound % 2 === 1) return 'user';
+    return 'char';
+}
+const noteKey = (id: string) => 'sully:guidebook:study:' + id;
+export function studies(id: string) {
+    try { return !!id && localStorage.getItem(noteKey(id)) === 'yes'; } catch { return false; }
+}
+export function setStudies(id: string, on: boolean) {
+    if (!id) throw new Error('请先选择角色');
+    if (on) localStorage.setItem(noteKey(id), 'yes');
+    else localStorage.removeItem(noteKey(id));
+}
+export function priorFindings(list: Game[], id: string, old?: string[]) {
+    const lines = Array.isArray(old) ? old.filter(v => typeof v === 'string') : [];
+    const history = list.filter(g => g.charId === id && isSolo(g) && g.status === 'ended')
+        .sort((a,b) => a.lastPlayedAt - b.lastPlayedAt);
+    for (const g of history) {
+        const s = g.endCard?.charNewInsight;
+        if (s && !lines.includes(s)) lines.push(s);
+    }
+    return [...new Set(lines)].slice(-8);
+}
+export const guideId = () => globalThis.crypto?.randomUUID?.() ||
+    'guide-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+
+export function readableGame(g: Game): boolean {
+    const optionsOK = (opts: GuideTurn['options']) => Array.isArray(opts) && opts.length===3
+        && opts.every(o => typeof o?.text==='string' && Number.isFinite(o.affinity));
+    const texts = (...args:unknown[]) => args.every(v => v==null || typeof v==='string');
+    if (!g || !g.id || !g.charId || !texts(g.id,g.charId,g.scenarioHint,g.research,g.openingSequence)
+        || !Array.isArray(g.rounds) || ![g.initialAffinity,g.currentAffinity,g.currentRound,g.maxRounds].every(Number.isFinite)
+        || (g.participantIds!==undefined && (!Array.isArray(g.participantIds) || !g.participantIds.every(id=>typeof id==='string' && id)))
+        || (g.playStyle!==undefined && !games.some(k=>k.id===g.playStyle))) return false;
+    const ids=castIds(g);
+    if(!isSolo(g) && (g.playStyle!=='rivals' || ids[0]!==g.charId || ids.length<2 || ids.length>3 || new Set(ids).size!==ids.length))return false;
+    if(g.turn && (typeof g.turn.scene!=='string' || !optionsOK(g.turn.options)))return false;
+    const c=g.endCard;
+    if(c && (!texts(c.title,c.charSummary,c.charNewInsight,c.charVerdict) ||
+        (c.highlights && (!Array.isArray(c.highlights)|| !texts(...c.highlights)))))return false;
+    return g.rounds.every(r=>r && typeof r.scenario==='string' && typeof r.gmNarration==='string'
+        && texts(r.charInsight,r.charExploration,r.charInnerThought,r.charReaction,r.direction)
+        && Number.isInteger(r.charChoice) && r.charChoice>=0 && r.charChoice<=2 && optionsOK(r.options)
+        && (r.picks === undefined ? isSolo(g) : Array.isArray(r.picks) && r.picks.length===ids.length &&
+            r.picks.every((p,i)=>p?.charId===ids[i] && texts(p.thought,p.reaction) && [0,1,2].includes(p.index))));
+}
+
+export function newGame(ids: string[], playStyle: GuideStyle, initial: number, count: number, scene: string): Game {
+    if (!ids.length || ids.some(id=>!id.trim()) || new Set(ids).size !== ids.length ||
+        (playStyle === 'rivals' ? ids.length < 2 || ids.length > 3 : ids.length !== 1)) throw Error('请检查参与角色。');
+    return {
+        id: guideId(), charId: ids[0], participantIds: ids, playStyle, initialAffinity: initial,
+        currentAffinity: initial, currentRound: 0, maxRounds: count, scenarioHint: scene.trim(), status: 'playing',
+        mode: 'manual', rounds: [], createdAt: Date.now(), lastPlayedAt: Date.now(),
+    };
+}
+
+const record = (data: unknown): Record<string, unknown> =>
+    data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+const str = (s: unknown, max = 800) => typeof s === 'string' ? s.trim().slice(0, max) : '';
+const index = (v: unknown) => typeof v === 'number' && [0, 1, 2].includes(v) ? v
+    : typeof v === 'string' && /^[ABC]$/i.test(v.trim()) ? 'ABC'.indexOf(v.trim().toUpperCase()) : -1;
+const checkIndex = (v: unknown) => {
+    const i = index(v);
+    if (i < 0) throw Error('没有收到有效选择。进度已保留，可重新提交。');
+    return i;
+};
+export function opening(g: Game): { speaker: string; text: string }[] {
+    try {
+        const data: unknown = JSON.parse(g.openingSequence || '[]');
+        return Array.isArray(data) ? data.map(record).map(x => ({ speaker:str(x.speaker), text:str(x.text) })).filter(x=>x.text) : [];
+    } catch { return []; }
+}
+export function parseTurn(raw: unknown, g: Game): GuideTurn {
+    const t = record(raw);
+    const scene = str(t.scene || t.scenario, 450);
+    const texts = Array.isArray(t.options) ? t.options.map(o => str(record(o).text || o, 180)) : [];
+    if (!scene || texts.length !== 3 || !texts.every(Boolean) || new Set(texts).size !== 3) {
+        throw Error('这道题缺少场景或三个不同的选项。原进度已保留。');
+    }
+    // The generator only writes actions. Even generated multiple-choice scores are local.
+    const points = task(g) === 'char' ? [-5, 5, 15] : [0, 0, 0];
+    for (let k = 2; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [points[k],points[j]] = [points[j],points[k]];
+    }
+    return { scene, options: texts.map((text,i)=>({text, affinity:points[i]})),
+        favorite:task(g)==='user' ? checkIndex(t.favorite) : undefined };
+}
+export function openGame(g: Game, raw: unknown): Game {
+    const obj = record(raw);
+    const turn = parseTurn(obj.turn || obj, g);
+    const segments = [{ speaker:'gm',text: str(obj.opening) || turn.scene }];
+    if (str(obj.line) && isSolo(g)) segments.push({speaker:'char',text:str(obj.line)});
+    return {...g, turn, openingSequence:JSON.stringify(segments)};
+}
+export const label = (n: number) => n > 0 ? '+' + n : String(n);
+export function scoreFor(r: GuidebookRound, charId: string) {
+    const pick = r.picks?.find(p => p.charId === charId);
+    return pick && r.options[pick.index] ? r.options[pick.index].affinity : 0;
+}
+export function standings(g: Game) {
+    return castIds(g).map(id => ({ id, points: isSolo(g) ? g.currentAffinity
+        : g.rounds.reduce((n, r) => n + scoreFor(r,id),g.initialAffinity) })).sort((a,b)=> b.points - a.points);
+}
+export function resolveRound(g: Game, turn: GuideTurn, userIndex: number | undefined, raw: unknown, direction = ''): Game {
+    if (g.status === 'ended') throw Error('已结算的存档只能回放。');
+    const obj = record(raw);
+    const kind = task(g);
+    const ids = castIds(g);
+    if (turn.options.length !== 3 || !turn.options.every(o => o.text.trim() && Number.isFinite(o.affinity))) {
+        throw Error('请补齐三个行动和分数。');
+    }
+    const choices = Array.isArray(obj.picks) ? obj.picks : [obj];
+    const selected = kind !== 'char' ? checkIndex(userIndex) : undefined;
+    if (g.playStyle==='rivals' && (choices.length !== ids.length ||
+        ids.some((_,i)=>choices.filter(p=>record(p).seat === i+1).length !== 1))) {
+        throw Error('有角色还没有独立作答，本轮没有计分。');
+    }
+    const picks: GuidePick[] = ids.map((id,i) => {
+        const row = record(g.playStyle==='rivals' ? choices.find(p=>record(p).seat===i+1) : choices[0]);
+        const choice = kind==='user' ? checkIndex(turn.favorite) : kind==='story' ? checkIndex(selected) : checkIndex(row.choice);
+        const reaction = str(row.line || row.reaction);
+        if (!reaction) throw Error('缺少角色回应，已保留进度。');
+        const hit = kind === 'story' ? Number(obj.delta) > 0 : kind === 'char'
+            ? turn.options.every(o=>o.affinity <= turn.options[choice].affinity) : selected === choice;
+        const feedback = str(hit ? row.hit : row.miss,180);
+        return { charId:id, index:choice, thought:str(row.thought || row.inner_thought),
+            reaction: [reaction,feedback].filter(Boolean).join('\n') };
+    });
+    const pick = picks[0];
+    const storyDelta = obj.delta;
+    if (kind==='story' && (typeof storyDelta !== 'number' || !Number.isFinite(storyDelta))) throw Error('缺少本回合好感度变化。');
+    const change = kind === 'both' ? (selected === pick.index ? 10 : 0)
+        : kind === 'user' ? (selected === turn.favorite ? 15 : -5)
+        : kind === 'story' ? Math.max(-20, Math.min(20, Math.round(Number(storyDelta))))
+        : turn.options[pick.index].affinity;
+    const r: GuidebookRound = {
+        id:guideId(),roundNumber:g.currentRound+1,scenario:turn.scene, options:turn.options,
+        gmNarration:str(obj.narration),charInnerThought:pick.thought,charChoice:pick.index,
+        charReaction:pick.reaction, charExploration:isSolo(g)?str(obj.ask):undefined, charInsight:isSolo(g)?str(obj.observation):undefined,
+        playerChoice:selected, favorite:turn.favorite, picks, direction, affinityBefore:g.currentAffinity,
+        affinityAfter:g.currentAffinity+change,timestamp:Date.now(),
+    };
+    const next: Game = { ...g, currentRound:r.roundNumber, rounds:[...g.rounds,r], currentAffinity:r.affinityAfter,
+        lastPlayedAt:Date.now(),turn:undefined, status:'playing' };
+    // A malformed optional follow-up must never erase a completed turn or cause an automatic retry.
+    try { next.turn = parseTurn(obj.next || obj.next_options,next); } catch { /* editor or local starter */ }
+    return next;
+}
+export function rewind(g: Game, i: number): Game {
+    const r = g.rounds[i];
+    if (g.status === 'ended' || !r) throw Error('这份存档不能回退。');
+    return { ...g, currentRound:i, currentAffinity:r.affinityBefore, rounds:g.rounds.slice(0,i),
+        turn:{scene:r.scenario, options:r.options, favorite:r.favorite}, lastPlayedAt:Date.now() };
+}
+
+export function closeGame(g: Game, raw: unknown, allowNote: boolean): Game {
+    if (g.status === 'ended') throw Error('该存档已结算。');
+    const data = record(raw);
+    const title = str(data.title,100), verdict = str(data.verdict || data.charVerdict);
+    if (!title || !verdict || !g.rounds.length) throw Error('结局内容不完整，进度已保留。');
+    const highlights = Array.isArray(data.highlights) ? data.highlights.map(x=>str(x,220)).filter(Boolean).slice(0,3) : [];
+    const pts = standings(g)[0].points;
+    return { ...g, status:'ended', lastPlayedAt: Date.now(), turn:undefined,
+        ending:pts >= 80 ? 'true' : pts < 30 ? 'bad' : 'normal',
+        research:allowNote && isSolo(g) ? str(data.note,600) || undefined : undefined,
+        endCard:{ finalAffinity:pts, title, charVerdict:verdict, highlights,
+            charNewInsight:isSolo(g) ? str(data.insight || data.charNewInsight,360) : undefined,
+            charSummary:str(data.summary || data.charSummary) } };
+}
+
+export const badges = [
+    ['开局即地狱','初始好感为 -100'],['反向天才','连续三回合选到唯一最低分'],
+    ['命中注定','连续五回合选到唯一最高分'],['败给了水果捞','没有选中最高分的水果捞'],
+    ['读档也要追到你','同一场景挑战至少两局'],
+] as const;
+export function trophies(list: Game[]) {
+    const result = new Set<number>();
+    const tried = new Set<string>();
+    for (const g of list) {
+        if (g.initialAffinity === -100) result.add(0);
+        const scene = g.scenarioHint?.trim();
+        if (scene && tried.has(scene)) result.add(4);
+        if (scene) tried.add(scene);
+        if (!['reverse','first','duet'].includes(g.playStyle || 'reverse')) continue;
+        let best = 0, worst = 0;
+        for (const r of g.rounds) {
+            if (r.playerChoice !== undefined) continue;
+            const score = r.options[r.charChoice]?.affinity;
+            const others = r.options.filter((_,i)=>i!==r.charChoice);
+            best = others.every(o => o.affinity < score) ? best+1 : 0;
+            worst = others.every(o => o.affinity > score) ? worst+1 : 0;
+            if (best >= 5) result.add(2);
+            if (worst >= 3) result.add(1);
+            if (others.some(o=> /水果捞/.test(o.text) && o.affinity>score &&
+                r.options.every(v=>v.affinity<=o.affinity))) result.add(3);
+        }
+    }
+    return result;
+}

@@ -513,6 +513,7 @@ export interface InstantChatSendResult {
  */
 export const sendInstantChatTurn = async (params: {
   shijiTurnId?: number;
+  guideTurn?: import('./guideInvite').GuideInviteTurn;
   pactTurn?: import('./timePactDirective').PactTurn;
   stellarTurn?: import('./stellarDirective').StellarTurn;
   signal?: AbortSignal;
@@ -585,6 +586,7 @@ export const sendInstantChatTurn = async (params: {
       ...(params.emotionEval ? { emotionEval: params.emotionEval } : {}),
       ...(params.sarModule ? { sarModule: params.sarModule } : {}),
       ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
+      ...(params.guideTurn ? { guideTurn: params.guideTurn } : {}),
       ...(params.pactTurn ? { pactTurn: params.pactTurn } : {}),
       ...(params.stellarTurn ? { stellarTurn: params.stellarTurn } : {}),
       ...(supersedes ? { supersedesUuid: supersedes.uuid } : {}),

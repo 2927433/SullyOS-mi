@@ -2835,6 +2835,7 @@ export const ActiveMsgClient = {
    */
   async sendInstantChat(params: {
     shijiTurnId?: number;
+    guideTurn?: import('./guideInvite').GuideInviteTurn;
     pactTurn?: import('./timePactDirective').PactTurn;
     stellarTurn?: import('./stellarDirective').StellarTurn;
     uuid?: string;
@@ -2992,6 +2993,7 @@ export const ActiveMsgClient = {
         // worker 到点靠它认出「这是用户在等回复」，从而跳过那几道主动消息专用的闸。
         amsgInstantChat: true,
         ...(params.shijiTurnId != null ? { shijiTurnId: params.shijiTurnId } : {}),
+        ...(params.guideTurn ? { guideTurn: params.guideTurn } : {}),
         ...(params.pactTurn ? { pactTurn: params.pactTurn } : {}),
         ...(params.stellarTurn ? { stellarTurn: params.stellarTurn } : {}),
         amsgClientTaskId: clientTaskId,

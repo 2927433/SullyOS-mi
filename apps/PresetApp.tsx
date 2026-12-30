@@ -6,6 +6,7 @@ import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
 import { consumePenPresetTarget } from '../utils/penPresets';
 import {
     consumeBankPresetTarget,
+    consumeGuidePresetTarget,
     consumeTrpgPresetTarget,
     consumeStellarPresetTarget,
     consumeNestPresetTarget,
@@ -30,6 +31,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'diary', label: '日记', subtitle: 'TA 的手记和交换日记回页', emoji: '🐿️' },
     { id: 'novel', label: '笔友会', subtitle: '书稿、来稿、小剧场和读者评论', emoji: '🐒' },
     { id: 'bank', label: '存钱罐', subtitle: '记账点评、月末留言、心愿与小店来访', emoji: '🐱' },
+    { id: 'guidebook', label: '攻略本', subtitle: '恋爱游戏的旁白、台词和攻略手记', emoji: '🎮' },
     { id: 'trpg', label: 'TRPG', subtitle: '剧本馆的叙事风格与队友台词', emoji: '🎭' },
     { id: 'room', label: '小小窝', subtitle: '房间细节、便签和悄悄来访', emoji: '🏡' },
     { id: 'dream', label: '梦境剧场', subtitle: '梦中的画面、意象和偶尔的梦呓', emoji: '🌌' },
@@ -86,6 +88,7 @@ const PresetApp: React.FC = () => {
         const requested = ([
             ...(nest ? [nest] : []),
             ['stellar', consumeStellarPresetTarget()],
+            ['guidebook', consumeGuidePresetTarget()],
             ['trpg', consumeTrpgPresetTarget()],
             ['bank', consumeBankPresetTarget()],
             ['novel', consumePenPresetTarget()],
@@ -262,6 +265,11 @@ const PresetApp: React.FC = () => {
                         今日星笺使用全局预设。双人合盘和趣测会叠加所选角色的预设。用 {'{{user}}'} 和 {'{{char}}'} 代入你们的名字。只勾选「星测」不会影响私聊。
                     </p>
                 )}
+                {module === 'guidebook' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        单人游戏叠加全局和指定角色的预设，恋爱修罗场只用全局预设。用 {'{{char}}'} 代入参演角色名，{'{{user}}'} 代入你的名字。只勾选「攻略本」不会影响私聊。
+                    </p>
+                )}
                 {module === 'trpg' && (
                     <p className="text-xs leading-relaxed text-[#8e6253] px-1">
                         全局预设用于整场叙事，指定角色的预设只在 TA 参演时生效。用 {'{{char}}'} 代入队友名，{'{{user}}'} 代入你的名字。只勾选「TRPG」不会影响私聊。
@@ -312,7 +320,7 @@ const PresetApp: React.FC = () => {
                         <h2 className="font-semibold text-sm">{editingId ? '编辑预设' : '新建预设'}</h2>
                         {editingId && <button type="button" onClick={() => resetEditor(module)} className="text-xs text-[#a98779]">取消编辑</button>}
                     </div>
-                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'room' ? '预设名称，例如「藏在角落的生活感」' : module === 'dream' ? '预设名称，例如「梦里的碎片」' : module === 'stellar' ? '预设名称，例如「像朋友写给我的星笺」' : module === 'trpg' ? '预设名称，例如「留一点悬念」' : module === 'novel' ? '预设名称，例如「少些套话，多写细节」' : module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
+                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'room' ? '预设名称，例如「藏在角落的生活感」' : module === 'dream' ? '预设名称，例如「梦里的碎片」' : module === 'stellar' ? '预设名称，例如「像朋友写给我的星笺」' : module === 'guidebook' ? '预设名称，例如「像日常拌嘴一样自然」' : module === 'trpg' ? '预设名称，例如「留一点悬念」' : module === 'novel' ? '预设名称，例如「少些套话，多写细节」' : module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
                         className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
                     <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
                         className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />

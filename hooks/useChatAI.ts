@@ -3,6 +3,7 @@ import {prepareChatMeta} from '../utils/chatMeta';
 import { stellarOpportunity } from '../utils/stellarChat';
 import { extractStellarAction, stripStellarTags } from '../utils/stellarDirective';
 import { buildTrpgInvitePrompt } from '../utils/trpgInvite';
+import { guideInviteOpportunity } from '../utils/guideInvite';
 import { buildShijiChatPrompt } from '../utils/shijiActions';
 import { buildPactPrompt, getPactMode } from '../utils/timePact';
 import { pactRevision, stripPactTags, type PactTurn } from '../utils/timePactDirective';
@@ -1035,7 +1036,10 @@ export const useChatAI = ({
             const trpgPrompt = shijiUser && !skipEmotionInjection && !payload.flags.promptBuildSkipped
                 && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id
                 ? buildTrpgInvitePrompt(char.id, shijiUser) : '';
-            if (trpgPrompt) fullMessages.push({ role: 'system', content: trpgPrompt });
+            const guide = !payload.flags.promptBuildSkipped && newPrivateTurn && !sarModulePlan.requiresEnvelope
+                ? guideInviteOpportunity(char.id, newPrivateTurn, !!trpgPrompt) : undefined;
+            const invitePrompt = guide?.prompt || trpgPrompt;
+            if (invitePrompt) fullMessages.push({ role: 'system', content: invitePrompt });
             // Draw once per actual user turn, before local/cloud dispatch; never in shared previews.
             if (!payload.flags.promptBuildSkipped && !homePhoneContext) {
                 const lastUser = [...contextMsgs].reverse().find(m=>m.role==='user');
@@ -1368,6 +1372,7 @@ export const useChatAI = ({
                     signal: replyRun.signal,
                     char,
                     shijiTurnId,
+                    guideTurn: guide?.turn,
                     pactTurn,
                     stellarTurn,
                     // 云端要发给模型的就是本地这一份，一个字不改（见 fire_pack 的 chat 段）。
@@ -2184,7 +2189,8 @@ export const useChatAI = ({
                 pactTurn,
                 stellarTurn,
                 stellarAction,
-                trpg: !!trpgPrompt,
+                trpg: !guide && !!trpgPrompt,
+                guideTurn: guide?.turn,
                 userProfile,
                 emojis,
                 categories,

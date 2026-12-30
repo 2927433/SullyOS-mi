@@ -6,7 +6,7 @@
  * 这里的文本，未配置时返回空值，保持原有请求完全不变。
  */
 
-export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'stellar' | NestKind;
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'guidebook' | 'stellar' | NestKind;
 export type PresetScope = 'global' | 'character' | 'module';
 
 export interface PromptPreset {
@@ -38,7 +38,7 @@ const CACHE_KEY = 'sullyos_prompt_presets_cache_v2';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 const isModule = (value: unknown): value is PresetModule => (
-    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel' || value === 'bank' || value === 'trpg' || value === 'stellar'
+    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel' || value === 'bank' || value === 'trpg' || value === 'guidebook' || value === 'stellar'
     || value === 'room' || value === 'dream'
 );
 
@@ -50,6 +50,16 @@ export function openBankPresets(charId = '') {
 export function consumeBankPresetTarget() {
     const target = bankPresetTarget;
     bankPresetTarget = undefined;
+    return target;
+}
+
+let guidePresetTarget: string | undefined;
+export function openGuidePresets(charId = '') {
+    guidePresetTarget = charId;
+}
+export function consumeGuidePresetTarget() {
+    const target = guidePresetTarget;
+    guidePresetTarget = undefined;
     return target;
 }
 

@@ -649,7 +649,8 @@ const processInboxMessageWithPostProcessing = async (
 
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
-    trpg: true,
+    trpg: !message.metadata?.guideTurn,
+    guideTurn: message.messageType === 'instant' && message.metadata?.amsgInstantChat === true ? message.metadata?.guideTurn : undefined,
     shijiTurnId: message.metadata?.amsgInstantChat === true ? message.metadata?.shijiTurnId : undefined,
     stellarTurn: message.messageType === 'instant' && message.metadata?.amsgInstantChat === true ? message.metadata?.stellarTurn : undefined,
     pactTurn: message.metadata?.amsgInstantChat === true ? message.metadata?.pactTurn : undefined,
@@ -945,7 +946,7 @@ async function applyRemoteTaskMutations(message: ActiveMsg2InboxMessage): Promis
 
 // Suggestions and private notes belong in their own apps, never in future chat history.
 function bubbleMetadata(metadata: ActiveMsg2InboxMessage['metadata']) {
-  const { pactTurn, stellarTurn, ...rest } = stripAmsgSarTransportKeys(metadata);
+  const { pactTurn, stellarTurn, guideTurn, ...rest } = stripAmsgSarTransportKeys(metadata);
   if (typeof rest.amsgReasoning === 'string') rest.amsgReasoning = stripStellarTags(rest.amsgReasoning);
   if (Array.isArray(rest.directives)) rest.directives = rest.directives.filter((d: any) => d?.type !== 'pact' && d?.type !== 'stellar');
   return rest;

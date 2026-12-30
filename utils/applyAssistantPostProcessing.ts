@@ -2,6 +2,7 @@ import { diagnosticError } from './logPrivacy';
 import { rememberStellarSecret } from './stellarChat';
 import { extractStellarAction, parseStellarAction, stripStellarTags, type StellarAction, type StellarTurn } from './stellarDirective';
 import { deliverTrpgInvitation, takeTrpgTicket } from './trpgInvite';
+import { isGuideInviteLine, rememberGuideInvite, type GuideInviteTurn } from './guideInvite';
 import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 /**
  * applyAssistantPostProcessing — 抽自 hooks/useChatAI.ts 的 sendMessage 后处理管线
@@ -519,6 +520,7 @@ export interface PostProcessCtx {
     /** A visible user message in the current private chat, frozen before dispatch. */
     shijiTurnId?: number;
     trpg?: boolean;
+    guideTurn?: GuideInviteTurn;
     pactTurn?: PactTurn;
     stellarTurn?: StellarTurn;
     stellarAction?: StellarAction;
@@ -853,6 +855,7 @@ export async function applyAssistantPostProcessing(
     // 把一段文本 (parseAndExecuteActions / HTML 之外的部分) 渲染成气泡并落库 —— 双语 / 表情 / 引用 / 分段
     // 与原 inline 末尾逻辑一致。抽出来是为了让"执行功能前的本轮正文 A"能在二轮前先展示, 二轮结果 B 复用同一套。
     let sarSurfaceClaimed = false;
+    let sawGuideInvite = false;
     const renderAndPersist = async (rawContent: string, firstThinkingChain: string | null): Promise<void> => {
         let firstMeta: any = firstThinkingChain ? { thinkingChain: firstThinkingChain } : null;
         const surfaceChunks = !sarSurfaceClaimed && sarModuleSurface?.surface
@@ -863,6 +866,7 @@ export async function applyAssistantPostProcessing(
         const takeMeta = (base: any, canonicalChunk?: string): any => {
             let surfaceChunk: string | undefined;
             if (canonicalChunk !== undefined) {
+                if (ctx.guideTurn && isGuideInviteLine(canonicalChunk)) sawGuideInvite = true;
                 const aligned = consumeSARChatSurfaceChunk(canonicalChunk, surfaceChunks, surfaceIndex);
                 surfaceChunk = aligned.surface;
                 surfaceIndex = aligned.nextIndex;
@@ -2448,6 +2452,14 @@ export async function applyAssistantPostProcessing(
         catch {
             ctx.replyRun?.check();
             addToast('星测手记未能保存，请检查本机存储空间', 'error');
+        }
+    }
+    if (sawGuideInvite && ctx.guideTurn) {
+        const turn = ctx.guideTurn;
+        try { await replyStep(() => rememberGuideInvite(char.id, turn, spokenAt, ctx.replyRun?.signal)); }
+        catch {
+            ctx.replyRun?.check();
+            addToast('攻略本邀请未能保存，私聊消息已保留', 'error');
         }
     }
     const story = ticket?.story;
