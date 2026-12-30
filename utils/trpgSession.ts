@@ -1,7 +1,8 @@
 import type { CharacterProfile, GameActionOption, GameLog, GameSession, GameSummary } from '../types';
 import { extractJson } from './safeApi';
-import { buildPlayRules, type PlayKind } from './trpgStories';
-import { attributeNames, formatRoll, readAction } from './trpgDice';
+import type { PlayKind } from './trpgStories';
+import { readAction } from './trpgDice';
+import { buildTrpgPrompt, type TrpgRequest } from './trpgPrompts';
 export { rollFlavor } from './trpgDice';
 
 export const API_KEY_REF = 'sully:trpg:api-preset';
@@ -29,52 +30,9 @@ export function recapWindow(logs:GameLog[], partySize:number) {
     return active.slice(0, -4);
 }
 
-type Setup = Pick<GameSession,'title'|'worldSetting'|'playKind'|'secretPlan'|'caseTruth'|'atmosphere'>;
-type Request = {
-    setup:Setup; players: CharacterProfile[]; name:string; context:string; disableDice:boolean;
-    turn?:{ game:GameSession; logs:GameLog[]; roll?:number };
-};
-
-export function gamePrompt({setup,players,name,context,disableDice,turn}:Request) {
-    const {playKind, secretPlan, caseTruth} = setup;
-    const caseMode = playKind === 'murder' || playKind === 'mystery';
-    const rules = playKind ? buildPlayRules(playKind,players,name) :
-        '延续旧剧本的冒险基调，事件有真实的取舍和后果，队友可以分头调查或互相质疑。';
-    // The log keeps the exact check used before a reroll, even if the player has
-    // since changed the selected card, theme or attribute distribution.
-    const last = turn?.logs.at(-1);
-    const roll = (last?.role === 'player' && last.diceRoll) ||
-        (turn?.roll ? { result: turn.roll, max: 20 } : undefined);
-    const stats = attributeNames(setup.atmosphere);
-    const dice = disableDice ? '本局不掷骰。合理行动默认顺利，不打断节奏，不跳过解谜。'
-        : roll ? '本轮已判定 ' + formatRoll(roll) + '。以结论为准，勿重算。把成败和代价自然融入剧情。'
-        : '行动会掷 D20，建议可尝试、有风险的行动。';
-    const recap = turn && recapWindow(turn.logs,players.length);
-    const logs = turn?.logs.filter(l=>!l.archived).map((l,i) => [
-        i+1, l.role==='gm'?'主持人':l.speakerName || '场记',
-        l.diceRoll && !disableDice && l!==last ? '('+formatRoll(l.diceRoll)+')':'', l.content,
-    ].join(' ')).join('\n');
-    const status = turn?.game.status;
-    return [
-        '你是 TRPG 主持人。剧名《' + setup.title + '》\n' + setup.worldSetting,
-        '玩家 ' + name + '。队友 ' + players.map(p=>p.name+'('+p.id+')').join('、'),
-        context,
-        '这群朋友正在一起玩剧本。只有本人知道自己的私聊、记忆与暗牌，不能混用；世界背景只取本局设定。自然延续相处方式，队友有自己的目标、分歧和互动，不争抢玩家，不替玩家做决定。',
-        rules, dice, secretPlan,
-        caseMode && (caseTruth ? '密封真相，仅供主持人核对，揭晓前绝不直接展示。'+caseTruth :
-            '把唯一真相、手法与证据链写入私密字段 case_truth，限200字，其他字段保留悬念。'),
-        turn && '前情提要\n'+(turn.game.summaries||[]).map(s=>s.content).join('\n'),
-        status && '现状 '+JSON.stringify(status),
-        status && (status.health<=0 || status.sanity<=0) && '体力或理智已耗尽，给出符合剧本的落幕。',
-        turn && '本段记录\n'+logs,
-        turn ? '紧接最后一次行动写当下这一步。' : '写序章，先铺陈场景与悬念，再让队友自然登场。交代初始地点与目标。',
-        '只返回 JSON。叙事简洁。每位队友一条，charId 对应编号。给出三条方向不同、符合玩法的行动，type 分别用 neutral、chaotic、evil 表示稳妥、出奇、冒险。数值只报增减量，无变化填 0。所有公开字段禁止包含后台分析与密封底稿。',
-        '行动的 attribute 按顺序各用一次'+stats.join('、')+'，skill 写二字动词，label 用约10字写具体行动，不重复标签。',
-        recap?.length && '同轮另在 recap 写本段记录第1至第'+recap.length+'条的第三人称前情，约200字，只含公开经历、已知线索和阶段进度，不重复此前归档。',
-        '{"gm_narrative":"场景","characters":[{"charId":"编号","action":"动作","dialogue":"台词"}],"newLocation":"地点","hpChange":0,"sanityChange":0,"goldChange":0,"newItem":"","suggested_actions":[{"attribute":"'+stats[0]+'","skill":"行动名","label":"行动","type":"neutral"}]' +
-            (caseMode && !caseTruth ? ',"case_truth":"密封真相"' : '') +
-            (recap?.length ? ',"recap":"前情"' : '') + '}',
-    ].filter(Boolean).join('\n');
+export function gamePrompt(request: TrpgRequest) {
+    const count = request.turn ? recapWindow(request.turn.logs, request.players.length).length : 0;
+    return buildTrpgPrompt(request, count);
 }
 
 export function readScene(content:string, players:CharacterProfile[], game:GameSession, initial=false) {

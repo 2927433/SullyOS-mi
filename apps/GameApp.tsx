@@ -10,6 +10,7 @@ import { ContextBuilder } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import { trackEvent } from '../utils/analytics';
 import { extractContent } from '../utils/safeApi';
+import { trpgArchivePrompt, trpgPlayerContext } from '../utils/trpgPrompts';
 import { fetchTrpgAPI, openTrpgPresets, trpgApiIssue, withTrpgLocalMemory } from '../utils/trpgAi';
 import { API_KEY_REF, getTrpgPresetId, initialSession, gamePrompt, readScene, replayPoint, trimSession, sessionPlayers } from '../utils/trpgSession';
 import { PLAY_KINDS, STORIES, makeSecretPlan, partySizeError, type PlayKind, type TRPGStory } from '../utils/trpgStories';
@@ -404,11 +405,8 @@ export default function GameApp() {
             const core=await ContextBuilder.buildCoreContext({...p,mountedWorldbooks:[]},userProfile,false,undefined,{
                 skipUserProfile:true,skipWorldview:sharedScene.worldviewIsShared,skipWorldbookIds:sharedScene.sharedWorldbookIds,
             });
-            const msgs=(await loadCharacterContextMessages(p).catch(()=>[])).filter(m=>!m.groupId && !m.metadata?.hidden && !m.metadata?.trpgInvite).slice(-8);
-            const last=msgs.at(-1);
-            const interval=last&&p.timeAwarenessEnabled!==false?Math.max(0,Math.floor((Date.now()-last.timestamp)/60000)):null;
-            const recent=msgs.map(m=>(m.role==='user'?userProfile.name:m.role==='assistant'?p.name:'记录')+'·'+m.content.slice(0,60)).join('\n');
-            blocks.push(['【仅'+p.name+'知道的档案 '+p.id+'】',core, recent&&'私聊片段，仅影响默契，不要照搬。'+(interval===null?'':'上次相隔约'+interval+'分钟。'),recent,'【档案结束】'].filter(Boolean).join('\n'));
+            const messages = await loadCharacterContextMessages(p).catch(() => undefined);
+            blocks.push(trpgPlayerContext(p, core, messages));
         }
         return blocks.join('\n');
     };
@@ -618,9 +616,7 @@ ${worldIdea.trim() ? `**玩家的灵感/想法（请务必围绕它发挥）**: 
         if(!activeGame || !ensureApi())return;
         setSheet(null);
         void runTask('正在留下回忆…',async()=>{
-            const lines=activeGame.logs.filter(l=>!l.archived).slice(-30).map(l=>(l.speakerName||'主持人')+' · '+l.content);
-            const prompt=['请用一两句中文写出大家一起玩《'+activeGame.title+'》时的特别片段。只写发生过的游戏情节，不添加新事件、私聊或未公开信息。只返回正文。',
-                ...(activeGame.summaries||[]).map(s=>s.content),...lines].join('\n');
+            const prompt = trpgArchivePrompt(activeGame);
             const data=await fetchGameAPI(prompt,900,activePlayers,'归档回忆');
             await syncMemory(activeGame,extractContent(data).trim(),false);
             addToast('已经留在队友的记忆里了。','success');

@@ -11,6 +11,7 @@ import {
     listPromptPresets, savePromptPreset,
 } from './presetStore';
 import { buildEnabledPresetBlockSync } from './promptPresetBridge';
+import { gamePrompt, initialSession } from './trpgSession';
 import { fetchTrpgAPI, openTrpgPresets, trpgApiIssue, withTrpgLocalMemory, type TrpgAiOptions } from './trpgAi';
 
 const opts: TrpgAiOptions = {
@@ -50,6 +51,23 @@ afterEach(async () => {
 });
 
 describe('TRPG 独立 API', () => {
+    it('新版集成原始 GM 指令、队友文风和线索，达到前情阈值仍然只发一次请求', async () => {
+        await savePromptPreset({ enabled: true, scope: 'character', characterId: a.id, modules: ['trpg'], text: '{{char}}不用感叹号' });
+        const players = [a, b];
+        const game = initialSession('码头', '入夜', 'modern', players, false, 'manual', 'mystery');
+        game.logs = Array.from({ length: 17 }, (_, i) => ({ id: String(i), timestamp: i, role: 'gm', content: '场景' + i }));
+        const prompt = gamePrompt({
+            setup: game, players, name: opts.user.name, context: '两人的档案', disableDice: false,
+            turn: { game, logs: game.logs, roll: 20 },
+        });
+        await fetchTrpgAPI(opts, prompt, 8000, players, '继续剧情');
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const text = body().messages[0].content;
+        for (const part of ['阿青不用感叹号', '阿青、阿蓝的船票', '两人的档案', 'D20 20 · 大成功', '让世界自己转', '"case_truth"', '"recap"']) {
+            expect(text.split(part)).toHaveLength(2);
+        }
+    });
+
     it('无方案、方案删除或缺失凭据时不可用，不会借用角色或其他 API', async () => {
         const stage = opts.apiPresets[1];
         const variations = [{ apiKey: 'Bearer ' }, { model: '' }, { baseUrl: '' }, { baseUrl: 'ftp://example.invalid' }];

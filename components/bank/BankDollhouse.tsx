@@ -74,6 +74,8 @@ const BankDollhouse: React.FC<Props> = ({
     const [renameValue, setRenameValue] = useState('');
     const [showDecorPanel, setShowDecorPanel] = useState(false);
     const [decorTab, setDecorTab] = useState<DecorTab>('furniture');
+    const roomPurchaseRef = useRef(false);
+    const [savingPurchase, setSavingPurchase] = useState(false);
     const [editMode, setEditMode] = useState(false);
     const [draggingActorId, setDraggingActorId] = useState<string | null>(null);
     const [actorPositions, setActorPositions] = useState<Record<string, { x: number; y: number }>>({});
@@ -286,31 +288,47 @@ const BankDollhouse: React.FC<Props> = ({
 
     const getLayout = (layoutId: string): RoomLayout | undefined => ROOM_LAYOUTS.find(l => l.id === layoutId);
 
-    const handleUnlockRoom = async (roomId: string) => {
-        const cost = ROOM_UNLOCK_COSTS[roomId] || 150;
+    // Unlocking and changing layout both save the room and AP separately. Lock
+    // across both writes, including taps before React disables the buttons.
+    const purchaseRoomChange = async (
+        roomId: string, cost: number, change: (room: DollhouseRoom) => DollhouseRoom, success: string,
+    ) => {
+        if (roomPurchaseRef.current) return;
         if (shopState.actionPoints < cost) {
             addToast(`AP 不足 (需 ${cost})`, 'error');
             return;
         }
-        // Save dollhouse changes separately from AP deduction
-        await saveDollhouse(prev => ({
-            ...prev,
-            rooms: prev.rooms.map(r =>
-                r.id === roomId ? {
-                    ...r,
-                    isUnlocked: true,
-                    wallpaperLeft: 'linear-gradient(180deg, #FEF9F0, #F5EBD8)',
-                    wallpaperRight: 'linear-gradient(180deg, #FEF9F0, #F5EBD8)',
-                    floorStyle: 'linear-gradient(135deg, #C4A77D, #B8956E)',
-                } : r
-            )
-        }));
-        await updateState(prev => ({
-            ...prev,
-            actionPoints: prev.actionPoints - cost,
-        }));
-        setShowUnlockConfirm(null);
-        addToast(`房间已解锁！-${cost} AP`, 'success');
+        roomPurchaseRef.current = true;
+        setSavingPurchase(true);
+        try {
+            await saveDollhouse(prev => ({
+                ...prev,
+                rooms: prev.rooms.map(r => r.id === roomId ? change(r) : r),
+            }));
+            if (cost > 0) {
+                await updateState(prev => ({ ...prev, actionPoints: prev.actionPoints - cost }));
+            }
+            addToast(success, 'success');
+        } catch {
+            addToast('房间或 AP 保存失败，请重新打开小店核对。', 'error');
+        } finally {
+            setShowUnlockConfirm(null);
+            roomPurchaseRef.current = false;
+            setSavingPurchase(false);
+        }
+    };
+
+    const handleUnlockRoom = async (roomId: string) => {
+        const room = dh.rooms.find(r => r.id === roomId);
+        if (!room || room.isUnlocked) return;
+        const cost = ROOM_UNLOCK_COSTS[roomId] ?? 150;
+        await purchaseRoomChange(roomId, cost, r => ({
+            ...r,
+            isUnlocked: true,
+            wallpaperLeft: r.wallpaperLeft || 'linear-gradient(180deg, #FEF9F0, #F5EBD8)',
+            wallpaperRight: r.wallpaperRight || 'linear-gradient(180deg, #FEF9F0, #F5EBD8)',
+            floorStyle: r.floorStyle || 'linear-gradient(135deg, #C4A77D, #B8956E)',
+        }), `房间已解锁！-${cost} AP`);
     };
 
     const handleRenameRoom = (room: DollhouseRoom) => {
@@ -548,24 +566,10 @@ const BankDollhouse: React.FC<Props> = ({
 
 
     const handleChangeLayout = async (roomId: string, layoutId: string) => {
+        const room = dh.rooms.find(r => r.id === roomId);
         const layout = getLayout(layoutId);
-        if (!layout) return;
-        if (layout.apCost > 0 && shopState.actionPoints < layout.apCost) {
-            addToast(`AP 不足 (需 ${layout.apCost})`, 'error');
-            return;
-        }
-        // Save dollhouse changes separately from AP deduction
-        await saveDollhouse(prev => ({
-            ...prev,
-            rooms: prev.rooms.map(r => r.id === roomId ? { ...r, layoutId } : r)
-        }));
-        if (layout.apCost > 0) {
-            await updateState(prev => ({
-                ...prev,
-                actionPoints: prev.actionPoints - layout.apCost,
-            }));
-        }
-        addToast('房型已更换！', 'success');
+        if (!room?.isUnlocked || !layout || room.layoutId === layoutId) return;
+        await purchaseRoomChange(roomId, layout.apCost, r => ({ ...r, layoutId }), '房型已更换！');
     };
 
     const goPrevRoom = () => {
@@ -690,6 +694,11 @@ const BankDollhouse: React.FC<Props> = ({
     }, [localRoomScale, activeRoom.id]);
 
     // Enter furniture placement mode - surface auto-detected from click position
+    const openFurniture = () => {
+        setDecorTab('furniture');
+        setShowDecorPanel(true);
+    };
+
     const startPlacingFurniture = (url: string, surface: 'floor' | 'leftWall', name: string) => {
         const isEmoji = !isBankAssetUrl(url);
         setPlacingFurniture({ url, surface, name, isEmoji });
@@ -764,6 +773,9 @@ const BankDollhouse: React.FC<Props> = ({
         const floorStickers = room.stickers.filter(s => s.surface === 'floor');
 
         const isPlacing = placingFurniture && room.id === activeRoom.id;
+        const showDecorHint = !locked && !isPlacing && !showDecorPanel && !editMode
+            && !roomTexture && !room.stickers.length && !roomStaff.length && !visitor
+            && ![room.wallpaperLeft, room.wallpaperRight, room.floorStyle].some(isBankAssetUrl);
 
         return (
             <div className="w-full h-full rounded-2xl overflow-hidden border border-[#E2D4C4] shadow-[0_4px_20px_rgba(131,96,66,0.12)] bg-[#F9F3E6]">
@@ -879,6 +891,20 @@ const BankDollhouse: React.FC<Props> = ({
                         </div>
                     )}
 
+                    {showDecorHint && (
+                        <div className="pointer-events-none absolute inset-x-10 top-[42%] -translate-y-1/2 flex flex-col items-center text-center">
+                            <button
+                                type="button"
+                                onClick={openFurniture}
+                                className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-[#EACDB9] bg-[#FFFCF7] px-5 py-3 text-sm font-bold text-[#8A503B] shadow-sm active:scale-95 transition-transform"
+                            >
+                                <Armchair size={21} weight="light" aria-hidden="true" className="shrink-0" />
+                                <span className="truncate">布置{room.name}</span>
+                            </button>
+                            <p className="mt-2 text-xs text-[#8B674E]">家具免费摆放，也可以上传全屋贴图</p>
+                        </div>
+                    )}
+
                     {/* Furniture Placement Ghost Preview */}
                     {isPlacing && (
                         <div
@@ -979,12 +1005,13 @@ const BankDollhouse: React.FC<Props> = ({
                     {/* Lock Overlay */}
                     {locked && (
                         <button
+                            disabled={savingPurchase}
                             onClick={() => setShowUnlockConfirm(room.id)}
                             className="absolute inset-0 z-40 bg-black/20 backdrop-blur-[2px] flex items-center justify-center"
                         >
                             <div className="bg-white/90 backdrop-blur-sm px-5 py-4 rounded-2xl shadow-lg text-center">
                                 <div className="text-2xl mb-1">🔒</div>
-                                <div className="text-sm font-bold text-[#8A5A3D]">解锁 {ROOM_UNLOCK_COSTS[room.id] || 150} AP</div>
+                                <div className="text-sm font-bold text-[#8A5A3D]">解锁 {ROOM_UNLOCK_COSTS[room.id] ?? 150} AP</div>
                             </div>
                         </button>
                     )}
@@ -1030,7 +1057,7 @@ const BankDollhouse: React.FC<Props> = ({
             {/* Action Buttons */}
             <div className="absolute right-2.5 top-[76px] z-[40] flex flex-col gap-2">
                 <button
-                    onClick={() => { setShowDecorPanel(true); setDecorTab('furniture'); }}
+                    onClick={openFurniture}
                     className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF9A75] to-[#FF6B55] text-white text-base shadow-[0_3px_12px_rgba(255,107,85,0.35)] flex items-center justify-center active:scale-90 transition-transform"
                     aria-label="装修"
                 >
@@ -1171,11 +1198,13 @@ const BankDollhouse: React.FC<Props> = ({
                         <div className="flex-1 overflow-y-auto px-4 pb-3">
                             {decorTab === 'layout' && (
                                 <div className="space-y-2">
+                                    <p className="text-xs leading-relaxed text-[#8A5A3D]">更换房型不会自动添加家具或全屋贴图。</p>
                                     {ROOM_LAYOUTS.map(layout => {
                                         const isActive = activeRoom.layoutId === layout.id;
                                         return (
                                             <button
                                                 key={layout.id}
+                                                disabled={isActive || savingPurchase || !activeRoom.isUnlocked}
                                                 onClick={() => handleChangeLayout(activeRoom.id, layout.id)}
                                                 className={`w-full p-3 rounded-2xl border flex items-center gap-3 text-left transition-all ${
                                                     isActive
@@ -1643,9 +1672,9 @@ const BankDollhouse: React.FC<Props> = ({
             {/* Unlock Confirm Modal */}
             {showUnlockConfirm && (() => {
                 const room = dh.rooms.find(r => r.id === showUnlockConfirm);
-                const cost = ROOM_UNLOCK_COSTS[showUnlockConfirm] || 150;
+                const cost = ROOM_UNLOCK_COSTS[showUnlockConfirm] ?? 150;
                 return (
-                    <div className="absolute inset-0 z-[70] bg-black/30 flex items-center justify-center p-4" onClick={() => setShowUnlockConfirm(null)}>
+                    <div className="absolute inset-0 z-[70] bg-black/30 flex items-center justify-center p-4" onClick={() => !savingPurchase && setShowUnlockConfirm(null)}>
                         <div className="w-full max-w-xs bg-white rounded-3xl p-5 shadow-xl" onClick={e => e.stopPropagation()}>
                             <div className="text-center mb-4">
                                 <div className="text-3xl mb-2">🔓</div>
@@ -1655,15 +1684,17 @@ const BankDollhouse: React.FC<Props> = ({
                             <div className="flex gap-2">
                                 <button
                                     className="flex-1 py-2.5 rounded-xl bg-[#F5EDE0] text-[#8A5A3D] text-xs font-bold active:scale-95 transition-transform"
+                                    disabled={savingPurchase}
                                     onClick={() => setShowUnlockConfirm(null)}
                                 >
                                     取消
                                 </button>
                                 <button
                                     className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#FF8E6B] to-[#FF6B55] text-white text-xs font-bold shadow-sm active:scale-95 transition-transform"
+                                    disabled={savingPurchase || !room || room.isUnlocked}
                                     onClick={() => handleUnlockRoom(showUnlockConfirm)}
                                 >
-                                    解锁
+                                    {savingPurchase ? '解锁中…' : '解锁'}
                                 </button>
                             </div>
                         </div>

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { CharacterProfile, GameLog, GameSession } from '../types';
+import type { CharacterProfile, GameLog, GameSession, Message } from '../types';
 import {
   compactLogs, gamePrompt, initialSession, readScene, recapWindow, replayPoint,
   rollFlavor, sessionPlayers, trimSession,
 } from './trpgSession';
 import { makeSecretPlan, type PlayKind } from './trpgStories';
 import { rollAction } from './trpgDice';
+import { trpgArchivePrompt, trpgPlayerContext } from './trpgPrompts';
 
 const players = [{ id: 'a', name: '小雨' }, { id: 'b', name: '小晴' }] as CharacterProfile[];
 const name = '小白';
@@ -24,6 +25,85 @@ const scene = {
   gm_narrative: '雨停了。',
   characters: [{ charId: 'a', dialogue: '看那里。' }, { charId: '小晴', action: '捡起钥匙' }],
 };
+
+describe('剧本馆 · 原版 GM', () => {
+  it('开场先展开世界，续局恢复独立队友、自驱剧情、环境变化和三种选项', () => {
+    const game = { ...session(), diceDisabled: false };
+    const opening = prompt(game, true);
+    expect(opening).toContain('先有世界，再有人');
+    expect(opening).toContain('小晴 (ID: b)');
+    expect(opening).toContain('自己的性格与目的');
+    expect(opening).not.toContain('冒险记录 (Recent Log)');
+    expect(opening).toContain('"startLocation"');
+    const next = prompt(game, false, 1);
+    expect(next).not.toContain('Game Start');
+    for (const phrase of ['拒绝修罗场', '各有所图', '队内互动', '即使玩家什么都不做', '光影、气味、声音',
+      '防止"串台"', '3. **小晴** (ID: b)', 'D20 1 · 大失败', '骰得低就要有真实代价']) {
+      expect(next).toContain(phrase);
+    }
+    for (const request of [opening, next]) {
+      const schema = JSON.parse(request.slice(request.lastIndexOf('\n') + 1));
+      expect(schema.suggested_actions).toMatchObject([
+        {type: 'neutral', attribute: '体质'}, {type: 'chaotic', attribute: '感知'}, {type: 'evil', attribute: '敏捷'},
+      ]);
+    }
+  });
+
+  it('不把危机、骰点或其他玩法规则塞给无骰的生活本，零理智照实显示', () => {
+    const daily = session('life');
+    const next = prompt(daily, false, 1);
+    expect(next).toContain('默认视为顺利成功');
+    expect(next).toContain('早中晚分段');
+    expect(next).not.toMatch(/D20|突发战斗|邪恶|LOW HP|LOW SAN/);
+    const game = session('infinite');
+    game.status = {...game.status, health: 30, sanity: 0 };
+    const ending = prompt(game);
+    expect(ending).toContain('SAN: 0%');
+    expect(ending).toContain('WARNING: LOW HP');
+    expect(ending).toContain('WARNING: LOW SAN');
+    expect(ending).toContain('GAME OVER TRIGGER');
+    expect(ending).toContain('"suggested_actions":[]');
+    expect(ending).not.toContain('3 个可选');
+  });
+
+  it('前情只总结指定公开段，手动归档另用原版短句，不带真相和暗牌', () => {
+    const game = session('murder');
+    game.logs = logs(17);
+    game.secretPlan = '不要向玩家透露的动机';
+    game.caseTruth = '密封证据链';
+    const turn = prompt(game);
+    expect(turn).toContain('第1至第13条');
+    expect(turn).toContain('起因 → 经过 → 结果');
+    expect(turn).toContain('200~350 字');
+    game.logs[0].archived = true;
+    game.summaries = [{id: 's', content: '旧档梗概', createdAt: 1, logCount: 1}];
+    const archive = trpgArchivePrompt(game);
+    expect(archive).toContain('into a short clause');
+    expect(archive).toContain('旧档梗概');
+    expect(archive).toContain('第17幕');
+    expect(archive).not.toMatch(/第1幕|不要向玩家透露的动机|密封证据链/);
+  });
+
+  it('神经链接按每位队友独立判断，过滤其他人、群聊、隐藏内容及邀请', () => {
+    const me = players[0];
+    const msg: Message = { charId: me.id, id: 11, timestamp: 5000, role: 'assistant', type: 'text', content: '暗号是汽水' };
+    const hidden = { ...msg, id: 12, content: '不应出现在档案里', timestamp: 86405000 };
+    const history: Message[] = [
+      msg, { ...hidden, role: 'system' }, { ...hidden, metadata: { trpgInvite: {} } },
+      { ...hidden, groupId: 'group' }, { ...hidden, type: 'secret_note' }, { ...hidden, metadata: { hidden: true } },
+      { ...hidden, charId: players[1].id },
+    ];
+    const link = trpgPlayerContext(me, '档案', history, 86405000);
+    expect(link).toContain('1天前');
+    expect(link).toContain('疏远 (Cold)');
+    expect(link).toContain('[小雨]: 暗号是汽水');
+    expect(link).not.toContain(hidden.content);
+    expect(trpgPlayerContext(me, '', [msg], 5000)).toContain('熟络 (Hot)');
+    expect(trpgPlayerContext(me, '', [msg], 3605000)).toContain('正常 (Normal)');
+    expect(trpgPlayerContext({ ...me, timeAwarenessEnabled: false }, '', [msg], 86405000)).not.toMatch(/天前|分钟前|疏远 \(Cold\)/);
+    expect(trpgPlayerContext(me, '', undefined)).not.toContain('你们是老相识');
+  });
+});
 
 describe('剧本馆 · 同轮前情', () => {
   it('按尚未折叠的条数与实际队友数预留摘要，满 20 条才收录，保留四条近况与本轮新剧情', () => {
