@@ -3806,6 +3806,10 @@ export interface Anniversary {
 }
 
 export interface SocialComment {
+    accountId?: string;
+    replyTo?: string;
+    at?: number;
+    likedBy?: string[];
     id: string;
     authorName: string;
     authorAvatar?: string;
@@ -3817,6 +3821,19 @@ export interface SocialComment {
 }
 
 export interface SocialPost {
+    accountId?: string;
+    story?: boolean;
+    highlight?: boolean;
+    poll?: string[];
+    votes?: Record<string,number>;
+    music?: string;
+    prompts?: string[];
+    descriptions?: string[];
+    photoType?: 'selfie'|'food'|'scenery'|'object';
+    likedBy?: string[];
+    collectedBy?: string[];
+    likeTimes?: Record<string,number>;
+    anonymous?: boolean;
     sparkScopeCharId?: string;
     friendLikes?: string[];
     id: string;

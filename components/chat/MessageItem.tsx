@@ -20,7 +20,9 @@ import { buildReplySnapshotContent } from '../../utils/applyAssistantPostProcess
 import { stripLeakedSourceTags } from '../../utils/sanitize';
 import { cleanMonitorText } from '../../utils/monitorText';
 import TokenImg from '../os/TokenImg';
-import ChatImage from './ChatImage';
+import ChatImage, { ImageViewer } from './ChatImage';
+import { sparkPreviewImage } from '../../utils/sparkShare';
+import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { SARSpeechSwitch } from '../sar/SARSpeechSwitch';
 import McdCard from './McdCard';
 import HtmlCard from './HtmlCard';
@@ -1150,6 +1152,22 @@ interface MessageItemProps {
         customColors?: { bg?: string; accent?: string; text?: string };
         onOpenSettings?: () => void;
     };
+}
+
+function SparkPhotoViewer({ value, onClose }: { value: string; onClose: () => void }) {
+    useLocalBackHandler(() => { onClose(); return true; }, 110);
+    return <ImageViewer value={value} fallback={value} onClose={onClose} />;
+}
+
+function SparkSharedPhoto({ value, disabled, onLoad }: { value: string; disabled: boolean; onLoad: () => void }) {
+    const [open, setOpen] = useState(false);
+    return <>
+        <button type="button" aria-label="查看动态配图" className="block w-full" onClick={() => { if (!disabled) setOpen(true); }}>
+            <TokenImg value={value} alt="动态配图" className="aspect-[4/3] w-full object-cover" onLoad={onLoad}
+                loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        </button>
+        {open && <SparkPhotoViewer value={value} onClose={() => setOpen(false)} />}
+    </>;
 }
 
 const MessageItem = React.memo(({
@@ -2891,35 +2909,30 @@ const MessageItem = React.memo(({
         return commonLayout(<HtmlCard html={html} />);
     }
 
-    if (m.type === 'social_card' && m.metadata?.post) {
-        const post = m.metadata.post;
-        // If the saved image is a raw twemoji codepoint (eg "2728"), convert it to the actual emoji character;
-        // otherwise leave whatever the AI / user picked unchanged.
-        const rawImage: string | undefined = post.images?.[0];
-        let displayImage: string | undefined = rawImage;
-        if (typeof rawImage === 'string' && /^[0-9a-fA-F-]+$/.test(rawImage)) {
-            try {
-                const points = rawImage.split('-').map(c => parseInt(c, 16)).filter(n => Number.isFinite(n));
-                if (points.length > 0) displayImage = String.fromCodePoint(...points);
-            } catch {}
+    if (m.type === 'social_card') {
+        const post = m.metadata?.post;
+        if (!post || (post.sparkScopeCharId && (post.sparkScopeCharId !== m.charId || (post.authorCharId && post.authorCharId !== m.charId)))) {
+            return commonLayout(<div className="rounded-xl bg-white px-4 py-3 text-xs text-slate-500" {...interactionProps}>ins · 动态暂不可用</div>);
         }
+        const cover = sparkPreviewImage(post.images?.[0]);
+        const name: string = typeof post.authorName === 'string' ? post.authorName : '';
         return commonLayout(
-            <div className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
-                <div className="h-32 w-full flex items-center justify-center text-6xl relative overflow-hidden" style={{ background: post.bgStyle || '#fce7f3' }}>
-                    {displayImage || <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4c4.png" alt="document" className="w-12 h-12" />}
-                    <div className="absolute bottom-0 left-0 w-full p-2 bg-gradient-to-t from-black/30 to-transparent">
-                        <div className="text-white text-xs font-bold line-clamp-1">{post.title}</div>
-                    </div>
+            <div className="w-64 max-w-full overflow-hidden rounded-2xl border border-black/5 bg-white text-left text-[#18181b] shadow-sm" {...interactionProps}>
+                <div className="flex items-center gap-2 px-3 py-2.5">
+                    {isImageValue(post.authorAvatar)
+                        ? <TokenImg value={post.authorAvatar} className="h-6 w-6 rounded-full object-cover" alt="" />
+                        : <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#fff0ef] text-xs font-bold text-[#bf4357]">{Array.from(name)[0] || 'S'}</span>}
+                    <strong className="flex-1 truncate text-xs">{name || 'ins'}</strong>
+                    <span className="text-[11px] font-semibold text-[#df5062]">ins</span>
                 </div>
-                <div className="p-3">
-                    <div className="flex items-center gap-2 mb-2">
-                        <TokenImg value={post.authorAvatar} className="w-4 h-4 rounded-full" />
-                        <span className="text-[10px] text-slate-500">{post.authorName}</span>
-                    </div>
-                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{post.content}</p>
-                    <div className="mt-2 pt-2 border-t border-slate-50 flex items-center gap-1 text-[10px] text-slate-400">
-                        <span className="text-red-400">Spark</span> • 笔记分享
-                    </div>
+                {isImageValue(cover)
+                    ? <SparkSharedPhoto value={cover} disabled={selectionMode} onLoad={() => onMediaLoad?.(m.id)} />
+                    : cover && <div className="flex h-28 items-center justify-center bg-[#fff3ef] text-5xl">{cover}</div>}
+                <div className="space-y-1 px-3 py-2.5 text-xs leading-relaxed">
+                    {typeof post.title === 'string' && post.title && <strong className="line-clamp-2 break-words">{post.title}</strong>}
+                    {typeof post.content === 'string' && post.content && <p className="line-clamp-3 break-words">{post.content}</p>}
+                    {!cover && typeof post.photoDescription === 'string' && <p className="line-clamp-2 break-words text-slate-500">{post.photoDescription}</p>}
+                    <div className="text-[10px] text-slate-500">{post.story ? '限时动态' : '帖子分享'}</div>
                 </div>
             </div>
         );

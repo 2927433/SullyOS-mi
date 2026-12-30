@@ -50,7 +50,7 @@ export default function CircleSettings({char,presets,done}:{
       <span>{title}<small>{hint}</small></span>
     </label>)}
     <h3>圈内好友</h3>
-    <p className="mc-hint">{friends.length ? '勾选后可以在这个圈子里发动态、点赞和评论。' : '可在 Spark 的「管理」里添加 TA 的好友，再回来选择。'}</p>
+    <p className="mc-hint">{friends.length ? '勾选后可以在这个圈子里发动态、点赞和评论。' : '可在 ins 的「设置 → 社交圈」里添加 TA 的好友，再回来选择。'}</p>
     {friends.map(name => <label className="mc-choice" key={name}>
       <input type="checkbox" checked={value.friends.includes(name)} onChange={e => setValue({...value,
         friends:e.target.checked ? [...value.friends,name] : value.friends.filter(n => n !== name)})}/>{name}

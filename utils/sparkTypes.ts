@@ -1,0 +1,28 @@
+import type {SocialPost} from '../types';
+export type SparkAccount = {
+  discoveredAt?:number;
+  cover?:string; profileCode?:string;
+  id:string; handle:string; avatar:string; bio:string; note:string;
+  kind:'user'|'character'|'friend'|'stranger'; anonymous:boolean; allowReveal:boolean;
+};
+export type SparkConfig = {
+  allowSecret?:boolean;
+  scopeId?:string;
+  presetId:string; prompt:string; mode:'manual'|'chat'|'auto'; pictures:'text'|'tap'|'auto'; onlyChar:boolean;
+  interests:string[]; accounts:SparkAccount[]; activeId:string; revision:string;
+};
+export type SparkDraft = {
+  content:string; images:string[]; tags:string[]; story?:boolean; poll?:string[]; music?:string; title?:string;
+};
+export type SparkData = {
+  secret?:SparkAccount;
+  config:SparkConfig; posts:SocialPost[]; people:SparkAccount[]; follows:Record<string,string[]>;
+  seen:Record<string,number>; readAt:number; storyViews:string[]; followTimes?:Record<string,number>;
+};
+export type SparkBatch = {
+  secret?:SparkAccount;
+  strangers:SparkAccount[];
+  posts:(SparkDraft & {authorId:string; prompts?:string[]; descriptions?:string[]; photoType?:SocialPost['photoType']; likes?:string[]; comments?:{authorId:string;content:string;parentIndex?:number}[]})[];
+  interactions:{postId:string;authorId:string;like?:boolean;content?:string;replyTo?:string}[];
+  follows:{from:string;to:string}[];
+};

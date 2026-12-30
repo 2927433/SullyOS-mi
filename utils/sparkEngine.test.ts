@@ -1,0 +1,425 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ApiPreset, CharacterProfile, UserProfile } from '../types';
+import SparkRuntime from '../components/social/SparkRuntime';
+import { clearInstantChatPending, setInstantChatPending } from './amsgInstantChat';
+import { announceChatGen, CHAT_GEN_EVENTS } from './chatGenEvents';
+import { DB } from './db';
+import { MEAL_BOOK_KEY } from './meals';
+import { extractSparkFriends, refreshSpark, sparkDue } from './sparkEngine';
+import { autoSparkPictures } from './sparkPictures';
+import { actSpark, publishSpark, readSparkData, saveSparkConfig } from './sparkStore';
+import type { SparkConfig } from './sparkTypes';
+
+vi.mock('../context/OSContext', () => ({ useOS: () => os }));
+vi.mock('./sparkPictures', () => ({ autoSparkPictures: vi.fn() }));
+const char = {
+    id:'world-1', name:'青禾', systemPrompt:'独立插画师\n秘密身份勿说\n{{user}}家在城北', avatar:'hidden-avatar',
+    scheduleFeatureEnabled:true, customTimezoneEnabled:true, customTimezone:'Asia/Tokyo',
+    mountedWorldbooks:[{id:'book-1', title:'市集', content:'{{char}}在湖边画画，好友柠檬在湖边钓鱼。'}],
+    sparkFriends:[{name:'阿黄', description:'养了一只小猫'}],
+    musicProfile:{playlists:[{songs:[{id:1,name:'我喜欢的曲子',artists:'独立乐队'}]}]},
+} as unknown as CharacterProfile;
+const other = {...char, id:'world-2', name:'另一个人', systemPrompt:'隔壁世界'};
+const user = {name:'小草', avatar:'private-avatar', bio:'私人档案'} as UserProfile;
+const presets = [{
+    id:'spark',name:'独立',config:{model:'spark-model',baseUrl:'https://spark.invalid/v1/chat/completions/',
+        apiKey:'Bearer dedicated', visionApi:{apiKey:'hidden-vision-key'}},
+}] as ApiPreset[];
+const os = {isDataLoaded:true, isLocked:false, apiPresets:presets, userProfile:user, characters:[char, other]};
+const source = {char,user,presets};
+const run = (trigger:'manual'|'reply'|'chat'|'auto'='manual',postId?:string,signal?:AbortSignal) =>
+    refreshSpark({...source,trigger,postId,signal});
+const space = () => readSparkData(char,user);
+async function configure(options:Partial<SparkConfig>={},profile=char) {
+    const { config } = await readSparkData(profile,user);
+    return saveSparkConfig(profile.id, {...config,presetId:'spark',...options});
+}
+const post = async (content:string,story=false) => publishSpark(char.id,(await space()).config,
+    {content,story,tags:[],images:['data:image/png;base64,hidden-picture']});
+const network = vi.fn<typeof fetch>();
+const response = (v:unknown) => Response.json({choices:[{message:{content:JSON.stringify(v)}}]});
+const answer = (build:(ref:(handle:string)=>string)=>unknown) => network.mockImplementationOnce(async (_,opt) => {
+    const messages = JSON.parse(String(opt?.body)).messages;
+    const {profiles} = JSON.parse(messages.find((m:{role:string}) => m.role==='user').content);
+    return response(build(name => profiles.find((a:{handle:string}) => a.handle===name)?.ref));
+});
+
+beforeEach(async () => {
+    vi.useFakeTimers({toFake:['Date']});
+    vi.setSystemTime(new Date('2026-12-30T03:30:00Z')); // Tokyo noon
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+    vi.stubGlobal('fetch',network.mockReset().mockImplementation(async () => response({posts:[]})));
+    vi.mocked(autoSparkPictures).mockReset();
+    localStorage.clear();
+    localStorage.setItem('os_api_presets',JSON.stringify(presets));
+    os.isLocked=false;
+    for (const c of [char,other]) {
+        await DB.saveCharacter(c);
+        for (const prefix of ['spark:last-run:', 'spark:v2:config:', 'spark:v2:state:']) await DB.deleteAsset(prefix+c.id);
+    }
+    await DB.clearSocialPosts();
+    await configure();
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+it('builds a single scoped request and persists posts, photos, threads, likes, follows, Story and poll together',async () => {
+    const cfg = await configure({prompt:'口吻像老杂志',interests:['河畔']});
+    await DB.saveMessage({role:'assistant', charId:char.id, type:'text', content:'不能公开这段私聊'});
+    await DB.saveDailySchedule({id:char.id+'_2026-12-30',date:'2026-12-30',charId:char.id,generatedAt:Date.now(),slots:[
+        {startTime:'12:00',activity:'听歌画画',innerThought:'私人的想法'},
+        {startTime:'19:00',activity:'晚上去露营'},
+    ]});
+    await DB.saveAgreement({id:'study',charId:char.id,status:'active',title:'练习素描',
+        kind:'plan',progress:50,createdAt:Date.now(),updatedAt:Date.now()});
+    await DB.saveAgreement({id:'gift',charId:char.id,status:'active',title:'订一束花',
+        description:'小草的生日惊喜',kind:'plan',progress:50,createdAt:Date.now(),updatedAt:Date.now()});
+    await DB.saveAssetRaw(MEAL_BOOK_KEY,{entries:[
+        {charId:char.id,date:'2026-12-30',time:'12:00',food:'抹茶面包'},
+        {charId:char.id,date:'2026-12-30',time:'19:00',food:'未来餐点'},
+        {charId:other.id,date:'2026-12-30',time:'11:00',food:'他人餐点'},
+        {date:'2026-12-30',time:'11:00',food:'个人饮食'},
+    ]});
+    const mine = await post('咖啡店');
+    await actSpark(char.id,cfg,mine.id,{type:'comment',content:'明天还来'});
+    await publishSpark(other.id,await configure({},other),{content:'不能串台',images:[],tags:[]});
+    answer(ref => {
+        const hero=ref('青禾'), friend=ref('阿黄'), me=ref('小草');
+        return {
+            strangers:[{ref:'N1',handle:'鸟类观察站',bio:'记录鸟类'},{ref:'N2',handle:'青禾'},{ref:'N3',handle:'未发声的人'}],
+            posts:[
+                {author:me,content:'禁止代发'}, {author:'N2',content:'同名冒充'}, {author:other.id,content:'伪造作者'},
+                {author:hero,content:'发现小鸟',tags:['相机'],likes:[hero,me,friend,friend], photoType:'scenery',
+                    photos:[{description:'一只麻雀',prompt:'sparrow in a pine tree'}],
+                    comments:[{author:me,content:'代评'},{author:friend,content:'好可爱'},
+                        {author:hero,content:'乱引用',parentIndex:0},{author:hero,content:'是呀',parentIndex:1}]},
+                {author:friend,content:'耳机坏了',story:true,poll:['修','换'],music:'独立乐队'},
+                {author:'N1',content:'今天也来观鸟'},
+            ],
+            interactions:[{post:'P1',author:hero,content:'有拿铁吗',like:true,replyTo:'C1'},
+                {post:'P1',author:me,content:'冒充'}, {post:'P1',author:friend,content:'乱引用',replyTo:'C2'},
+                {post:'P2',author:hero,content:'串台'}],
+            follows:[{from:hero,to:me},{from:me,to:hero},{from:'N1',to:hero}],
+        };
+    });
+    expect(await run()).toBe(6);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(autoSparkPictures).not.toHaveBeenCalled();
+    const [url,opt] = network.mock.calls[0];
+    expect(url).toBe('https://spark.invalid/v1/chat/completions');
+    expect(opt?.headers).toMatchObject({Authorization:'Bearer dedicated'});
+    const body = String(opt?.body);
+    expect(JSON.parse(body).model).toBe('spark-model');
+    for (const s of ['口吻像老杂志','河畔','青禾在湖边画画','养了一只小猫','12:30','听歌画画','我喜欢的曲子',
+        '独立乐队','抹茶面包','练习素描','明天还来']) expect(body).toContain(s);
+    for (const s of [mine.id,char.id,other.id,'不能串台','秘密身份勿说','家在城北','不能公开这段私聊','私人的想法','私人档案',
+        '晚上去露营','未来餐点','订一束花','他人餐点','个人饮食','hidden-vision-key','hidden-avatar','hidden-picture']) expect(body).not.toContain(s);
+    const data = await space();
+    expect(data.posts).toHaveLength(4);
+    const created = data.posts.find(p => p.authorType==='character')!;
+    expect(created.likedBy).toEqual(['friend:阿黄']);
+    expect(created.comments).toHaveLength(2);
+    expect(created.comments[1]).toMatchObject({content:'是呀',replyTo:created.comments[0].id});
+    expect(created.prompts).toEqual(['sparrow in a pine tree']);
+    expect(data.posts.find(p => p.story)?.poll).toEqual(['修','换']);
+    expect(data.posts.find(p => p.id===mine.id)?.comments).toHaveLength(2);
+    expect(data.follows[created.accountId!]).toEqual(['me']);
+    expect(data.follows.me).toBeUndefined();
+    const npcs = data.people.filter(a => a.kind==='stranger');
+    expect(npcs).toHaveLength(1);
+    expect(npcs[0].id).toMatch(/^npc:/);
+    answer(ref => ({posts:[{author:ref('鸟类观察站'),content:'又见麻雀'}]}));
+    await run();
+    expect((await space()).posts.find(p => p.content==='又见麻雀')?.accountId).toBe(npcs[0].id);
+});
+
+it('restricts on-demand reactions to a live target, without generating new posts, follows or pictures',async () => {
+    const expired = await post('过期动态',true);
+    vi.setSystemTime(Date.now()+24*3600_000);
+    const target = await post('只看这一条');
+    await post('不要带上');
+    await run('reply',expired.id);
+    await run('reply','missing');
+    await run('reply');
+    expect(network).not.toHaveBeenCalled();
+    answer(ref => ({
+        posts:[{author:ref('阿黄'),content:'不应该发帖'}],follows:[{from:ref('阿黄'),to:ref('小草')}],
+        interactions:[{author:ref('阿黄'),post:'P1',content:'路过'}],
+    }));
+    expect(await run('reply',target.id)).toBe(1);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][1]?.body).not.toContain('不要带上');
+    expect((await space()).posts).toHaveLength(3);
+    expect((await space()).follows).toEqual({});
+    await run();
+    expect(network.mock.calls[1][1]?.body).not.toContain('过期动态');
+});
+
+it('protects anonymous accounts and permits hints only by opt-in, never posting on behalf of the reader',async () => {
+    const { accounts } = (await space()).config;
+    const alias = {...accounts[0], id:'my-private-id', anonymous:true, handle:'薯条', bio:'薯条爱好者', note:'私有备注'};
+    const alt = {...accounts[1], id:'char-private-id', anonymous:true, handle:'小饼干', note:'只拍树叶'};
+    await configure({accounts:[...accounts,alias,alt],activeId:alias.id});
+    const target=await post('今天想吃炸鱼');
+    const build = (ref:(s:string)=>string) => ({
+        posts:[{author:ref('薯条'),content:'代发'},{author:ref('小饼干'),content:'今天下雨啦'}],
+        interactions:['小草是你吗','你就是小草','有点眼熟','店名？'].map(content=>({post:'P1',author:ref('青禾'),content})),
+    });
+    answer(build);
+    await run();
+    const body=String(network.mock.calls[0][1]?.body);
+    for (const s of ['小草','私有备注','my-private-id','char-private-id','"ME"']) expect(body).not.toContain(s);
+    expect(body).toContain('只拍树叶');
+    expect((await space()).posts.find(p=>p.id===target.id)?.comments.map(c=>c.content)).toEqual(['店名？']);
+    expect((await space()).posts.find(p=>p.content==='今天下雨啦')?.authorName).toBe('小饼干');
+    await configure({accounts:[...accounts,{...alias,allowReveal:true},alt]});
+    answer(build);
+    await run('reply',target.id);
+    expect((await space()).posts.find(p=>p.id===target.id)?.comments.map(c=>c.content)).toEqual(['店名？','有点眼熟']);
+});
+
+const side = {
+    handle:'薄荷船', bio:'捡一片叶子', reason:'想把未定稿的植物习作和商单分开', style:'只留一句观察',
+    id:'fake', kind:'user', avatar:'hidden-avatar', anonymous:false, discoveredAt:1,
+};
+const firstPost = {author:'S1', content:'湖边的小绿芽', photoType:'selfie', photos:[{prompt:'face'}]};
+
+it('allows one private account debut in a single regular refresh without revealing it to another world',async () => {
+    await configure({allowSecret:true,mode:'auto'});
+    answer(ref=>({
+        newAlias:side,
+        posts:[
+            {...firstPost,comments:[
+                {author:ref('青禾'),content:'自己给自己留言'},
+                {author:ref('阿黄'),content:'是青禾的小号吧？'},
+                {author:ref('阿黄'),content:'有点眼熟'},
+                {author:ref('青禾'),content:'自己给自己回评',parentIndex:2},
+            ]},
+            {author:'S1',content:'多发一条'},
+            {author:ref('阿黄'),content:'我知道这是青禾的小号'},
+            {author:ref('阿黄'),content:'薄荷船就是青禾'},
+            {author:'fake',content:'代发'},
+        ],
+        follows:[{from:'S1',to:ref('青禾')}],
+    }));
+    expect(await run('auto')).toBe(1);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][1]?.body).toContain('newAlias');
+    const d = await space();
+    expect(d.secret).toMatchObject({handle:side.handle,bio:side.bio,note:side.style,avatar:'',kind:'character',anonymous:true,allowReveal:true});
+    expect(d.secret?.id).toMatch(/^npc:/);
+    expect(d.secret?.discoveredAt).toBeUndefined();
+    expect(d.config.accounts.some(a=>a.id===d.secret?.id)).toBe(false);
+    expect(localStorage.getItem('spark_char_handles')).not.toContain(side.handle);
+    expect(d.posts).toHaveLength(1);
+    expect(d.posts[0]).toMatchObject({accountId:d.secret?.id,content:firstPost.content,anonymous:true,prompts:[],authorAvatar:''});
+    expect(d.posts[0].comments.map(c=>c.content)).toEqual(['有点眼熟']);
+    expect(JSON.stringify(d.posts)).not.toContain(side.reason);
+    expect(JSON.stringify(d.posts)).not.toContain(side.style);
+    expect(d.follows).toEqual({});
+    await configure({allowSecret:true},other);
+    await refreshSpark({...source,char:other,trigger:'manual'});
+    for(const phrase of [side.handle, side.style, firstPost.content])expect(network.mock.calls[1][1]?.body).not.toContain(phrase);
+    expect((await readSparkData(other,user)).secret).toBeUndefined();
+    answer(ref=>({
+        newAlias:{...side,handle:'又一个昵称'},
+        posts:[{author:'S1',content:'第二个号'}, {author:ref(side.handle),content:'叶子黄了'}],
+        interactions:[{post:'P1',author:ref('青禾'),replyTo:'C1',content:'被你发现啦'}],
+    }));
+    expect(await run()).toBe(1);
+    expect(network.mock.calls[2][1]?.body).not.toContain('通常省略 newAlias');
+    expect(network.mock.calls[2][1]?.body).toContain(side.style);
+    expect((await space()).secret?.id).toBe(d.secret?.id);
+    expect((await space()).posts.map(p=>p.accountId)).toEqual([d.secret?.id,d.secret?.id]);
+    await configure({allowSecret:false});
+    await run('reply',d.posts[0].id);
+    expect(network).toHaveBeenCalledTimes(3);
+    answer(()=>({newAlias:side,posts:[firstPost]}));
+    expect(await run()).toBe(0);
+    expect(network).toHaveBeenCalledTimes(4);
+    for(const phrase of [side.handle, side.style, firstPost.content, 'newAlias'])expect(network.mock.calls[3][1]?.body).not.toContain(phrase);
+    expect((await space()).posts).toHaveLength(2);
+    expect(autoSparkPictures).not.toHaveBeenCalled();
+});
+
+it('never creates an alias without opt-in, in reply-only mode or from invalid or stale proposals',async () => {
+    const request={newAlias:side,posts:[firstPost]};
+    answer(()=>request);
+    expect(await run()).toBe(0);
+    expect(network.mock.calls[0][1]?.body).not.toContain('newAlias');
+    await configure({allowSecret:true});
+    const target=await post('路过花店');
+    answer(()=>request);
+    expect(await run('reply',target.id)).toBe(0);
+    expect(network.mock.calls[1][1]?.body).not.toContain('newAlias');
+    for(const value of [
+        {posts:[]}, {newAlias:side,posts:[]}, {...request,newAlias:{...side,reason:''}},
+        {...request,newAlias:{...side,handle:'阿黄'}}, {...request,newAlias:{...side,bio:'青禾的新画册'}},
+        {...request,posts:[{...firstPost,content:'我是青禾'}]},
+        {...request,posts:[{...firstPost,content:side.reason}]},
+        {...request,posts:[{...firstPost,story:true}]},
+        {...request,posts:[{...firstPost,content:'路过花店'}]},
+        {...request,newAlias:[side,side]},
+    ]) {
+        answer(()=>({...value,interactions:[{post:'P1',author:'S1',content:'冒充'}]}));
+        expect(await run()).toBe(0);
+    }
+    network.mockImplementationOnce(async()=>{await configure({allowSecret:false});return response(request);});
+    expect(await run()).toBe(0);
+    const d=await space();
+    expect(d.secret).toBeUndefined();
+    expect(d.posts).toHaveLength(1);
+    expect(d.posts[0].comments).toHaveLength(0);
+});
+
+it('extracts a draft only from literal evidence in this character’s profile and resolved worldbooks',async () => {
+    await expect(extractSparkFriends({...source,presetId:'wrong'})).rejects.toThrow('独立 API');
+    network.mockImplementationOnce(async()=>response([
+        {name:'柠檬',description:'喜欢钓鱼',evidence:'好友柠檬在湖边钓鱼'},
+        {name:'青禾',description:'本人',evidence:'青禾在湖边画画'},
+        {name:'提取',description:'不能引用指令',evidence:'提取资料中有姓名'},
+        {name:'编造',description:'好友',evidence:'编造的证据'},
+    ]));
+    expect(await extractSparkFriends({...source,presetId:'spark'})).toBe('柠檬|喜欢钓鱼');
+    expect((await DB.getCharacter(char.id))?.sparkFriends).toEqual(char.sparkFriends);
+    expect(network).toHaveBeenCalledTimes(1);
+});
+
+it('auto refresh uses only opted-in worlds and cancels when disabled without spending on settings changes',async () => {
+    await configure({mode:'auto'},other);
+    const root=createRoot(document.createElement('div'));
+    let release!:()=>void;
+    network.mockImplementationOnce(()=>new Promise(resolve=>{
+        release=()=>resolve(response({posts:[{author:'A1',content:'取消后不发布'}]}));
+    }));
+    try {
+        await act(async()=>{root.render(React.createElement(SparkRuntime));});
+        await vi.waitFor(()=>expect(network).toHaveBeenCalledTimes(1));
+        expect(network.mock.calls[0][1]?.body).toContain('隔壁世界');
+        await configure({mode:'manual'},other);
+        expect(network.mock.calls[0][1]?.signal?.aborted).toBe(true);
+        release();
+        await configure({mode:'auto'});
+        await configure({prompt:'换一个文风'});
+        await new Promise(resolve=>setTimeout(resolve,40));
+        expect(network).toHaveBeenCalledTimes(1);
+        expect((await readSparkData(other,user)).posts).toHaveLength(0);
+    } finally {act(()=>root.unmount());}
+});
+
+it('auto-renders only newly created photos and keeps text if rendering fails', async () => {
+    await configure({pictures:'auto'});
+    const build = (content:string) => (ref:(s:string)=>string) => ({
+        posts:[{author:ref('青禾'),content,photos:[{prompt:'night sky'},{prompt:'second photo'}]}],
+        interactions:[{author:ref('阿黄'),post:'P1',content:'看到啦'}],
+    });
+    answer(build('窗外'));
+    await run();
+    vi.mocked(autoSparkPictures).mockRejectedValueOnce(new Error('image failed'));
+    answer(build('月亮'));
+    expect(await run()).toBe(2);
+    const posts = vi.mocked(autoSparkPictures).mock.calls[1][2];
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({content:'月亮',prompts:['night sky']});
+    expect((await space()).posts).toHaveLength(2);
+    expect(network).toHaveBeenCalledTimes(2);
+});
+
+it('never falls back, retries, leaks provider errors or publishes reasoning',async () => {
+    await configure({presetId:'deleted'});
+    await expect(run()).rejects.toThrow('独立 API');
+    expect(network).not.toHaveBeenCalled();
+    await configure({mode:'auto'});
+    network.mockImplementationOnce(async()=>Response.json({error:{message:'private information'}},{status:429}));
+    await expect(run('auto')).rejects.toThrow('ins 请求失败（HTTP 429），请检查所选方案');
+    await run('auto');
+    expect(network).toHaveBeenCalledTimes(1);
+    network.mockImplementationOnce(async()=>Response.json({choices:[{message:{reasoning_content:'{"posts":[]}'}}]}));
+    await expect(run()).rejects.toThrow('没有读到完整');
+    expect(network).toHaveBeenCalledTimes(2);
+    expect((await space()).posts).toHaveLength(0);
+});
+
+it('drops concurrent, canceled, disabled or stale responses',async () => {
+    const result = () => response({posts:[{author:'A1',content:'过时回复'}]});
+    const ac = new AbortController();
+    network.mockImplementationOnce(async()=>{ac.abort();return result();});
+    expect(await Promise.all([run('manual',undefined,ac.signal),run()])).toEqual([0,0]);
+    expect(network).toHaveBeenCalledTimes(1);
+    await configure({mode:'auto'});
+    network.mockImplementationOnce(async()=>{await configure({mode:'manual'});return result();});
+    vi.setSystemTime(Date.now()+4*3600_000);
+    expect(await run('auto')).toBe(0);
+    network.mockImplementationOnce(async()=>{localStorage.removeItem('os_api_presets');return result();});
+    expect(await run()).toBe(0);
+    expect(network).toHaveBeenCalledTimes(3);
+    expect((await space()).posts).toHaveLength(0);
+});
+
+it('respects character-local waking hours and shared cooldowns with independent opt-ins',async () => {
+    expect(sparkDue(char,'auto',0,new Date('2026-12-29T22:59Z'))).toBe(false);
+    expect(sparkDue(char,'auto',0,new Date('2026-12-29T23:00Z'))).toBe(true);
+    expect(sparkDue(char,'auto',0,new Date('2026-12-30T14:00Z'))).toBe(false);
+    await run('chat');
+    await run('auto');
+    expect(network).not.toHaveBeenCalled();
+    await configure({mode:'auto'});
+    await run('auto');
+    await run('auto');
+    expect(network).toHaveBeenCalledTimes(1);
+    await configure({mode:'auto'},other);
+    await refreshSpark({...source,char:other,trigger:'auto'});
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(network.mock.calls[1][1]?.body).toContain('隔壁世界');
+    vi.setSystemTime(Date.now()+4*3600_000);
+    await run('auto');
+    expect(network).toHaveBeenCalledTimes(3);
+    await configure({mode:'chat'});
+    await run('chat');
+    vi.setSystemTime(Date.now()+3600_000);
+    await run('chat');
+    expect(network).toHaveBeenCalledTimes(4);
+});
+
+it('wakes on committed chat only, not unrelated or partial delivery, cancels on lock',async () => {
+    await configure({mode:'chat'});
+    const root = createRoot(document.createElement('div'));
+    const render = () => act(async()=>{root.render(React.createElement(SparkRuntime));});
+    const detail = {charId:char.id,charName:char.name};
+    const deliver = () => window.dispatchEvent(new CustomEvent('active-msg-received',{detail}));
+    try {
+        await render();
+        deliver();
+        announceChatGen(CHAT_GEN_EVENTS.replyStart,detail);
+        setInstantChatPending(char.id,'pending');
+        announceChatGen(CHAT_GEN_EVENTS.replyEnd,detail);
+        deliver();
+        await new Promise(resolve=>setTimeout(resolve,40));
+        expect(network).not.toHaveBeenCalled();
+        deliver();
+        clearInstantChatPending(char.id);
+        await vi.waitFor(()=>expect(network).toHaveBeenCalledTimes(1));
+        vi.setSystemTime(Date.now()+3600_000);
+        let release!:()=>void;
+        network.mockImplementationOnce(()=>new Promise(resolve=>{
+            release=()=>resolve(response({posts:[{author:'A1',content:'取消后不发布'}]}));
+        }));
+        announceChatGen(CHAT_GEN_EVENTS.replyStart,detail);
+        announceChatGen(CHAT_GEN_EVENTS.replyArrived,detail);
+        await vi.waitFor(()=>expect(network).toHaveBeenCalledTimes(2));
+        os.isLocked=true;
+        await render();
+        expect(network.mock.calls[1][1]?.signal?.aborted).toBe(true);
+        release();
+        expect((await space()).posts).toHaveLength(0);
+    } finally {
+        clearInstantChatPending(char.id);
+        act(()=>root.unmount());
+    }
+});

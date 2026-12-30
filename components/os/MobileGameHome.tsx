@@ -548,7 +548,7 @@ const MobileGameHome: React.FC = () => {
                             <StarBurst className="w-8 h-8" fill="#ffffff" />
                         </div>
                     </button>
-                    <DockItem id={AppID.Social} cn="动态" onClick={() => openApp(AppID.Social)} />
+                    <DockItem id={AppID.Social} cn="ins" onClick={() => openApp(AppID.Social)} />
                     <DockItem id={AppID.Appearance} cn="外观" onClick={() => openApp(AppID.Appearance)} />
                 </div>
             </div>

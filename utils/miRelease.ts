@@ -1,9 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.73';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_moments_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.73 · 朋友圈';
+export const MI_RELEASE_ID='km1.74';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_spark_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.74 · ins';
 export const MI_RELEASE_ITEMS=[
- ['和熟悉的人分享','桌面打开「朋友圈」，点相机发文字或照片，选好谁可以看。点封面可以换图，点头像可以翻看个人动态。'],
- ['各自的朋友圈','你可以在首页看大家的近况。每位角色只看到自己圈里的互动。私聊顶部点头像或姓名，也能直接去 TA 的朋友圈。'],
- ['按自己的节奏更新','在朋友圈设置里为角色选择独立的 API 方案，勾选想加入的 Spark 好友。默认手动更新，也能分别开启聊天联动或自主更新。'],
+ ['Spark 改名为 ins','点顶部名字切换世界。探索话题、关注博主，看看今天又遇到了谁。原来的动态和账号仍在，推荐在本机排序。'],
+ ['认出 TA 了吗？','在「设置 → 账号管理」里允许 TA 悄悄开小号。TA 可以自己决定要不要开，不会通知你。发现眼熟的博主，进主页点「猜身份」，确认后才揭晓。'],
+ ['换个身份发动态','大小号分别保存关注和收藏。限时动态可以加投票和音乐，24 小时后去自己的存档翻看。匿名号默认保密，想试探时可以开启掉马，再转发到私聊。'],
+ ['决定什么时候刷新','在设置中为每个世界选择独立 API 方案。默认手动刷新、按需配图，也可以选择聊天联动或自主冲浪。没有归属的历史内容收在「旧记录」。'],
 ] as const;

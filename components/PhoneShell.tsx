@@ -21,6 +21,7 @@ import { createPreloadableLazy, type PreloadableLazy } from './os/preloadableLaz
 
 const PenRuntime = React.lazy(() => import('./novel/PenRuntime').catch(() => ({ default: () => null })));
 const MomentsRuntime = React.lazy(() => import('./moments/MomentsRuntime').catch(() => ({ default: () => null })));
+const SparkRuntime = React.lazy(() => import('./social/SparkRuntime').catch(() => ({ default: () => null })));
 
 // 按需懒加载各 App —— 切到对应 App 时才下载/解析其代码块，首屏只加载 Launcher 与外壳，
 // 大体积 App（MemoryPalace / VRWorld / Songwriting 等）不再压在主包里。
@@ -1152,6 +1153,7 @@ const PhoneShell: React.FC = () => {
           {isDataLoaded && !isLocked && <SoloDiaryRuntime />}
           {isDataLoaded && !isLocked && <Suspense fallback={null}><PenRuntime /></Suspense>}
           {isDataLoaded && !isLocked && <Suspense fallback={null}><MomentsRuntime /></Suspense>}
+          {isDataLoaded && !isLocked && <Suspense fallback={null}><SparkRuntime /></Suspense>}
 
           {/* Overlays: 人格模拟生成全局指示条 */}
           <PersonaSimIndicator />

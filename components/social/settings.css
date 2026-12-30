@@ -1,0 +1,194 @@
+.spset-root {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--sp-bg);
+  color: var(--sp-ink);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.spset-root button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.spset-root button:active { opacity: .68; }
+.spset-root button:disabled { opacity: .46; cursor: default; }
+.spset-root svg { flex: none; }
+.spset-root h2 { font-size: 17px; font-weight: 700; }
+.spset-header {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 60px;
+  min-height: 51px;
+  text-align: center;
+  align-items: center;
+  border-bottom: 1px solid var(--sp-line);
+}
+.spset-header button { height: 100%; }
+.spset-alert, .spset-notice {
+  padding: 10px 20px;
+  font-size: 13px;
+  text-align: center;
+  background: var(--sp-soft);
+  max-height: 22%;
+  overflow-y: auto;
+}
+.spset-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px calc(32px + var(--safe-bottom, 0px));
+  scroll-padding: 16px;
+}
+body.ios-keyboard-open .spset-scroll { margin-bottom: 52px; }
+.spset-scroll fieldset { margin: 0 auto; border: none; padding: 0; min-width: 0; max-width: 580px; }
+.spset-root section { margin: 22px 0 16px; }
+.spset-root h3 { color: var(--sp-sub); font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+.spset-root p, .spset-root small { font-size: 13px; color: var(--sp-sub); line-height: 1.55; }
+.spset-root p { margin: 8px 0 14px; }
+.spset-root small { display: block; margin-top: 2px; }
+.spset-root .spset-row, .spset-profile, .spset-add {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 12px 0;
+  min-height: 52px;
+}
+.spset-row + .spset-row, .spset-row.spset-danger { border-top: 1px solid var(--sp-line); }
+.spset-root .spset-danger, .spset-alert { color: var(--sp-accent); }
+.spset-root .spset-link, .spset-current { color: var(--sp-accent); font-weight: 600; }
+.spset-row strong { font-weight: 500; flex-shrink: 0; }
+.spset-row > small, .spset-profile b, .spset-person b {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  display: block;
+}
+.spset-row > small { margin-left: auto; }
+.spset-profile { padding: 22px 0; border-bottom: 1px solid var(--sp-line); font-size: 18px; }
+.spset-person > span + span, .spset-profile > span + span, .spset-choice span { flex: 1; min-width: 0; }
+.spset-root .spset-person { flex: 1; min-width: 0; gap: 12px; text-align: left; }
+.spset-person svg, .spset-row > svg:last-child { color: var(--sp-sub); }
+.spset-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-size: 18px;
+  overflow: hidden;
+  background: var(--sp-soft);
+}
+.spset-avatar img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.spset-profile .spset-avatar { width: 58px; }
+.spset-current { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.spset-root .spset-mini, .spset-root .spset-pill {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 35px;
+  padding: 6px 13px;
+  border-radius: 10px;
+  background: var(--sp-soft);
+}
+.spset-root .spset-pill { border-radius: 100px; max-width: 100%; font-weight: 500; }
+.spset-root .spset-pill[aria-pressed=true] { color: var(--sp-bg); background: var(--sp-ink); }
+.spset-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.spset-root .spset-cover {
+  width: 100%;
+  position: relative;
+  margin-top: 16px;
+  height: 114px;
+  border-radius: 15px;
+  overflow: hidden;
+  background: var(--sp-soft);
+}
+.spset-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.spset-cover span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  border-radius: 24px;
+  background: var(--sp-bg);
+}
+.spset-root .spset-remove-cover { font-size: 13px; padding: 6px 0; color: var(--sp-sub); }
+.spset-portrait { display: flex; flex-direction: column; align-items: center; margin: 20px 0; gap: 6px; }
+.spset-portrait button { position: relative; color: var(--sp-sub); font-size: 13px; }
+.spset-portrait .spset-avatar { width: 84px; font-size: 29px; }
+.spset-portrait button > svg {
+  position: absolute;
+  background: var(--sp-bg);
+  color: var(--sp-ink);
+  border-radius: 50%;
+  right: 0;
+  bottom: 0;
+  padding: 3px;
+  box-sizing: content-box;
+}
+.spset-field { font-weight: 600; display: block; margin: 18px 0 12px; font-size: 14px; }
+.spset-root input[type=text], .spset-root textarea, .spset-root select {
+  display: block;
+  box-sizing: border-box;
+  color: var(--sp-ink);
+  background: var(--sp-soft);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  outline: none;
+  padding: 11px 13px;
+  font-size: 16px;
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.spset-root textarea { margin-bottom: 12px; max-height: var(--spset-input-height, 38vh); }
+.dark .spset-root, [data-theme="dark"] .spset-root { color-scheme: dark; }
+.spset-field > * { margin-top: 7px; }
+.spset-root input[type=text]:focus, .spset-root textarea:focus, .spset-root select:focus { border-color: var(--sp-sub); }
+.spset-row input[type=radio] { width: 20px; height: 20px; accent-color: var(--sp-ink); }
+.spset-row input[type=checkbox] {
+  margin-left: auto;
+  appearance: none;
+  flex: none;
+  border-radius: 20px;
+  width: 43px;
+  height: 26px;
+  padding: 3px;
+  background: var(--sp-line);
+  cursor: pointer;
+}
+.spset-row input[type=checkbox]::before { content: ''; display: block; border-radius: 50%; background: var(--sp-bg); width: 20px; height: 20px; }
+.spset-row input[type=checkbox]:checked { background: var(--sp-ink); }
+.spset-row input[type=checkbox]:checked::before { transform: translateX(17px); }
+.spset-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0006;
+  padding: 16px;
+}
+.spset-overlay > div { text-align: center; width: min(300px, 100%); max-height: 100%; overflow: auto; background: var(--sp-bg); border-radius: 18px; }
+.spset-overlay h2 { margin-top: 24px; }
+.spset-overlay p { padding: 0 18px 6px; }
+.spset-overlay button { display: flex; width: 100%; min-height: 47px; border-top: 1px solid var(--sp-line); font-weight: 600; }
