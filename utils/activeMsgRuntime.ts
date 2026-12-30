@@ -648,6 +648,7 @@ const processInboxMessageWithPostProcessing = async (
 
   await replyStep(async () => applyAssistantPostProcessing(message.body || '', {
     replyRun,
+    trpg: true,
     shijiTurnId: message.metadata?.amsgInstantChat === true ? message.metadata?.shijiTurnId : undefined,
     pactTurn: message.metadata?.amsgInstantChat === true ? message.metadata?.pactTurn : undefined,
     char,

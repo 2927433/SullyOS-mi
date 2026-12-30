@@ -1,4 +1,5 @@
 import {prepareChatMeta} from '../utils/chatMeta';
+import { buildTrpgInvitePrompt } from '../utils/trpgInvite';
 import { buildShijiChatPrompt } from '../utils/shijiActions';
 import { buildPactPrompt, getPactMode } from '../utils/timePact';
 import { pactRevision, stripPactTags, type PactTurn } from '../utils/timePactDirective';
@@ -1025,6 +1026,10 @@ export const useChatAI = ({
             const pactTurn: PactTurn | undefined = pactUser && pactPrompt && pactMode !== 'off' && !payload.flags.promptBuildSkipped
                 ? { id: pactUser.id, revision: pactRevision(pactUser), mode: pactMode } : undefined;
             if (pactTurn) fullMessages.push({ role: 'system', content: pactPrompt });
+            const trpgPrompt = shijiUser && !skipEmotionInjection && !payload.flags.promptBuildSkipped
+                && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id
+                ? buildTrpgInvitePrompt(char.id, shijiUser) : '';
+            if (trpgPrompt) fullMessages.push({ role: 'system', content: trpgPrompt });
             // Draw once per actual user turn, before local/cloud dispatch; never in shared previews.
             if (!payload.flags.promptBuildSkipped && !homePhoneContext) {
                 const lastUser = [...contextMsgs].reverse().find(m=>m.role==='user');
@@ -2180,6 +2185,7 @@ export const useChatAI = ({
                 char,
                 shijiTurnId,
                 pactTurn,
+                trpg: !!trpgPrompt,
                 userProfile,
                 emojis,
                 categories,

@@ -1,3 +1,4 @@
+import { buildTrpgInvitePrompt, deliverTrpgInvitation, takeTrpgTicket } from '../utils/trpgInvite';
 import { getScheduleWallClock } from '../utils/scheduleTime';
 import { getDailyScheduleForChar } from '../utils/dailySchedule';
 import { proactiveRestReason } from '../utils/proactiveRest';
@@ -2456,6 +2457,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const systemPrompt = payload.systemPrompt;
               const apiMessages = payload.cleanedApiMessages;
               const fullMessages = payload.fullMessages;
+              const trpg = !payload.flags.promptBuildSkipped && buildTrpgInvitePrompt(charId);
+              if (trpg) fullMessages.push({ role: 'system', content: trpg });
 
               // 3c. 情绪评估 fire-and-forget — 与主 API 并行，沿用 useChatAI 的 API 选择逻辑：
               //     角色专属情绪 API > 主 apiConfig（与记忆宫殿副 API 完全独立）
@@ -2517,7 +2520,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   const chain = [lastReasoning, ...thinkBlocks].filter(s => !!s).join('\n\n').trim();
                   if (chain) pendingThinkingChain = chain;
               }
-              aiContent = aiContent.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/gi, '');
+              aiContent = aiContent.replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, '').replace(/<(?:think|thinking|thought)>[\s\S]*$/gi, '');
               aiContent = aiContent.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, '');
               aiContent = aiContent.replace(/^[\w一-龥]+:\s*/, '');
               aiContent = aiContent.replace(/\s*\[(?:聊天|通话|约会)\]\s*/g, '\n').trim();
@@ -2564,6 +2567,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
 
               aiContent = ChatParser.sanitize(aiContent);
+              const ticket = trpg ? takeTrpgTicket(aiContent) : undefined;
+              if (ticket?.story) aiContent = ticket.text;
 
               if (aiContent) {
                   // 双语翻译:沿用 useChatAI 的 <翻译><原文>..</原文><译文>..</译文></翻译> 协议,
@@ -2704,6 +2709,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }
               }
 
+              if (ticket?.story) {
+                  const sent = await deliverTrpgInvitation(charId, ticket.story, async msg => {
+                      const id = await DB.saveMessage({ ...msg, timestamp: baseTimestamp + offset });
+                      savedPreviewChunks.push(msg.content);
+                      return id;
+                  });
+                  if (sent) offset++;
+              }
               if (offset > 0) {
                   const previewSource = savedPreviewChunks.join(' ').trim();
                   const preview = previewSource.replace(/\s+/g, ' ').trim().slice(0, 120)

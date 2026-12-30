@@ -258,6 +258,10 @@ export function normalizeMessageContent(
     // TRPG 跑团片段：从 TRPG 游戏里多选转发到聊天的剧情。必须翻成完整可读文本，
     // 让上下文 / 归档 / palace 都能读到"和用户一起玩游戏时发生了什么"，并标明来自 TRPG。
     if (type === 'trpg_card') {
+        if (msg.metadata?.trpgInvite) {
+            const status = msg.metadata.status === 'accepted' ? '已接受' : msg.metadata.status === 'later' ? '改天再玩' : '尚未答复';
+            return '[TRPG 邀请] ' + charName + String(msg.content || '').replace(/^邀请你/, () => '邀请' + userName) + '（' + status + '）';
+        }
         const t = msg.metadata?.trpg as {
             gameTitle?: string;
             userName?: string;

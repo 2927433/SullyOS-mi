@@ -33,6 +33,7 @@
 // |           | ls_mirror_v1（localStorage 镜像，最容易漏）/ spark_* 等 | 分页逐行 |
 // | themes 表 | 聊天气泡主题：user / ai 两侧各自的 backgroundImage / decoration / avatarDecoration | 分页逐行 |
 // | user_profile 表 | avatar（我方头像）/ perCharAvatars（分角色头像） | 分页逐行 |
+// | games 表 | coverToken（剧本封面） | 分页逐行 |
 // | social_posts 表 | authorAvatar（帖子作者）/ comments[].authorAvatar（评论作者） | 分页逐行 |
 // | groups 表 | avatar（群头像） | 分页逐行 |
 // | character_groups 表 | avatar（角色分组图标） | 分页逐行 |
@@ -77,6 +78,7 @@ export const REF_SOURCE_STORES = [
     'themes',
     'emojis',
     'user_profile',
+    'games',
     'social_posts',
     'groups',
     'character_groups',

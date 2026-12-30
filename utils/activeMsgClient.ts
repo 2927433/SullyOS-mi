@@ -1,3 +1,4 @@
+import { buildTrpgInvitePrompt } from './trpgInvite';
 import { resolveDialogueApi } from './characterApi';
 import { stoppedReplyStateEntries } from './amsgStoppedReplyClient';
 import { loadCharacterContextMessages } from './chatContextRange';
@@ -841,6 +842,7 @@ export const buildFirePack = async (
     ? `- 你的记忆库里存着这些月份的经历：${recallableMonths.join('、')}。想聊起其中某段时，先输出 [[RECALL: 年-月]] 把细节取回来再写，别凭印象编。`
     : null;
 
+  const trpg = templateStub ? '' : buildTrpgInvitePrompt(char.id);
   const template = templateStub ? AMSG2_INSTANT_STUB_TEMPLATE : [
     '你将代表下面这个角色，生成一条“主动发给用户”的私聊消息。',
     '',
@@ -853,6 +855,7 @@ export const buildFirePack = async (
     '- 语气更像真人突然想起对方时发来的私聊，不要像在完成任务。',
     '- 角色设定里描述的查记忆、读日记、联网搜索、逛小红书等能力照常可用：需要时正常输出对应标签，系统会取回结果后让你继续写。',
     ...(recallHint ? [recallHint] : []),
+    ...(trpg ? [trpg] : []),
     '',
     '【角色系统设定】',
     systemPrompt,

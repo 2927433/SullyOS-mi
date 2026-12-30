@@ -35,7 +35,7 @@ const BLOCK_RULES: Array<{ open: RegExp; close: RegExp }> = [
 
 /** 单行级排除：含任何 [[...]] 指令、日程指令、双语标记的行不预览。 */
 function isLinePreviewable(line: string): boolean {
-    if (!line) return false;
+    if (!line || /^(?:🎟️?|🎫)\s*(?:《|$)/u.test(line)) return false;
     if (line.includes('[[')) return false;                    // SEND_EMOJI / QUOTE / ACTION / RECALL / XHS_* …
     if (/^\[schedule_message\s*\|/i.test(line)) return false; // 定时消息指令
     if (/%%BILINGUAL%%|%%TRANS%%/i.test(line)) return false;

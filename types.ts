@@ -3963,10 +3963,13 @@ export interface QuizSession {
 }
 
 export type GameTheme = 'fantasy' | 'cyber' | 'horror' | 'modern';
+export type GameAtmosphere = 'ink' | 'case' | 'shade' | 'love' | 'daily' | 'cyber' | 'fantasy';
 
 export interface GameActionOption {
     label: string;
     type: 'neutral' | 'chaotic' | 'evil';
+    attribute?: number; // 本局属性栏索引 0–2，旧卡无此字段
+    skill?: string;
 }
 
 export interface GameLog {
@@ -3976,9 +3979,11 @@ export interface GameLog {
     content: string;
     timestamp: number;
     diceRoll?: {
-        result: number;
+        result: number; // D20 原始骰面，天然 1/20 优先
         max: number;
         check?: string;
+        bonus?: number;
+        total?: number;
         success?: boolean;
     };
     // 自动总结后，被归档折叠的日志会标记为 archived（不删除，UI 灰显折叠）
@@ -3995,6 +4000,14 @@ export interface GameSummary {
 }
 
 export interface GameSession {
+    atmosphere?: GameAtmosphere;
+    attributes?: number[]; // 三项加值按属性栏顺序保存，随本局存档
+    coverToken?: string;
+    playKind?: import('./utils/trpgStories').PlayKind;
+    storyId?: string;
+    secretPlan?: string; // 只给主持人，不写入转发卡片和前情。
+    caseTruth?: string;
+    previousTurn?: { from: string; status: GameSession['status'] };
     id: string;
     title: string;
     theme: GameTheme;

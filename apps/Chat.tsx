@@ -1,3 +1,4 @@
+import { answerTrpgInvite } from '../utils/trpgInvite';
 import ChatMetaSettings from '../components/chat/ChatMetaSettings';
 import PactNotes from '../components/schedule/PactNotes';
 import {repairClearGlassBackground} from '../utils/clearGlassBackground';
@@ -1716,6 +1717,17 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         });
         await reloadMessages(visibleCountRef.current);
     }, [char, reloadMessages]);
+
+    const handleTrpgAnswer = useCallback(async (message: Message, answer: 'accepted' | 'later') => {
+        if (message.charId !== activeCharIdRef.current || homePhone) return;
+        try {
+            const applied = await answerTrpgInvite(message, answer);
+            if (activeCharIdRef.current !== message.charId) return;
+            if (!applied) addToast('这封邀请已处理或过期', 'info');
+            else if (answer === 'accepted') openApp(AppID.Game);
+            await reloadMessages(visibleCountRef.current);
+        } catch { addToast('未能保存答复，请稍后再试', 'error'); }
+    }, [homePhone, openApp, addToast, reloadMessages]);
 
     // 用户点「生活记录」代记卡选择确认 / 否决：
     // 否决 → 记录标记 rejected（不再计入注入摘要）+ 回滚银行流水（expense）+
@@ -4304,6 +4316,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onMcdCandidate={handleMcdCandidate}
                             onResolveTransfer={handleResolveTransfer}
                             onResolveLifeRecord={handleResolveLifeRecord}
+                            onTrpgAnswer={homePhone ? undefined : handleTrpgAnswer}
                             onOpenCollaborationFile={handleOpenCollaborationFile}
                             onOpenAgreement={(agreementId, status) => {
                                 if (agreementId) localStorage.setItem('sully:agreement-focus', JSON.stringify({ id: agreementId, tab: status === 'active' ? 'active' : 'archive' }));

@@ -1,3 +1,4 @@
+import { deliverTrpgInvitation, takeTrpgTicket } from './trpgInvite';
 import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 /**
  * applyAssistantPostProcessing — 抽自 hooks/useChatAI.ts 的 sendMessage 后处理管线
@@ -512,6 +513,7 @@ export interface PostProcessCtx {
     replyRun?: ReplyRun;
     /** A visible user message in the current private chat, frozen before dispatch. */
     shijiTurnId?: number;
+    trpg?: boolean;
     pactTurn?: PactTurn;
     char: CharacterProfile;
     userProfile: UserProfile;
@@ -2411,6 +2413,11 @@ export async function applyAssistantPostProcessing(
         aiContent = aiContent.replace(/\[html\][\s\S]*?\[\/html\]/gi, '[HTML 卡片]').trim();
     }
 
+    // Ticket text stays human-readable on push. Only the final visible reply can
+    // issue a card, after tool, diary, thinking and HTML blocks are consumed.
+    const ticket = ctx.trpg ? takeTrpgTicket(aiContent) : undefined;
+    if (ticket?.story) aiContent = ticket.text;
+
     // ─── Step 6: 展示本轮回复 (二轮结果 B / 无二轮时的单轮回复) ───
     // - 跑过二轮 (data !== initialData): aiContent 现在是 B; 一轮正文 A 已在 Step 2 开头先行展示, 这里只展示 B。
     // - 有重生指令但没真正发起二轮 (data 不变: 未配置/无结果/无日志/已激活/二轮异常 等): A 已展示, 跳过避免重复。
@@ -2423,11 +2430,18 @@ export async function applyAssistantPostProcessing(
             .trim();
         if (sanitizedBody) {
             await replyStep(async () => renderAndPersist(aiContent, pendingThinkingChain));
-        } else if (!leadInRendered && (data !== initialData || recallMatch || searchMatch || readDiaryMatch || fsReadDiaryMatch)) {
+        } else if (!ticket?.story && !leadInRendered && (data !== initialData || recallMatch || searchMatch || readDiaryMatch || fsReadDiaryMatch)) {
             // 跑过二轮却吐空, 且本轮还没展示过任何内容 → 至少补一句, 避免整轮静默。
             await replyStep(async () => renderAndPersist('嗯...', pendingThinkingChain));
         } else {
             setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
         }
+    }
+    const story = ticket?.story;
+    if (story) {
+        const sent = await replyStep(() => deliverTrpgInvitation(char.id, story, msg => persistMessage({
+            ...msg, metadata: { ...mcdInheritMeta, ...msg.metadata },
+        }), messageTimestamp));
+        if (sent) setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
     }
 }

@@ -5,6 +5,7 @@ import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
 import { consumePenPresetTarget } from '../utils/penPresets';
 import {
     consumeBankPresetTarget,
+    consumeTrpgPresetTarget,
     deletePromptPreset,
     exportPromptPresets,
     importPromptPresets,
@@ -26,6 +27,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'diary', label: '日记', subtitle: 'TA 的手记和交换日记回页', emoji: '🐿️' },
     { id: 'novel', label: '笔友会', subtitle: '书稿、来稿、小剧场和读者评论', emoji: '🐒' },
     { id: 'bank', label: '存钱罐', subtitle: '记账点评、月末留言、心愿与小店来访', emoji: '🐱' },
+    { id: 'trpg', label: 'TRPG', subtitle: '剧本馆的叙事风格与队友台词', emoji: '🎭' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -84,11 +86,14 @@ const PresetApp: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        const pen = consumePenPresetTarget();
-        const bank = consumeBankPresetTarget();
-        const target = bank ?? pen ?? consumeDiaryPresetTarget();
-        if (target === undefined) return;
-        const page = bank !== undefined ? 'bank' : pen !== undefined ? 'novel' : 'diary';
+        const requested = ([
+            ['trpg', consumeTrpgPresetTarget()],
+            ['bank', consumeBankPresetTarget()],
+            ['novel', consumePenPresetTarget()],
+            ['diary', consumeDiaryPresetTarget()],
+        ] as const).find(([, target]) => target !== undefined);
+        if (!requested) return;
+        const [page, target = ''] = requested;
         setModule(page);
         setCharacterId(target);
         setScope(target ? 'character' : 'global');
@@ -244,6 +249,11 @@ const PresetApp: React.FC = () => {
                         {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
                     </select>
                 )}
+                {module === 'trpg' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        全局预设用于整场叙事，指定角色的预设只在 TA 参演时生效。用 {'{{char}}'} 代入队友名，{'{{user}}'} 代入你的名字。只勾选「TRPG」不会影响私聊。
+                    </p>
+                )}
                 {module === 'bank' && (
                     <p className="text-xs leading-relaxed text-[#8e6253] px-1">
                         存钱罐会同时使用全局和当前角色的预设。用 {'{{char}}'} 和 {'{{user}}'} 代入你们的名字。只勾选「存钱罐」不会影响私聊。
@@ -289,7 +299,7 @@ const PresetApp: React.FC = () => {
                         <h2 className="font-semibold text-sm">{editingId ? '编辑预设' : '新建预设'}</h2>
                         {editingId && <button type="button" onClick={() => resetEditor(module)} className="text-xs text-[#a98779]">取消编辑</button>}
                     </div>
-                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'novel' ? '预设名称，例如「少些套话，多写细节」' : module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
+                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'trpg' ? '预设名称，例如「留一点悬念」' : module === 'novel' ? '预设名称，例如「少些套话，多写细节」' : module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
                         className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
                     <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
                         className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />
