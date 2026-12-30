@@ -19,8 +19,8 @@ import type { Message } from '../types';
 
 /** 跨行块规则：open 命中进入抑制态，直到 close 命中（含闭合行本身）。 */
 const BLOCK_RULES: Array<{ open: RegExp; close: RegExp }> = [
-    // 拾集动作约定单行；多行或尚未收完的 JSON 也不漏给打字预览。
-    { open: /\[\[\s*SHIJI\s*[:：]/i, close: /\]\]/ },
+    // 拾集和时光契约动作约定单行；多行或尚未收完的 JSON 也不漏给打字预览。
+    { open: /\[\[\s*(?:SHIJI|PACT)\s*[:：]/i, close: /\]\]/ },
     // Notion / 飞书日记多行块 —— 正文是日记内容，不是聊天气泡
     { open: /\[\[(?:FS_)?DIARY_START/i, close: /\[\[(?:FS_)?DIARY_END\]\]/i },
     // HTML 卡片块

@@ -1,24 +1,42 @@
-import type {Task} from '../types';
-import {getCalendarDayDifference,getLocalDateKey} from './localDate';
-export const AGENDA_LEAD_DAYS=3;
-export function agendaForCharacter(tasks:Task[],now=new Date()):Task[]{
- const today=getLocalDateKey(now);
- return tasks.filter(t=>t.kind==='personal'&&t.deadline&&getCalendarDayDifference(today,t.deadline)!==null)
-  .sort((a,b)=>Number(a.isCompleted)-Number(b.isCompleted)||(a.deadline||'').localeCompare(b.deadline||'')||(a.plannedTime||'').localeCompare(b.plannedTime||''));
+import type { Task } from '../types';
+import { getCalendarDayDifference, getLocalDateKey } from './localDate';
+import { pactText, taskAudience, taskPriority, taskVisibleTo, type PactContext } from './sharedTasks';
+
+export const AGENDA_LEAD_DAYS = 3;
+
+/** Without a character ID this is the shared (all) view only. */
+export function agendaForCharacter(tasks: Task[], now = new Date(), charId?: string): Task[] {
+    const today = getLocalDateKey(now);
+    return tasks.filter(t => t.kind === 'personal' && t.deadline && getCalendarDayDifference(today,t.deadline) !== null
+        && (charId === undefined ? taskAudience(t) === 'all' : taskVisibleTo(t,charId)))
+        .sort((a,b) => Number(a.isCompleted)-Number(b.isCompleted)
+            || a.deadline!.localeCompare(b.deadline!) || (a.plannedTime || '').localeCompare(b.plannedTime || ''));
 }
-export function upcomingAgenda(tasks:Task[],now=new Date()):Task[]{
- const today=getLocalDateKey(now);
- return agendaForCharacter(tasks,now).filter(t=>{const days=getCalendarDayDifference(today,t.deadline!);return !t.isCompleted&&days!==null&&days>=0&&days<=AGENDA_LEAD_DAYS;});
+export function upcomingAgenda(tasks: Task[], now = new Date(), charId?: string): Task[] {
+    const today = getLocalDateKey(now);
+    return agendaForCharacter(tasks,now,charId).filter(t => {
+        const days = getCalendarDayDifference(today,t.deadline!);
+        return !t.isCompleted && days !== null && days >= 0 && days <= AGENDA_LEAD_DAYS;
+    });
 }
-export function agendaFact(t:Task,today:string):string{
- const days=getCalendarDayDifference(today,t.deadline!);
- const when=days===0?'今天':days===1?'明天':days!==null&&days>1?`${days}天后`:'日期已过，是否完成请以用户说明为准';
- return `${t.deadline}${t.plannedTime?' '+t.plannedTime:''}（用户当地，${when}）：${t.title}；${t.isCompleted?'用户已标记完成':'尚未标记完成，不等于没有做'}`;
+
+export function agendaFact(t: Task, today: string, absolute = false): string {
+    const days = getCalendarDayDifference(today,t.deadline!);
+    const when = days === 0 ? '今天' : days === 1 ? '明天' : days !== null && days > 1 ? days + '天后' : '日期已过';
+    return t.deadline + (t.plannedTime ? ' ' + t.plannedTime : '') + (absolute ? '' : '（' + when + '）')
+        + '：' + pactText(t.title) + (t.isCompleted ? '；用户已标记完成' : '');
 }
-/** All characters get the same user facts, but no audience list or other character identities. */
-export function renderSharedAgenda(tasks:Task[],now=new Date()):string{
- const entries=agendaForCharacter(tasks,now);if(!entries.length)return '';
- const today=getLocalDateKey(now);
- const near=upcomingAgenda(entries,now),rest=entries.filter(t=>!near.includes(t));
- return `\n[用户告诉你的日期安排 · 岁时笺]\n用户当地今天是 ${today}。\n`+[...near,...rest].slice(0,30).map(t=>agendaFact(t,today)).join('\n')+'\n这些是用户自己的安排，不是你的日程。你可以在聊天合适时自然提起、关心准备与结果，临近三天时更留意；不必每轮复述。只以你自己的身份回应，不虚构其他角色、监督人、共同提醒或群体互动。过去日期不要称为即将到来；未打勾不能推断用户失败。\n';
+
+export function renderSharedAgenda(tasks: Task[], now = new Date(), charId?: string, opts: PactContext = {}): string {
+    const today = getLocalDateKey(now);
+    const entries = agendaForCharacter(tasks,now,charId)
+        .map(task => ({task, rank:taskPriority(task,today,opts)}))
+        .filter(row => !opts.relevantOnly || row.rank > 0)
+        .sort((a,b) => b.rank-a.rank)
+        .slice(0,3);
+    if (!entries.length) return '';
+    // A fire pack may run days later. Never bake the generation day's relative dates into it.
+    return '\n[对方的安排 · 用户当地' + (opts.absoluteDates ? '' : '今天是 ' + today)
+        + '] 顺其自然地关心准备或结果，别反复催问；未勾选不代表没做。\n'
+        + entries.map(({task}) => agendaFact(task, today, opts.absoluteDates)).join('\n') + '\n';
 }

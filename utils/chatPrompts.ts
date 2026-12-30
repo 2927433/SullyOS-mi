@@ -5,6 +5,7 @@ import { hasReliableMessageTimestamp, protectPendingChatTurn } from './storyThea
 import { sarPublicContext } from './vrWorld/kanataPublicContext';
 import { kanataTitleContext } from './vrWorld/kanataTitle';
 import { selectCharacterContextMessages } from './chatContextRange';
+import { isChatPreviewMessage } from './chatMessageVisibility';
 
 import { CharacterProfile, UserProfile, Message, Emoji, EmojiCategory, GroupProfile, RealtimeConfig, DailySchedule } from '../types';
 import { ContextBuilder } from './context';
@@ -366,7 +367,12 @@ export const ChatPrompts = {
         // 开头一行框定，让模型明白这条出现在历史之后的 system 消息是"此刻的状态"，
         // 人设与规则仍以最上方的系统设定为准。
         let volatileState = `\n[System: 实时状态 (Live Context)]\n（以下是此刻的实时状态——当前时间、你正在做的事、你的情绪底色、周边动态。你的人设与聊天规则见最上方的系统设定，此处不再重复。）\n\n`;
+        const last = !forFirePack && currentMsgs.at(-1);
+        const pactTopic = last && last.role === 'user' && last.charId === char.id && isChatPreviewMessage(last)
+            && !last.metadata?.hidden && !last.metadata?.shijiOrder && (last.type === 'text' || last.type === 'voice')
+            ? last.content : '';
         volatileState += (await ContextBuilder.buildVolatileCoreState(char, {
+            pactTopic,
             includeDetailedMemories: true,
             emotion: {surface: 'chat', innerState: evolvedNarrative},
             scheduleDelivery: forFirePack ? 'worker' : undefined,

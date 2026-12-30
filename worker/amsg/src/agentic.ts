@@ -28,6 +28,7 @@ import {
   type McpResolvedToolCore,
 } from '../../../utils/mcpFireCore';
 import { sanitizeIntoSegments } from '../../../utils/sanitize';
+import { stripPactTags } from '../../../utils/timePactDirective';
 import { AMSG_SILENT_MARK } from '../../../utils/amsgFirePack';
 import {
   AMSG_FIRE_SCHEDULE_TOOL,
@@ -372,8 +373,9 @@ export function processLLMRound(
   // 正文解析认 mcp__ 前缀名（native 模式下模型在 tools 数组里见到的名字带前缀，
   // 掉格式写进正文时写的也是它）——core 的 alsoMatchPrefix 选项负责，exposedName 回裸名。
   const nativeToolCalls = mcp?.nativeToolCalls ?? [];
+  const toolText = stripPactTags(roundText);
   const textCalls = mcp?.resolve.size
-    ? extractTextFakedMcpCalls(roundText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX })
+    ? extractTextFakedMcpCalls(toolText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX })
     : [];
   // 排程工具同样两层，语法提取与入列拆开管：正文里的排程语法**始终**抠出来剥掉
   // （跟 MCP 同一条红线：调用语法不能进旁白/推送），要不要当调用入列另说——
@@ -385,7 +387,7 @@ export function processLLMRound(
   const hasNativeSchedule = nativeScheduleCalls.some(
     (tc) => tc?.function?.name === AMSG_FIRE_SCHEDULE_TOOL,
   );
-  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
+  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(toolText) : [];
   const scheduleCalls: ToolCall[] = [
     ...nativeScheduleCalls,
     ...(hasNativeSchedule ? [] : scheduleTextCalls).map((c) => ({
@@ -468,8 +470,11 @@ export function processLLMRound(
     : (fullText === scanText ? result : classifyLLMOutput(fullText));
   const cleanedText = finalScan.kind === 'finish' ? finalScan.cleanedText : finalScan.prefix;
   // 角色写了 MUSIC_ACTION 的话，把 prompt 里那句「你此刻在听」的那首歌冻进去（见 attachSceneSong）。
+  // Only the originating private reply may return a suggestion. Do not carry
+  // the turn identifier through other bubbles, scheduled pushes or plain replies.
+  const pactTurn = build.metadata?.amsgInstantChat === true && build.metadata.pactTurn;
   const directives = attachSceneSong(
-    finalScan.kind === 'finish' ? finalScan.directives : [],
+    finalScan.kind === 'finish' ? finalScan.directives.filter(d => d.type !== 'pact' || pactTurn) : [],
     build.sceneSong,
   );
 
@@ -479,7 +484,8 @@ export function processLLMRound(
   const xhsSession = buildXhsSessionPayload(
     directives, state.xhsShareNotes ?? build.xhsNotes, build.xhsXsecTokens);
   const finishMeta = directives.length > 0
-    ? { directives, ...(xhsSession ? { xhsSession } : {}) }
+    ? { directives, ...(xhsSession ? { xhsSession } : {}),
+        ...(directives.some(d => d.type === 'pact') ? { pactTurn } : {}) }
     : undefined;
   // 角色决定这次不说（见 AMSG_SILENT_MARK）。标记出现在哪一轮都算数：说了不发就整条
   // 不发，标记旁边多写的话是它在解释自己为什么不说，不是要发给对方的。
@@ -568,6 +574,7 @@ function buildScheduledPush(
   bannerBody?: string,
 ): Record<string, unknown> {
   const title = `来自 ${build.contactName}`;
+  const { pactTurn: _turn, ...metadata } = stripSarSnapshot(build.metadata);
   return {
     messageKind: 'content' as const,
     messageType: build.messageType,
@@ -580,7 +587,7 @@ function buildScheduledPush(
     taskId: build.taskId,
     metadata: {
       // SAR 快照不许摊进每一条（它只随最后一条经 extraMeta 回去）；调用方已摘过，这里兜一道。
-      ...stripSarSnapshot(build.metadata),
+      ...metadata,
       amsgOccurrenceMs: build.occurrenceMs,
       ...(extraMeta ?? {}),
     },

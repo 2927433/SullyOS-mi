@@ -1,5 +1,7 @@
 import {prepareChatMeta} from '../utils/chatMeta';
 import { buildShijiChatPrompt } from '../utils/shijiActions';
+import { buildPactPrompt, getPactMode } from '../utils/timePact';
+import { pactRevision, stripPactTags, type PactTurn } from '../utils/timePactDirective';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { createReplyRun, withReplyCancellation } from '../utils/chatReplyCancellation';
 
@@ -477,7 +479,7 @@ export async function evaluateEmotionBackground(
 interface UseChatAIProps {
     apiPresets?: import('../types').ApiPreset[];
     homePhoneContext?: () => string;
-    /** Only the phone's own private chat can receive an order. */
+    /** Only the phone's own private chat can receive orders and calendar suggestions. */
     shijiPrivateChat?: boolean;
     char: CharacterProfile | undefined;
     userProfile: UserProfile;
@@ -841,6 +843,15 @@ export const useChatAI = ({
                 : undefined;
             const shijiPrompt = shijiUser ? await replyStep(() =>
                 buildShijiChatPrompt(char.id, contextMsgs).catch(() => '')) : '';
+            const unansweredUserTurn = hasUnansweredUserTurn(currentMsgs, contextMsgs);
+            // Never attach a suggestion to old history, a regeneration or a card.
+            // The private-chat gate above excludes secondary phones and ordering apps.
+            const pactMode = shijiUser && !skipEmotionInjection ? getPactMode(char.id) : 'off';
+            const pactUser = pactMode !== 'off' && shijiUser
+                && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id
+                && (unansweredUserTurn || [...contextMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id)
+                ? shijiUser : undefined;
+            const pactPrompt = pactUser ? buildPactPrompt(char.id, pactUser) : '';
             // 本机 / 内网的 MCP 服务器（docs/mcp-client.md 教用户填的 http://localhost:18061
             // 就是这一类）：上云那一轮前端不注入 MCP 说明块，而 worker 从 CF 那头连不上这类
             // 地址、上云清单里压根没有它——两边都不说，角色这一轮彻底不知道自己有工具。
@@ -873,6 +884,7 @@ export const useChatAI = ({
                 // Only consult cached readiness. Old Workers would leak the tag
                 // into notifications or drop it, so this turn stays local.
                 ?? (instantChatOn && shijiPrompt && instantChatReadiness.workerBundleCurrent !== true ? 'shiji-worker-version' : null)
+                ?? (instantChatOn && pactPrompt && instantChatReadiness.workerBundleCurrent !== true ? 'pact-worker-version' : null)
                 ?? (luckinChatOn ? 'luckin-chat'
                 : mcdMiniOpen ? 'mcd'
                     : luckinMiniOpen ? 'luckin'
@@ -903,6 +915,8 @@ export const useChatAI = ({
                         ? '[AmsgInstantChat] 这一轮没上云（角色计划需要写入本机计划本），本地生成，计划工具照常可用'
                         : skipReason === 'shiji-worker-version'
                         ? '[AmsgInstantChat] 本轮在本地处理拾集卡片。更新并连接 Worker 后即可使用云端即时对话'
+                        : skipReason === 'pact-worker-version'
+                        ? '[AmsgInstantChat] 本轮在本地处理时光契约。更新并连接 Worker 后即可使用云端即时对话'
                         : `[AmsgInstantChat] 这一轮没上云（${skipReason} 点单流程需要客户端交互），本地生成`,
                 );
                 appendInstantTraceEntry({
@@ -971,7 +985,7 @@ export const useChatAI = ({
             const mealContext = await replyStep(async () => import('../utils/mealRuntime')
                 .then(({ mealsForChat, mealQuestion }) => mealsForChat(charForGen, userProfile, apiPresets,
                     !skipEmotionInjection && currentMsgs[currentMsgs.length - 1]?.role === 'user',
-                    mealQuestion(contextMsgs, char.id, hasUnansweredUserTurn(currentMsgs, contextMsgs))))
+                    mealQuestion(contextMsgs, char.id, unansweredUserTurn)))
                 .catch(() => ''));
             const payload = await replyStep(async () => stageT('payload', buildChatRequestPayload({
                 mealContext,
@@ -1003,16 +1017,19 @@ export const useChatAI = ({
                 ? payload.fullMessages
                 : withChatContinuation(payload.fullMessages, userProfile.name, {
                     // 生成前收进来的主动消息落在用户刚发的那句之后：该回的是用户那句。
-                    unansweredUserTurn: hasUnansweredUserTurn(currentMsgs, contextMsgs),
+                    unansweredUserTurn,
                 });
             if (naiInstruction && !payload.flags.promptBuildSkipped) fullMessages.push({ role: 'system', content: naiInstruction });
             const shijiTurnId = shijiUser && shijiPrompt && !payload.flags.promptBuildSkipped ? shijiUser.id : undefined;
             if (shijiTurnId != null) fullMessages.push({ role: 'system', content: shijiPrompt });
+            const pactTurn: PactTurn | undefined = pactUser && pactPrompt && pactMode !== 'off' && !payload.flags.promptBuildSkipped
+                ? { id: pactUser.id, revision: pactRevision(pactUser), mode: pactMode } : undefined;
+            if (pactTurn) fullMessages.push({ role: 'system', content: pactPrompt });
             // Draw once per actual user turn, before local/cloud dispatch; never in shared previews.
             if (!payload.flags.promptBuildSkipped && !homePhoneContext) {
                 const lastUser = [...contextMsgs].reverse().find(m=>m.role==='user');
                 const metaPrompt = await replyStep(()=>prepareChatMeta(char.id,char.chatMeta,
-                    ([...contextMsgs].reverse().find(m=>m.role==='user'||m.role==='assistant')?.role==='user'||hasUnansweredUserTurn(currentMsgs,contextMsgs))?lastUser?.id:undefined));
+                    ([...contextMsgs].reverse().find(m=>m.role==='user'||m.role==='assistant')?.role==='user'||unansweredUserTurn)?lastUser?.id:undefined));
                 if(metaPrompt)fullMessages.push({role:'system',content:metaPrompt});
             }
             const promptBuildSkipped = payload.flags.promptBuildSkipped;
@@ -1340,6 +1357,7 @@ export const useChatAI = ({
                     signal: replyRun.signal,
                     char,
                     shijiTurnId,
+                    pactTurn,
                     // 云端要发给模型的就是本地这一份，一个字不改（见 fire_pack 的 chat 段）。
                     chatMessages: (amsg2NoticesBlock
                         ? [...fullMessages, { role: 'system', content: amsg2NoticesBlock }]
@@ -2018,7 +2036,7 @@ export const useChatAI = ({
                     const contentNow: string = data.choices?.[0]?.message?.content || '';
                     // 兼容协议约定每轮只发一行。一次只执行一个，既让 12 轮真正按步骤自适应，
                     // 也避免一段失控正文批量触发多个副作用。
-                    const allFaked = extractTextFakedMcpCalls(contentNow, mcpToolResolve).slice(0, 1);
+                    const allFaked = extractTextFakedMcpCalls(stripPactTags(contentNow), mcpToolResolve).slice(0, 1);
                     const faked = allFaked
                         .filter(c => toolCallFingerprint(c.exposedName, c.args) !== lastExecutedSig);
                     // 兼容模式没有原生 tool_call id，模型重复写同名同参时绝不能再次执行
@@ -2161,6 +2179,7 @@ export const useChatAI = ({
                 replyRun,
                 char,
                 shijiTurnId,
+                pactTurn,
                 userProfile,
                 emojis,
                 categories,

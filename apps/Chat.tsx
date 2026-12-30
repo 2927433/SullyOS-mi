@@ -1,4 +1,5 @@
 import ChatMetaSettings from '../components/chat/ChatMetaSettings';
+import PactNotes from '../components/schedule/PactNotes';
 import {repairClearGlassBackground} from '../utils/clearGlassBackground';
 import ChatRecordSearch from '../components/chat/ChatRecordSearch';
 import {avatarFrameLayer} from '../utils/avatarFrameTarget';
@@ -4485,6 +4486,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
                 {/* 开关写着「已开启」、这一轮却在本地生成时，把原因说给用户听 */}
                 <InstantChatRouteNotice charId={activeCharacterId} />
+                {!homePhone && !selectionMode && !isTyping && !instantChatPending && char?.id &&
+                    <PactNotes key={char.id} charId={char.id}/>}
 
                 <ChatInputArea
                     compactHome={!!homePhone}

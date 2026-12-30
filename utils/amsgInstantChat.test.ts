@@ -279,6 +279,20 @@ describe('POST /instant-chat 的形状', () => {
     const { task } = await postOnce([{ role: 'user', content: '在吗' }]);
     expect(task.metadata).not.toHaveProperty('amsgSar');
     expect(task.metadata).not.toHaveProperty('shijiTurnId');
+    expect(task.metadata).not.toHaveProperty('pactTurn');
+  });
+
+  it('时光契约只在有候选安排时携带同轮编号、原话版本和当时的模式', async () => {
+    stubFirePackDeps();
+    const calls = mockInstantChatFetch(202, { status: 'accepted', uuid: 'uuid-pact' });
+    const pactTurn = { id: 105, mode: 'ask' as const, revision: 1234567 };
+    await sendInstantChatTurn({
+      char: CHAR, userProfile: USER, groups: [], realtimeConfig: {} as any,
+      api: API, chatMessages: [{ role: 'user', content: '明天去面试' }], pactTurn,
+    });
+    const call = calls.find(c => String(c.url).includes('/instant-chat'))!;
+    const task = JSON.parse(JSON.parse(String(call.init.body)).taskPayload.encryptedData);
+    expect(task.metadata).toMatchObject({ amsgInstantChat: true, pactTurn });
   });
 
   it('拾集只随本轮即时对话带回原私聊消息编号', async () => {

@@ -59,6 +59,8 @@ import { stripLeakedSourceTags } from './sanitize';
 import { extractShijiAction, parseShijiAction, stripShijiTags } from './shijiDirective';
 import { applyShijiChatAction } from './shijiActions';
 import type { ShijiChatAction } from './shijiTypes';
+import { applyPactAction, getPactMode } from './timePact';
+import { extractPactAction, pactRevision, parsePactAction, stripPactTags, type PactAction, type PactTurn } from './timePactDirective';
 
 // ─── 模块内辅助 ──────────────────────────────────────────────────────────────
 
@@ -105,7 +107,7 @@ export const splitSARChatSurfaceBubbles = (raw: string): string[] => {
     // Match canonical preprocessing before splitting. History-style stickers must
     // become emoji tokens, not text chunks that consume the next speech's slot.
     // This only normalizes display text; surface commands are never executed.
-    const withoutShares = extractMimickedXhsShares(normalizeChatText(stripShijiTags(raw))).cleanedContent;
+    const withoutShares = extractMimickedXhsShares(normalizeChatText(stripShijiTags(stripPactTags(raw)))).cleanedContent;
     const withoutCards = extractHtmlBlocks(withoutShares).cleanedContent;
     let content = ChatParser.sanitize(withoutCards, { keepCitations: true });
     // Only speech takes a surface slot. Card/action directives belong to canonical;
@@ -344,6 +346,7 @@ export type PostProcessDirective =
     // (LIFE → lifeRecords.executeLifeDirectives, NEWS_CARD → 落 news_card 消息)。
     | { type: 'life_record'; body: string }
     | { type: 'shiji'; action: ShijiChatAction }
+    | { type: 'pact'; action: PactAction }
     | { type: 'news_card'; body: string }
     // Notion / 飞书 写日记 — worker classifier 提取 title/content/mood, 我们拼回原 tag 给
     // line 465 (Notion) / 649 (飞书) 既有 handler 跑. title 可空, 客户端兜底.
@@ -414,6 +417,7 @@ function reconstructDirectiveTags(directives: PostProcessDirective[] | undefined
             case 'life_record':
                 parts.push(`[[LIFE:${d.body}]]`);
                 break;
+            case 'pact':
             case 'shiji':
                 // Read this object directly below. A note must never be re-parsed as a tool call.
                 break;
@@ -508,6 +512,7 @@ export interface PostProcessCtx {
     replyRun?: ReplyRun;
     /** A visible user message in the current private chat, frozen before dispatch. */
     shijiTurnId?: number;
+    pactTurn?: PactTurn;
     char: CharacterProfile;
     userProfile: UserProfile;
     emojis: Emoji[];
@@ -771,14 +776,19 @@ export async function applyAssistantPostProcessing(
     };
 
     // ─── Step 1: 初次粗洗 ───
-    // Separate the order before any normalizer or tool scanner sees its JSON.
+    // Separate structured actions before any normalizer or tool scanner sees their JSON.
     // Local passes share one slot. Only replay structured actions on instant chat.
     let shiji = skipSecondPassLLM
         ? parseShijiAction(directives?.find(d => d.type === 'shiji')?.action)
         : undefined;
+    let pact = skipSecondPassLLM
+        ? parsePactAction(directives?.find(d => d.type === 'pact')?.action)
+        : undefined;
     const normalizeAiContent = (raw: string): string => {
-        if (!skipSecondPassLLM && ctx.shijiTurnId != null) shiji ??= extractShijiAction(raw);
-        return normalizeChatText(stripShijiTags(raw));
+        if (!skipSecondPassLLM && ctx.pactTurn) pact ??= extractPactAction(raw);
+        const clean = stripPactTags(raw);
+        if (!skipSecondPassLLM && ctx.shijiTurnId != null) shiji ??= extractShijiAction(clean);
+        return normalizeChatText(stripShijiTags(clean));
     };
     let aiContent = replayedTagPrefix ? `${replayedTagPrefix}${rawAiContent}` : rawAiContent;
     aiContent = normalizeAiContent(aiContent);
@@ -2327,6 +2337,21 @@ export async function applyAssistantPostProcessing(
         } catch {
             ctx.replyRun?.check();
             addToast('拾集订单未保存，请检查本机存储空间', 'error');
+        }
+    }
+
+    const turn = ctx.pactTurn;
+    const pactAction = pact;
+    if (pactAction && turn && Number.isSafeInteger(turn.id)
+        && (turn.mode === 'ask' || turn.mode === 'auto') && getPactMode(char.id) === turn.mode) {
+        const original = contextMsgs.find(m => m.id === turn.id && m.charId === char.id && m.role === 'user');
+        if (original && pactRevision(original) === turn.revision) {
+            try {
+                await replyStep(() => applyPactAction(char.id, original, pactAction, ctx.replyRun?.signal));
+            } catch {
+                ctx.replyRun?.check();
+                addToast('时光契约未能保存，请检查本机存储空间', 'error');
+            }
         }
     }
 

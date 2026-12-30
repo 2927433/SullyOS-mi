@@ -3750,6 +3750,12 @@ export interface HandbookEntry {
 }
 
 export interface Task {
+    /** Old personal entries were shared with everyone. Old wishes used supervisorIds. */
+    audience?: 'private' | 'selected' | 'all';
+    originMessageId?: number;
+    updatedAt?: number;
+    support?: 'company' | 'encourage' | 'supervise';
+    feedback?: Record<string, string>;
     supervisorIds?: string[];
     kind?: 'wish' | 'plan' | 'personal';
     plannedTime?: string;
@@ -3783,6 +3789,8 @@ export interface Agreement {
 }
 
 export interface Anniversary {
+    /** Locally compressed photo for the album. Exclude from prompts. */
+    cover?: string;
     category?: 'meeting'|'relationship'|'promise'|'reunion'|'milestone'|'birthday'|'other';
     note?: string;
     repeatYearly?: boolean;

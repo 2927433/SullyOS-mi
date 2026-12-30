@@ -79,11 +79,22 @@ var parseCharCredId = (credId) => {
 };
 
 // utils/localDate.ts
+var DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 function getLocalDateKey(date = /* @__PURE__ */ new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+function parseLocalDateKey(key) {
+  const match = DATE_KEY_RE.exec(key);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 0, 0, 0, 0);
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) return null;
+  return parsed;
 }
 
 // utils/timezone.ts
@@ -10874,7 +10885,7 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.2";
+var AMSG_BUNDLE_VERSION = "2026-12-30.3";
 
 // utils/amsgTaskKinds.ts
 var AMSG_TASK_KIND_KEY = "amsgKind";
@@ -16072,6 +16083,30 @@ function extractShijiAction(text2) {
   }
 }
 
+// utils/timePactDirective.ts
+var stripPactTags = (text2) => text2.replace(
+  /\[\[[ \t]*PACT[ \t]*[:：](?:[^\[\]]*?\]\]|[^\r\n]*(?:\r?\n[ \t]*["{}][^\r\n]*)*)/gi,
+  ""
+);
+function parsePactAction(input) {
+  if (!input || typeof input !== "object") return;
+  const { title, date, time } = input;
+  if (typeof title !== "string" || !title.trim() || title.length > 100 || /[\u0000-\u001f[\]<>]/.test(title) || typeof date !== "string" || !parseLocalDateKey(date)) return;
+  if (time != null && time !== "" && (typeof time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) return;
+  return { title: title.trim(), date, ...time ? { time } : {} };
+}
+function extractPactAction(text2) {
+  if (!/\[\[[ \t]*PACT/i.test(text2)) return;
+  const visible = text2.replace(/<(think|thinking|thought|译文|字幕|翻译)>[\s\S]*?(?:<\/\1>|$)/gi, "").replace(/\[html\][\s\S]*?(?:\[\/html\]|$)/gi, "").replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, "");
+  const tag2 = /^[ \t]*\[\[[ \t]*PACT[ \t]*[:：][ \t]*([^\r\n[\]]{1,1024})\]\][ \t]*$/im.exec(visible);
+  if (!tag2) return;
+  try {
+    return parsePactAction(JSON.parse(tag2[1]));
+  } catch {
+    return;
+  }
+}
+
 // node_modules/.pnpm/@rei-standard+amsg-instant@0.11.0-next.6/node_modules/@rei-standard/amsg-instant/dist/index.mjs
 var PUSH_PAYLOAD_BYTE_ENCODER = new TextEncoder();
 function segmentTextWithProtectedBlocks(text2, options) {
@@ -16162,7 +16197,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => stripShijiTags(t).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => stripShijiTags(stripPactTags(t)).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes2 = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -16784,10 +16819,11 @@ function parseDiaryShort(m, type) {
   return { type, title, content };
 }
 function classifyLLMOutput(text2) {
-  const withoutShiji = stripShijiTags(text2);
+  const withoutPact = stripPactTags(text2);
+  const withoutActions = stripShijiTags(withoutPact);
   const toolCalls = [];
   for (const spec of DATA_TAGS) {
-    const matches = Array.from(withoutShiji.matchAll(spec.re));
+    const matches = Array.from(withoutActions.matchAll(spec.re));
     for (const m of matches) {
       const args = spec.toArgs(m);
       if (!args) continue;
@@ -16806,9 +16842,11 @@ function classifyLLMOutput(text2) {
     return { kind: "tool-request", prefix, sanitizedPrefix, toolCalls };
   }
   const directives = [];
-  const shiji = extractShijiAction(text2);
+  const shiji = extractShijiAction(withoutPact);
   if (shiji) directives.push({ type: "shiji", action: shiji });
-  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(withoutShiji);
+  const pact = extractPactAction(text2);
+  if (pact) directives.push({ type: "pact", action: pact });
+  const { text: textAfterTransfers, events: transferEvents } = extractTransferCommands(withoutActions);
   for (const ev of transferEvents) {
     if (ev.kind === "send") {
       const amount = parseTransferAmount(ev.amount);
@@ -17124,12 +17162,13 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const roundText = sarMask ? sarMask.masked : llmOutputText;
   const restoreSurfaces = (text2) => sarMask ? sarMask.restore(text2) : text2;
   const nativeToolCalls = mcp?.nativeToolCalls ?? [];
-  const textCalls = mcp?.resolve.size ? extractTextFakedMcpCalls(roundText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX }) : [];
+  const toolText = stripPactTags(roundText);
+  const textCalls = mcp?.resolve.size ? extractTextFakedMcpCalls(toolText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX }) : [];
   const nativeScheduleCalls = schedule?.nativeToolCalls ?? [];
   const hasNativeSchedule = nativeScheduleCalls.some(
     (tc) => tc?.function?.name === AMSG_FIRE_SCHEDULE_TOOL
   );
-  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
+  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(toolText) : [];
   const scheduleCalls = [
     ...nativeScheduleCalls,
     ...(hasNativeSchedule ? [] : scheduleTextCalls).map((c) => ({
@@ -17169,8 +17208,9 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const sarParse = sarPlan?.requiresEnvelope ? parseSarEnvelopeRounds(rounds, sarPlan) : null;
   const finalScan = sarParse ? classifyLLMOutput(sarParse.canonical) : fullText === scanText ? result : classifyLLMOutput(fullText);
   const cleanedText = finalScan.kind === "finish" ? finalScan.cleanedText : finalScan.prefix;
+  const pactTurn = build.metadata?.amsgInstantChat === true && build.metadata.pactTurn;
   const directives = attachSceneSong(
-    finalScan.kind === "finish" ? finalScan.directives : [],
+    finalScan.kind === "finish" ? finalScan.directives.filter((d) => d.type !== "pact" || pactTurn) : [],
     build.sceneSong
   );
   const xhsSession = buildXhsSessionPayload(
@@ -17178,7 +17218,11 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
     state.xhsShareNotes ?? build.xhsNotes,
     build.xhsXsecTokens
   );
-  const finishMeta = directives.length > 0 ? { directives, ...xhsSession ? { xhsSession } : {} } : void 0;
+  const finishMeta = directives.length > 0 ? {
+    directives,
+    ...xhsSession ? { xhsSession } : {},
+    ...directives.some((d) => d.type === "pact") ? { pactTurn } : {}
+  } : void 0;
   const declined = fullText.includes(AMSG_SILENT_MARK);
   const segments = declined ? [] : sanitizeIntoSegments(cleanedText);
   if (segments.length === 0) {
@@ -17218,6 +17262,7 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
 }
 function buildScheduledPush(message, build, extraMeta, bannerBody) {
   const title = `\u6765\u81EA ${build.contactName}`;
+  const { pactTurn: _turn, ...metadata } = stripSarSnapshot(build.metadata);
   return {
     messageKind: "content",
     messageType: build.messageType,
@@ -17230,7 +17275,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
     taskId: build.taskId,
     metadata: {
       // SAR 快照不许摊进每一条（它只随最后一条经 extraMeta 回去）；调用方已摘过，这里兜一道。
-      ...stripSarSnapshot(build.metadata),
+      ...metadata,
       amsgOccurrenceMs: build.occurrenceMs,
       ...extraMeta ?? {}
     },

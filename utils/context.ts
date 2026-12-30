@@ -249,6 +249,8 @@ export const ContextBuilder = {
             scheduleDelivery?: 'worker';
             /** 仅本次请求共用的读取结果；不缓存到下一轮，null 也不重复查询。 */
             scheduleSnapshot?: Promise<DailySchedule | null>;
+            /** Only the real private turn's current words may recall older calendar items. */
+            pactTopic?: string;
             memoryPalaceContext?: string;
             timeOptions?: { lastInteractionTs?: number; skipTimeAwareness?: boolean; conversational?: boolean };
         },
@@ -264,6 +266,9 @@ export const ContextBuilder = {
 
         context += ContextBuilder.buildEmotionContext(char, options?.emotion);
 
+        if (options?.emotion?.surface === 'chat') {
+            context += await userCalendarContext(char, options.pactTopic, options.scheduleDelivery === 'worker');
+        }
         if (options?.scheduleDelivery !== 'worker') context += await ContextBuilder.buildCurrentScheduleContext(char, options?.emotion?.surface === 'chat', options?.scheduleSnapshot);
         return context;
     },
@@ -534,6 +539,18 @@ ${addUsage}
     },
 };
 
+async function userCalendarContext(char: CharacterProfile, topic = '', absoluteDates = false) {
+    try {
+        const {DB} = await import('./db');
+        const [tasks, anniversaries] = await Promise.all([DB.getAllTasks(), DB.getAllAnniversaries()]);
+        const now = new Date();
+        const options = {topic, relevantOnly:true, absoluteDates:absoluteDates || char.timeAwarenessEnabled === false};
+        return renderSharedAgenda(tasks, now, char.id, options)
+            + renderSupervisedTasks(tasks, char.id, now, options)
+            + renderAnniversaryContext(anniversaries, char.id, now, options);
+    } catch { return ''; }
+}
+
 const renderCoreContext = async (
         worldbookSections: WorldbookSystemSections,
         char: CharacterProfile,
@@ -591,8 +608,10 @@ const renderCoreContext = async (
             context += ContextBuilder.buildTimeAwarenessBlock(char, timeOptions);
         }
 
-        // Read only this character's shared milestones; unavailable storage must not block a reply.
-        try {const {DB}=await import('./db');context+=renderAnniversaryContext(await DB.getAllAnniversaries(),char.id);const tasks=await DB.getAllTasks();context+=renderSupervisedTasks(tasks,char.id)+renderSharedAgenda(tasks);context+=renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id, new Date(), { includeSchedules: false });}catch{}
+        // Never pool a character's calendar with other participants. Private
+        // chat reads it once in the live block, preserving the stable prefix.
+        if (!groupOptions && !layout?.deferVolatile) context += await userCalendarContext(char, '', timeOptions?.skipTimeAwareness);
+        try {const {DB}=await import('./db');context+=renderCharacterAgreements(await DB.getAgreementsByCharId(char.id), char.id, new Date(), { includeSchedules: false });}catch{}
 
         // 1b. 自我领悟词条 (Self Insights) — 消化过程中反刍产生的常驻自我认知
         // 像情绪底色一样影响角色的行为和感受，注入在角色设定紧下方

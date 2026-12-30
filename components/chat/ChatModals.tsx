@@ -15,6 +15,8 @@ import { trackEvent } from '../../utils/analytics';
 import { CANTONESE_VOICE_SUPPORT_NOTE, VOICE_LANGUAGE_OPTIONS } from '../../utils/voiceLanguage';
 import { chatMessageFuzzyMatchesKeyword } from '../../utils/chatMessageSearch';
 import { canSaveShijiIdea, saveShijiIdea } from '../../utils/shijiShop';
+import PactEditor, {type PactDraft} from '../schedule/PactEditor';
+import {canKeepPact, taskFromChat} from '../../utils/pactBook';
 import { useOS } from '../../context/OSContext';
 
 interface ChatModalsProps {
@@ -279,6 +281,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     apiPresets, onAddApiPreset, onSaveEmotion, onClearBuffs,
 }) => {
     const {addToast} = useOS();
+    const [pact,setPact] = useState<PactDraft | null>(null);
     const [visibilitySelection, setVisibilitySelection] = useState<Set<string>>(new Set());
     const [historyPage, setHistoryPage] = useState(0);
     const [historySearch, setHistorySearch] = useState('');
@@ -360,6 +363,11 @@ const ChatModals: React.FC<ChatModalsProps> = ({
 
     return (
         <>
+            {pact && pact.task.supervisorId === activeCharacter?.id && !compactHome &&
+                <PactEditor draft={pact} close={()=>setPact(null)} saved={()=>{
+                    setPact(null);
+                    addToast('已收进时光契约','success');
+                }}/>}
             <Modal 
                 isOpen={modalType === 'transfer'} title="Credits 转账" onClose={() => setModalType('none')}
                 footer={<><button onClick={() => setModalType('none')} className="flex-1 py-3 bg-slate-100 rounded-2xl">取消</button><button onClick={onTransfer} className="flex-1 py-3 bg-orange-500 text-white rounded-2xl">确认</button></>}
@@ -1000,6 +1008,12 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 ? (selectedMessage.type === 'image' ? '取消收藏图片' : '取消收藏聊天消息')
                                 : (selectedMessage.type === 'image' ? '收藏图片' : '收藏聊天消息')}
                         </button>
+                    )}
+                    {canKeepPact(selectedMessage,activeCharacter?.id) && (
+                        <button className="w-full py-3 rounded-2xl bg-violet-50 text-violet-800 font-medium" onClick={()=>{
+                            setPact({task:taskFromChat(selectedMessage)});
+                            setModalType('none');
+                        }}>记入时光契约</button>
                     )}
                     {canSaveShijiIdea(selectedMessage, activeCharacter?.id) && (
                         <button className="w-full py-3 bg-amber-50 text-amber-800 font-medium rounded-2xl" onClick={async () => {

@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {getLocalDateKey} from './localDate';
 import {DB} from './db';import{ChatParser}from'./chatParser';
 import{validateAutomaticAnniversary,anniversaryOccurrence,renderAnniversaryContext,anniversaryDayLabel}from'./sharedAnniversaries';
 describe('shared anniversary boundaries',()=>{
@@ -19,4 +20,13 @@ describe('shared anniversary boundaries',()=>{
 
 it('does not let a late anniversary thought overwrite edits or resurrect deletion',async()=>{const entry={id:'late-anni',charId:'late-char',date:'2026-10-17',title:'确认关系',note:'原备注'};await DB.saveAnniversary(entry);await DB.saveAnniversary({...entry,note:'用户已经补充的新备注'});expect(await DB.saveAnniversaryThought(entry,'迟到的想法')).toBeNull();expect((await DB.getAllAnniversaries()).find(e=>e.id===entry.id)?.note).toBe('用户已经补充的新备注');await DB.deleteAnniversary(entry.id);expect(await DB.saveAnniversaryThought(entry,'迟到的想法')).toBeNull();});
 
-it('loads saved own anniversaries through the real character context pipeline',async()=>{const {ContextBuilder}=await import('./context');await DB.saveAnniversary({id:'context-anni-a',charId:'context-anni-a',date:'2026-10-16',title:'A独有的承诺'});await DB.saveAnniversary({id:'context-anni-b',charId:'context-anni-b',date:'2026-10-16',title:'B独有的秘密'});const messages=await ContextBuilder.buildCharacterRequest({char:{id:'context-anni-a',name:'A'}as any,user:{name:'用户'}as any},[{role:'user',content:'今天聊聊。'}]);const request=JSON.stringify(messages);expect(request).toContain('A独有的承诺');expect(request).not.toContain('B独有的秘密');});
+it('loads today’s own anniversaries through the real character context pipeline', async () => {
+  const {ContextBuilder}=await import('./context');
+  const date=getLocalDateKey(new Date());
+  await DB.saveAnniversary({id:'context-anni-a',charId:'context-anni-a',date,title:'A独有的承诺'});
+  await DB.saveAnniversary({id:'context-anni-b',charId:'context-anni-b',date,title:'B独有的秘密'});
+  const messages=await ContextBuilder.buildCharacterRequest({char:{id:'context-anni-a',name:'A'}as any,user:{name:'用户'}as any},[{role:'user',content:'今天聊聊。'}]);
+  const request=JSON.stringify(messages);
+  expect(request).toContain('A独有的承诺');
+  expect(request).not.toContain('B独有的秘密');
+});
