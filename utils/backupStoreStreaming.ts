@@ -1,6 +1,5 @@
 import { DB } from './db';
 import { createV2ArrayFieldWriter, type ZipFileWriter } from './backupFormat';
-import { compactMemoryLink } from './memoryPalace/linkPrecision';
 
 /** One snapshot transaction per store, one record at a time. Transform must be
  * synchronous: waiting for external I/O inside an IDB cursor closes its tx.
@@ -20,8 +19,8 @@ export async function streamBackupArrayStore(
     });
     let index = 0;
     await DB.streamRawStoreData(storeName, item => {
-        const row = storeName === 'memory_links' ? compactMemoryLink(item) : item;
-        writer.appendSync([options.transform ? options.transform(row, index++) : row]);
+        // 备份保持当前数值，尤其是尚未手动整理的旧记忆关联。
+        writer.appendSync([options.transform ? options.transform(item, index++) : item]);
     });
     return writer.finish();
 }

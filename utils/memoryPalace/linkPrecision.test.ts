@@ -26,9 +26,13 @@ beforeEach(async () => {
 const link = (id: string, strength: number) => ({ id, sourceId: 'a', targetId: id, type: 'emotional' as const, strength });
 
 describe('连接权重收敛，不删边、不改关联', () => {
-    it('旧备份导入也收敛精度，不把冗长小数重新写回库', async () => {
-        await DB.importFullData({ memoryLinks: [link('b', 0.2789476291284245)] } as any);
-        expect(await DB.getRawStoreData('memory_links')).toEqual([link('b', 0.27895)]);
+    it('恢复旧备份保留原始精度，两条极接近的关联仍按原分数排序', async () => {
+        const weaker = link('b', 0.2789476291284245);
+        const stronger = link('c', 0.2789476291284246);
+        await DB.importFullData({ memoryLinks: [weaker, stronger] } as any);
+        expect(await DB.getRawStoreData('memory_links')).toEqual([weaker, stronger]);
+        const ranked = (await MemoryLinkDB.getBySourceId('a')).sort((a, b) => b.strength - a.strength);
+        expect(ranked.map(row => row.id)).toEqual(['c', 'b']);
     });
     it('单条和批量写入缩短长小数；不改调用方对象或其它字段', async () => {
         const first = { ...link('b', 0.2789476291284245), extra: '旧字段保留' };
@@ -42,9 +46,23 @@ describe('连接权重收敛，不删边、不改关联', () => {
     it('旧库跨批整理幂等，完整保留每条边及扩展字段', async () => {
         const rows = Array.from({ length: 1203 }, (_, i) => ({ ...link(`l${String(i).padStart(4, '0')}`, 0.2789476291284245), note: i }));
         await seed(rows);
-        expect(await MemoryLinkDB.compactStrengths()).toBe(1203);
+        const progress: number[][] = [];
+        expect(await MemoryLinkDB.compactStrengths((changed, scanned) => progress.push([changed, scanned]))).toBe(1203);
+        expect(progress).toEqual([[500, 500], [1000, 1000], [1203, 1203]]);
         expect(await DB.getRawStoreData('memory_links')).toEqual(rows.map(row => ({ ...row, strength: 0.27895 })));
         expect(await MemoryLinkDB.compactStrengths()).toBe(0);
+    });
+
+    it('跨批整理使用最新连接，已经更新过的分数不会被旧值覆盖', async () => {
+        const rows = Array.from({ length: 501 }, (_, i) => link(String(1000 + i), 0.3456789));
+        await seed(rows);
+        let concurrent: Promise<void> | undefined;
+        const updated = link('1500', 0.98765);
+        expect(await MemoryLinkDB.compactStrengths((_, scanned) => {
+            if (scanned === 500) concurrent = MemoryLinkDB.save(updated);
+        })).toBe(500);
+        await concurrent;
+        expect(await MemoryLinkDB.getByTargetId('1500')).toEqual([updated]);
     });
 
     it('共同激活的 +0.05 不积累长尾小数，也不丢连接', async () => {

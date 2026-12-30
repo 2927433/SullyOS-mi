@@ -1145,10 +1145,36 @@ describe('记忆向量：压成紧凑形态', () => {
             tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
         });
         const result = await optimizeResourceStorage();
+        expect(result.linkError).toBeNull();
         expect(result.linksCompacted).toBe(1);
         expect(await DB.getRawStoreData('memory_links')).toEqual([{ id: 'old-link', sourceId: 'm1', targetId: 'm2', type: 'emotional', strength: 0.27895 }]);
         expect((await optimizeResourceStorage()).linksCompacted).toBe(0);
     });
+    it('关联整理中断会报告错误，旧分数仍在，重试可继续', async () => {
+        const original = { id: 'retry', sourceId: 'a', targetId: 'b', type: 'emotional', strength: 0.37654321 };
+        await clearStore('memory_links');
+        await seedStore('memory_links', [original]);
+        const update = IDBCursor.prototype.update;
+        const stub = vi.spyOn(IDBCursor.prototype, 'update').mockImplementation(function (this: IDBCursor, value: unknown) {
+            const request = update.call(this, value);
+            if (this.source.name === 'memory_links') {
+                request.addEventListener('success', () => request.transaction!.abort());
+            }
+            return request;
+        });
+        try {
+            const result = await optimizeResourceStorage();
+            expect(result.linkError).toBeTruthy();
+            expect(result.linksCompacted).toBe(0);
+            expect(result.vectorError).toBeNull();
+            expect(await DB.getRawStoreData('memory_links')).toEqual([original]);
+        } finally {
+            stub.mockRestore();
+        }
+        expect(await optimizeResourceStorage()).toMatchObject({ linksCompacted: 1, linkError: null });
+        expect(await DB.getRawStoreData('memory_links')).toEqual([{ ...original, strength: 0.37654 }]);
+    });
+
     /** 直接塞一条旧 number[] 形态的向量（绕开 MemoryVectorDB.save，它会当场转成紧凑形态）。 */
     async function seedLegacyVector(memoryId: string, charId: string, dims: number): Promise<number[]> {
         const vector = Array.from({ length: dims }, (_, i) => (i % 7) / 7 - 0.5);

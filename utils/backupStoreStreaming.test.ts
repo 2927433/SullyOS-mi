@@ -6,7 +6,7 @@ import { streamBackupArrayStore } from './backupStoreStreaming';
 import { collectBlobRefs } from './backupBlobs';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
 
-it('全备份逐条读连接并收敛精度，跨片零丢失，旧导入器可直接还原', async () => {
+it('全备份逐条读连接，跨片导出与恢复均保留原始精度', async () => {
     const db = await openDB();
     const count = 1203;
     await new Promise<void>((resolve, reject) => {
@@ -29,10 +29,12 @@ it('全备份逐条读连接并收敛精度，跨片零丢失，旧导入器可�
     const manifest = JSON.parse(await loaded.file('manifest.json')!.async('string'));
     const restored: any = await assembleV2Backup(loaded as any, manifest);
     expect(restored.memoryLinks).toHaveLength(count);
-    expect(restored.memoryLinks[1202]).toEqual({ id: 'edge_1202', sourceId: 'a', targetId: 'b1202', type: 'emotional', strength: 0.27895, extra: 1202 });
+    expect(restored.memoryLinks[1202]).toEqual({ id: 'edge_1202', sourceId: 'a', targetId: 'b1202', type: 'emotional', strength: 0.2789476291284245, extra: 1202 });
     expect((await DB.getRawStoreData('memory_links'))[0].strength).toBe(0.2789476291284245);
     await DB.importFullData(restored);
-    expect(await DB.getRawStoreData('memory_links')).toHaveLength(count);
+    const rows = await DB.getRawStoreData('memory_links');
+    expect(rows).toHaveLength(count);
+    expect(rows[1202].strength).toBe(0.2789476291284245);
 });
 
 it('逐条转换之后的序列化仍收集图片令牌，跳过记录不计入 manifest', async () => {

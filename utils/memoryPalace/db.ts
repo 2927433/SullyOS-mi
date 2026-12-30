@@ -13,6 +13,7 @@ import type {
 import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD } from './types';
 import { bm25Index } from './bm25Index';
 import { isPenMemory } from './penSource';
+import { compactMemoryLink } from './linkPrecision';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
@@ -577,7 +578,7 @@ export const MemoryVectorDB = {
 // ─── MemoryLink CRUD ──────────────────────────────────
 
 export const MemoryLinkDB = {
-    save: (link: MemoryLink) => put<MemoryLink>(STORE_MEMORY_LINKS, link),
+    save: (link: MemoryLink) => put<MemoryLink>(STORE_MEMORY_LINKS, compactMemoryLink(link)),
 
     delete: (id: string) => deleteByKey(STORE_MEMORY_LINKS, id),
 
@@ -612,11 +613,51 @@ export const MemoryLinkDB = {
             const tx = db.transaction(STORE_MEMORY_LINKS, 'readwrite');
             const store = tx.objectStore(STORE_MEMORY_LINKS);
             for (const link of links) {
-                store.put(link);
+                store.put(compactMemoryLink(link));
             }
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         });
+    },
+
+    /** 手动整理旧连接。每批只更新游标读到的当前值，批次间允许聊天继续写入。 */
+    async compactStrengths(onProgress?: (changed: number, scanned: number) => void): Promise<number> {
+        const batchSize = 500;
+        let scanned = 0;
+        let changed = 0;
+        let resumeAfter: IDBValidKey | undefined;
+        do {
+            const db = await openDB();
+            const range = resumeAfter === undefined ? undefined : IDBKeyRange.lowerBound(resumeAfter, true);
+            resumeAfter = undefined;
+            await new Promise<void>((resolve, reject) => {
+                const tx = db.transaction(STORE_MEMORY_LINKS, 'readwrite');
+                const request = tx.objectStore(STORE_MEMORY_LINKS).openCursor(range);
+                let count = 0;
+                let updates = 0;
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor) return;
+                    const link: MemoryLink = cursor.value;
+                    const next = compactMemoryLink(link);
+                    if (next !== link) {
+                        cursor.update(next);
+                        updates++;
+                    }
+                    if (++count === batchSize) resumeAfter = cursor.primaryKey;
+                    else cursor.continue();
+                };
+                tx.onabort = () => reject(tx.error ?? new Error('记忆连接整理已中断'));
+                tx.oncomplete = () => {
+                    scanned += count;
+                    changed += updates;
+                    resolve();
+                };
+            });
+            onProgress?.(changed, scanned);
+            if (resumeAfter !== undefined) await new Promise(resolve => setTimeout(resolve, 0));
+        } while (resumeAfter !== undefined);
+        return changed;
     },
 };
 
