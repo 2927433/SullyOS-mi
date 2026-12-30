@@ -167,16 +167,24 @@
 .gb-answer small {margin-top:7px}
 .gb-app .gb-round .gb-answer p {font-size:15px;color:#603c52}
 .gb-app .gb-quote {font-size:14px;background:#f4ebff;border-radius:14px;color:#775083;padding:10px 14px}
+.gb-app .gb-intro .gb-quote {border-radius:4px 14px 14px 14px;margin-left:8px}
+.gb-quote>b,.gb-thought>b {display:block;font-size:12px;line-height:1.4;margin-bottom:4px;color:#805397}
+.gb-app .gb-round .gb-answer .gb-thought {font-size:14px;color:#705073;border-left:3px solid #d8b7e5;padding-left:10px;margin:12px 0}
+.gb-app .gb-reveal {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;border-top:1px dashed #e6becd;padding-top:10px;margin-top:10px;font-size:12px;color:var(--hot)}
+.gb-app .gb-reveal>b {background:#ffe0eb;padding:2px 7px;border-radius:7px}
+.gb-app .gb-round .gb-reveal p {width:100%;margin:0}
 .gb-app .gb-round details .gb-row {font-size:14px}
+.gb-round details .gb-row b {flex:none;text-align:right}
 .gb-app .gb-challenge>.gb-row b {font-size:12px;color:var(--hot)}
-.gb-app .gb-challenge>h3,.gb-app .gb-scene {font-weight:700;margin:14px 0 6px;font-size:17px;text-align:left;width:100%}
+.gb-app .gb-challenge>h3,.gb-app .gb-scene {font-weight:500;margin:14px 0 6px;font-size:15px;line-height:1.7;text-align:left;width:100%;white-space:pre-wrap}
 .gb-app .gb-scene svg {font-size:14px;color:var(--hot)}
 .gb-app .gb-challenge p {font-size:13px}
 .gb-app .gb-option {width:100%;display:flex;gap:10px;justify-content:flex-start;border:1px solid var(--line);background:white;margin:10px 0;padding:10px;min-height:56px;border-radius:14px;font-size:14px}
 .gb-option b {border-radius:10px;padding:5px 8px;font:700 16px monospace;background:#ffe9f0;color:#ba3e6b;flex:none}
 .gb-option:nth-of-type(3) b {background:#efe5ff;color:#7355a8}
 .gb-option:nth-of-type(4) b {background:#dbf4f1;color:#29877c}
-.gb-option strong {font-size:13px;flex:none;margin-left:auto}
+.gb-option strong {font-size:13px;flex:none;margin-left:auto;text-align:right}
+.gb-app .gb-option small {font-size:11px}
 .gb-app .gb-option[aria-pressed=true] {box-shadow:inset 0 0 0 1px #e977a0}
 .gb-challenge .gb-primary {margin-top:7px}
 .gb-app .gb-ending {padding:20px;display:grid;justify-items:center;gap:14px;border:1px solid #efc1d1;background:linear-gradient(#fff0f2,#fffdf8 40%)}
@@ -195,6 +203,9 @@
 .gb-app .gb-sheetbody {padding:10px 20px calc(24px + var(--safe-bottom,0px))}
 .gb-sheet .gb-ico {background:#f9e8ed}
 .gb-app .gb-action {background:#f7ebf4;border-radius:13px;padding:12px;color:#873b6a;font-weight:bold;font-size:14px}
+.gb-app .gb-address {display:grid;gap:7px}
+.gb-app .gb-address input {flex:1}
+.gb-app .gb-address .gb-pill {border-radius:12px;min-height:44px;padding:8px 16px}
 .gb-switch {padding:6px 0}
 .gb-switch i {flex:none;background:#dbcdd6;width:43px;height:26px;border-radius:20px;padding:3px}
 .gb-switch i::after {content:'';display:block;width:20px;height:20px;border-radius:50%;background:white;box-shadow:0 1px 3px #512c4030}

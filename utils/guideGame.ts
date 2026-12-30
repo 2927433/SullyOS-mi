@@ -1,7 +1,7 @@
 import type { GuidebookSession as Game, GuidebookRound, GuideStyle, GuideTurn, GuidePick, GuideAward } from '../types';
 
 export const games = [
-    { id: 'reverse', name: '反向攻略', sub: '你出题，TA 来猜', intro: '为三个行动偷偷打分。TA 只能看到题目，交卷后才揭晓好感度。' },
+    { id: 'reverse', name: '反向攻略', sub: '你出题，TA 来猜', intro: 'TA 知道初始好感度。你偷偷给三个行动打分，交卷前 TA 看不到本轮选项的分值。' },
     { id: 'duet', name: '双向攻略', sub: '换你来打动 TA', intro: '单数回合你出题，双数回合换 TA 藏起心仪的答案。猜中加 15，猜错扣 5。' },
     { id: 'sync', name: '默契挑战', sub: '答案会一样吗？', intro: '在同一道题里独立作答。你的答案留在本机，选中同一项加 10 分。' },
     { id: 'story', name: '恋爱模拟器', sub: '你的选择写结局', intro: '每次选一个想做的行动，TA 的反应决定好感和下一幕。' },
@@ -58,7 +58,7 @@ export function readableGame(g: Game): boolean {
         && texts(r.charInsight,r.charExploration,r.charInnerThought,r.charReaction,r.direction)
         && Number.isInteger(r.charChoice) && r.charChoice>=0 && r.charChoice<=2 && optionsOK(r.options)
         && (r.picks === undefined ? isSolo(g) : Array.isArray(r.picks) && r.picks.length===ids.length &&
-            r.picks.every((p,i)=>p?.charId===ids[i] && texts(p.thought,p.reaction) && [0,1,2].includes(p.index))));
+            r.picks.every((p,i)=>p?.charId===ids[i] && texts(p.thought,p.reaction,p.feedback) && [0,1,2].includes(p.index))));
 }
 
 export function newGame(ids: string[], playStyle: GuideStyle, initial: number, count: number, scene: string): Game {
@@ -81,16 +81,31 @@ const checkIndex = (v: unknown) => {
     if (i < 0) throw Error('没有收到有效选择。进度已保留，可重新提交。');
     return i;
 };
-export function opening(g: Game): { speaker: string; text: string }[] {
+type Segment = { speaker: 'gm' | 'char'; text: string };
+function readSegments(data: unknown, solo: boolean, saved = false): Segment[] {
+    if (!Array.isArray(data)) return [];
+    const rows: Segment[] = [];
+    // Older saves can be longer than the 4–6 lines requested for a new game.
+    for (const item of data.slice(0, 32)) {
+        const row = record(item);
+        const speaker = row.speaker ?? row.role;
+        if (speaker !== 'gm' && !(solo && speaker === 'char')) continue;
+        const text = str(row.text ?? row.content, saved ? 4096 : 800);
+        if (text) rows.push({ speaker, text });
+        if (!saved && rows.length === 6) break;
+    }
+    return rows;
+}
+export function opening(g: Game): Segment[] {
     try {
         const data: unknown = JSON.parse(g.openingSequence || '[]');
-        return Array.isArray(data) ? data.map(record).map(x => ({ speaker:str(x.speaker), text:str(x.text) })).filter(x=>x.text) : [];
+        return readSegments(data, isSolo(g), true);
     } catch { return []; }
 }
 export function parseTurn(raw: unknown, g: Game): GuideTurn {
     const t = record(raw);
     const scene = str(t.scene || t.scenario, 450);
-    const texts = Array.isArray(t.options) ? t.options.map(o => str(record(o).text || o, 180)) : [];
+    const texts = Array.isArray(t.options) && t.options.length === 3 ? t.options.map(o => str(record(o).text || o, 180)) : [];
     if (!scene || texts.length !== 3 || !texts.every(Boolean) || new Set(texts).size !== 3) {
         throw Error('这道题缺少场景或三个不同的选项。原进度已保留。');
     }
@@ -105,9 +120,22 @@ export function parseTurn(raw: unknown, g: Game): GuideTurn {
 }
 export function openGame(g: Game, raw: unknown): Game {
     const obj = record(raw);
-    const turn = parseTurn(obj.turn || obj, g);
-    const segments = [{ speaker:'gm',text: str(obj.opening) || turn.scene }];
-    if (str(obj.line) && isSolo(g)) segments.push({speaker:'char',text:str(obj.line)});
+    const solo = isSolo(g);
+    const segments = readSegments(obj.segments, solo);
+    if (!segments.length) {
+        const scene = str(obj.opening);
+        const line = str(obj.line);
+        if (scene) segments.push({ speaker:'gm', text:scene });
+        if (solo && line) segments.push({ speaker:'char', text:line });
+    }
+    let turn: GuideTurn | undefined;
+    try {
+        turn = parseTurn(obj.turn || obj, g);
+    } catch (err) {
+        // Keep a usable opening. The editor can supply a local first turn without another request.
+        if (!segments.length) throw err;
+    }
+    if (turn && !segments.length) segments.push({ speaker:'gm', text:turn.scene });
     return {...g, turn, openingSequence:JSON.stringify(segments)};
 }
 export const label = (n: number) => n > 0 ? '+' + n : String(n);
@@ -141,7 +169,7 @@ export function resolveRound(g: Game, turn: GuideTurn, userIndex: number | undef
         const hit = kind === 'story' ? Number(obj.delta) > 0 : kind === 'char'
             ? turn.options.every(o=>o.affinity <= turn.options[choice].affinity) : selected === choice;
         const feedback = str(hit ? row.hit : row.miss,180);
-        return { charId:id, index:choice, thought:str(row.thought || row.inner_thought),
+        return { charId:id, index:choice, thought:str(row.thought || row.inner_thought), ...(feedback ? { feedback } : {}),
             reaction: [reaction,feedback].filter(Boolean).join('\n') };
     });
     const pick = picks[0];
@@ -153,8 +181,9 @@ export function resolveRound(g: Game, turn: GuideTurn, userIndex: number | undef
         : turn.options[pick.index].affinity;
     const r: GuidebookRound = {
         id:guideId(),roundNumber:g.currentRound+1,scenario:turn.scene, options:turn.options,
-        gmNarration:str(obj.narration),charInnerThought:pick.thought,charChoice:pick.index,
-        charReaction:pick.reaction, charExploration:isSolo(g)?str(obj.ask):undefined, charInsight:isSolo(g)?str(obj.observation):undefined,
+        gmNarration:str(obj.narration ?? obj.gm_narration),charInnerThought:pick.thought,charChoice:pick.index,
+        charReaction:pick.reaction, charExploration:isSolo(g)?str(obj.ask ?? obj.exploration):undefined,
+        charInsight:isSolo(g)?str(obj.observation ?? obj.char_insight):undefined,
         playerChoice:selected, favorite:turn.favorite, picks, direction, affinityBefore:g.currentAffinity,
         affinityAfter:g.currentAffinity+change,timestamp:Date.now(),
     };

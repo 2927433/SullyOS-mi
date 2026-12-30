@@ -1,10 +1,10 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.85';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_press_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.85 · 跨世界报社开张啦';
+export const MI_RELEASE_ID='km1.86';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_guide_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.86 · 攻略本，换 TA 来猜你';
 export const MI_RELEASE_ITEMS=[
- ['给 TA 办一份报纸','打开「热点 → 角色报社 → 分社设置」，为每位角色单独给报纸取名、写公开背景、选独立 API。今天读《哥谭日报》，明天也可以翻翻《纽约日报》。'],
- ['和 TA 一起上热搜','开启同框后，路人偶遇也有机会成为头条。每次手动出稿只请求一次模型。请在刊登前核对身份和知情范围，取消勾选就能拿掉不合适的稿件。'],
- ['谁能看到这期头条','私聊、ins 和朋友圈可以分别开启。刊登后的 24 小时内，最新一期前 3 条标题可随原有对话或动态生成自然出现。过刊可撤回，已发出的消息和帖子会保留。'],
- ['现实热榜与国际窗口','原有订阅保留，还可以指定接收现实热榜的角色。国际窗口新增 Bluesky、Mastodon、DEV 和 Stack Overflow。X 和 Instagram 可直达原站，站内查询另需授权。'],
+ ['等一下，负好感开局？','新开一局反向攻略，看看 TA 怎么接旁白的戏。交卷后就能读到 TA 选之前的内心 OS，再看猜中或猜错时的反应。'],
+ ['这声称呼只留给你','进入「攻略本 → 右上角齿轮 → 角色专属设置」，选好角色，填写「TA 怎么称呼你」并保存。留空沿用平时的称呼。平行初遇和修罗场不带入这个设置。'],
+ ['上次猜错了，这次呢','TA 知道初始好感，交卷前看不到各选项分值。点选项亲手给分，下一局 TA 还能回想自己上次错在哪。随机预填分不代表你的偏好。'],
+ ['六种玩法，各有各的戏','双向攻略轮流出题，默契挑战独立作答，恋爱模拟器跟着你的选择往下演。旧存档可以继续玩，原有独立 API 和文风预设继续生效，不增加请求次数。'],
 ] as const;

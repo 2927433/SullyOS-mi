@@ -4346,6 +4346,8 @@ export interface GuidePick {
     index: number;
     thought: string;
     reaction: string;
+    /** Only the revealed branch, also included in reaction for older clients. */
+    feedback?: string;
 }
 export interface GuidebookOption {
     rated?: boolean;

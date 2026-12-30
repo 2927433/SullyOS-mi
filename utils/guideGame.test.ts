@@ -27,6 +27,50 @@ afterEach(() => {
 });
 
 describe('攻略本 · 盲选与六种玩法', () => {
+    it('保留交替开场的顺序和发言人，读回旧档的多段内容，不重复追加旧格式台词', () => {
+        const segments = [
+            { speaker: 'gm', text: '影院门口，雨停了。' },
+            { speaker: 'char', text: '我怎么一上来就欠了六十七分？' },
+            { speaker: 'gm', text: '你晃了晃空掉的爆米花桶。' },
+            { speaker: 'char', text: '爆米花的钱我出！' },
+        ];
+        const g = openGame(game('reverse', -67), {
+            segments, opening: '重复旁白', line: '重复台词', turn: question,
+        });
+        expect(opening(g)).toEqual(segments);
+        expect(g.turn?.scene).toEqual(question.scene);
+        expect(g.currentAffinity).toBe(-67);
+        const longer = [...segments, ...segments];
+        expect(opening({ ...g, playStyle: undefined, openingSequence: JSON.stringify(longer) })).toEqual(longer);
+        expect(opening({ ...g, openingSequence: 'not-json' })).toEqual([]);
+    });
+
+    it('跳过不合法片段，限制新开场长度，多人局只接受公共旁白', () => {
+        const segments = [null, { speaker: 'user', text: '替你发言' }, { speaker: 'char', text: {} },
+            { role: 'char', content: '打岔' }, { speaker: 'gm', text: '雨'.repeat(1000) },
+            ...Array.from({ length: 10 }, () => ({ speaker: 'gm', text: '风起' }))];
+        const g = openGame(game(), { segments, turn: question });
+        expect(opening(g)).toHaveLength(6);
+        expect(opening(g)[0]).toEqual({ speaker: 'char', text: '打岔' });
+        expect(opening(g)[1].text).toHaveLength(800);
+        const group = openGame(game('rivals'), { segments, turn: question });
+        expect(opening(group).every(s => s.speaker === 'gm')).toBe(true);
+        const single = openGame(game('rivals'), { segments: [{ speaker: 'char', text: '单人台词' }], line: '单人台词', turn: question });
+        expect(opening(single)).toEqual([{ speaker: 'gm', text: question.scene }]);
+    });
+
+    it('首题异常保留已收到的开场，只有首题时用场景开场，两者都无效才提示失败', () => {
+        const segments = [{ speaker: 'gm', text: '屋檐下' }];
+        for (const firstTurn of [undefined, {}, { scene: '雨夜', options: ['A', 'A', 'B'] }]) {
+            const g = openGame(game(), { segments, turn: firstTurn });
+            expect(g.turn).toBeUndefined();
+            expect(opening(g)).toEqual(segments);
+            expect(readableGame(g)).toBe(true);
+        }
+        expect(opening(openGame(game(), question))).toEqual([{ speaker: 'gm', text: question.scene }]);
+        expect(() => openGame(game(), { segments: [{ speaker: 'char', text: ' ' }] })).toThrow();
+    });
+
     it('开场和首题一起解析，AI 建议的分值不采用', () => {
         const g = openGame(game(), {
             opening: '雨刚停', line: '等我一下',
@@ -69,12 +113,31 @@ describe('攻略本 · 盲选与六种玩法', () => {
         const first = resolveRound(g, turn(), undefined, { picks: [answer('b')], delta: 812, next: question });
         expect(first.currentAffinity).toBe(67);
         expect(first.rounds[0]).toMatchObject({ charChoice: 1, charReaction: '给你\n猜错了' });
+        expect(first.rounds[0].picks?.[0].feedback).toBe('猜错了');
+        expect(readableGame(first)).toBe(true);
+        const damaged = structuredClone(first);
+        Object.assign(damaged.rounds[0].picks![0], { feedback: {} });
+        expect(readableGame(damaged)).toBe(false);
         expect(first.turn?.scene).toBe(question.scene);
         const next = roundPrompt(first, names, turn([71, 72, 73]), undefined, '');
         expect(next).toContain('17');
         expect(next).not.toMatch(/71|72|73/);
         expect(resolveRound(g, turn(), undefined, answer('C')).rounds[0].charReaction).toBe('给你\n猜对了');
         expect(g.rounds).toEqual([]);
+    });
+
+    it('兼容原版回合文案字段，忽略旧脚本建议的分数，保留本机盲选结果', () => {
+        const g = resolveRound(game(), turn(), undefined, {
+            gm_narration: '屋檐下', choice: 1, inner_thought: '会选拥抱吧', reaction: '抱一下',
+            char_insight: '你要的是陪伴', exploration: '再来一次？', affinity: 666,
+            next_options: { scenario: '回家', options: actions.map(text => ({ text, affinity: 666 })) },
+        });
+        expect(g.rounds[0]).toMatchObject({
+            gmNarration: '屋檐下', charChoice: 1, charInnerThought: '会选拥抱吧', charReaction: '抱一下',
+            charInsight: '你要的是陪伴', charExploration: '再来一次？', affinityAfter: 67,
+        });
+        expect(g.turn?.options.map(o => o.affinity).sort((a,b)=>a-b)).toEqual([-5, 5, 15]);
+        expect(g.rounds[0].picks?.[0].feedback).toBeUndefined();
     });
 
     it('默契挑战对任一玩家答案发出相同请求，相同加十分，否则不加分', () => {

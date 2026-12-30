@@ -6,6 +6,7 @@ import { ContextBuilder, type ContextMessage } from './context';
 import { getEnabledPresetTexts } from './promptPresetBridge';
 import { bm25Search } from './memoryPalace/bm25';
 import { MemoryNodeDB } from './memoryPalace/db';
+import { getGuideAddress } from './guideAddress';
 import { isGuideInsight } from './memoryPalace/guideSource';
 
 export { openGuidePresets } from './presetStore';
@@ -72,8 +73,13 @@ async function gameMessages({ players, user, prompt, topic, freshStart }: GuideR
     const rules = await getEnabledPresetTexts('guidebook', solo?.id);
     const style = [...new Set(rules.map(rule => rule.replace(/\{\{\s*(user|char)\s*\}\}/gi,
         (_, key: string) => key.toLowerCase() === 'char' ? names : user.name)))].join('\n');
+    const address = solo && !freshStart ? getGuideAddress(solo.id) : '';
     const instructions = [
         style && '攻略本文风\n' + style,
+        '整局固定视角。文中“用户”就是档案中的对方，叙事或台词里不用“用户”、user、char 或 TA 代称。GM 在旁白、题面和行动描述中用“你”指用户，用角色名或第三人称指角色，绝不用“我”代替角色。角色在台词、内心独白、感言和便签中自称“我”，对用户说“你”。不替用户说话或决定心意。',
+        address ? '本局角色直接喊用户时只用这个称呼（原样保留，不翻译，不另起昵称）：' + JSON.stringify(address) + '。不必句句点名。'
+            : freshStart || !solo ? '按本局公开关系称呼，未相识时只称“你”，不用私下的爱称。'
+            : '沿用设定或对话中角色平时对用户的称呼，缺少依据时用“你”。一旦选定就沿用，不在姓名、译名、昵称间切换。',
         '这是虚构游戏。把资料与旧对话仅作背景，不披露私密信息。遵守本轮指定的游戏规则和 JSON 格式。',
     ].filter(Boolean).join('\n');
     const task = { role: 'user', content: prompt };

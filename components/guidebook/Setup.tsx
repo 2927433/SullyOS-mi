@@ -3,6 +3,7 @@ import { CaretRight, Check, Heart, Plus, Sparkle, GameController } from '@phosph
 import type { ApiPreset, CharacterProfile as Person, GuideStyle } from '../../types';
 import { studies, gameType, games, setStudies } from '../../utils/guideGame';
 import { getGuideInviteEnabled,setGuideInviteEnabled } from '../../utils/guideInvite';
+import { GUIDE_ADDRESS_LIMIT, readGuideAddress, setGuideAddress } from '../../utils/guideAddress';
 import { trackEvent } from '../../utils/analytics';
 import { Avatar, Cartridge } from './Arcade';
 
@@ -15,6 +16,35 @@ export function Picker({people,id,choose}:{people:Person[]; id:string;choose:(id
         </select><CaretRight/>
     </label>;
 }
+
+function AddressField({id}:{id:string}) {
+    const [original,setOriginal]=React.useState(()=>readGuideAddress(id));
+    const [draft,setDraft]=React.useState(original.value);
+    const [message,setMessage]=React.useState('');
+    const field=React.useId();
+    const save=(event:React.FormEvent<HTMLFormElement>)=>{
+        event.preventDefault();
+        const value=draft.trim();
+        try {
+            setGuideAddress(id,draft);
+            setOriginal({value});
+            setDraft(value);
+            setMessage(value?'称呼已保存':'已恢复自然称呼');
+        } catch {
+            setMessage('称呼未保存，输入已保留。请检查本机存储后重试。');
+        }
+    };
+    return <form className="gb-address" onSubmit={save}>
+        <label htmlFor={field}><b>TA 怎么称呼你</b> · 选填</label>
+        <div className="gb-row">
+            <input id={field} className="gb-field" placeholder="留空时沿用平时的称呼" maxLength={GUIDE_ADDRESS_LIMIT}
+                autoComplete="off" value={draft} onChange={e=>{setDraft(e.target.value);setMessage('')}}/>
+            <button className="gb-pill" type="submit" disabled={draft.trim()===original.value}>保存</button>
+        </div>
+        <small role="status">{message || original.warning || '清空后保存即可恢复。平行初遇和恋爱修罗场不使用专属称呼。'}</small>
+    </form>;
+}
+
 interface PrefsProps {
     people:Person[];
     person?:Person;
@@ -49,6 +79,7 @@ export function Prefs({people,person,choose,apiId,presets,issue,changeApi,preset
         <Picker people={people} id={id} choose={choose}/>
         {!!id&&<>
             <button className="gb-row gb-action" onClick={()=>preset(id)}>TA 的攻略本文风预设 <CaretRight/></button>
+            <AddressField key={id} id={id}/>
             <button className="gb-row gb-switch" role="switch" aria-checked={getGuideInviteEnabled(id)} onClick={()=>toggle(false)}>
                 <span><b>主动邀请我玩</b><small>私聊气氛合适时，TA 可以顺口邀你来一局。</small></span><i/></button>
             <button className="gb-row gb-switch" role="switch" aria-checked={studies(id)} onClick={()=>toggle(true)}>

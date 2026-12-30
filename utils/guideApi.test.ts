@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
 import { awardAlbum, closeGame, gameAwards, newGame, resolveRound } from './guideGame';
-import { endPrompt } from './guidebookPrompts';
+import { setGuideAddress } from './guideAddress';
+import { endPrompt, startPrompt } from './guidebookPrompts';
 import PresetApp from '../apps/PresetApp';
 import * as range from './chatContextRange';
 import { MemoryNodeDB, RoomPlateDB } from './memoryPalace/db';
@@ -89,6 +90,31 @@ describe('攻略本独立请求', () => {
         }
         expect(range.loadCharacterContextMessages).not.toHaveBeenCalled();
         expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('称呼只随对应角色传给独立 API，清空恢复默认，初遇与多人局不带入', async () => {
+        setGuideAddress(a.id,'玉兰糖');
+        setGuideAddress(b.id,'松果糖');
+        for(const sample of [
+            {players:[a], freshStart:false, allowed:'玉兰糖'},
+            {players:[b], freshStart:false, allowed:'松果糖'},
+            {players:[a], freshStart:true, allowed:''},
+            {players:[a,b], freshStart:false, allowed:''},
+        ]) {
+            vi.mocked(fetch).mockClear();
+            const game=newGame(sample.players.map(p=>p.id),sample.freshStart?'first':sample.players.length>1?'rivals':'reverse',-67,3,'');
+            const prompt=startPrompt(game,sample.players.map(p=>p.name),[]);
+            await requestGuide({...input,players:sample.players,freshStart:sample.freshStart,prompt});
+            const text=JSON.stringify(body().messages);
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(text).toContain('整局固定视角');
+            for (const nickname of ['玉兰糖','松果糖']) expect(text.includes(nickname)).toBe(sample.allowed===nickname);
+        }
+        setGuideAddress(a.id,'');
+        vi.mocked(fetch).mockClear();
+        await requestGuide(input);
+        expect(JSON.stringify(body().messages)).not.toMatch(/玉兰糖|松果糖/);
+        expect(JSON.stringify(body().messages)).toContain('沿用设定或对话中角色平时对用户的称呼');
     });
 
     it('单人沿用私聊范围及世界书，仅读本地宫殿，并叠加此角色和全局文风，单次请求', async () => {

@@ -7,7 +7,7 @@ import { AppID, type CharacterProfile, type GuidebookSession as Game, type Guide
 import { DB } from '../utils/db';
 import { trackEvent } from '../utils/analytics';
 import { getGuideApiId, setGuideApiId, guideApiIssue, requestGuide, openGuidePresets } from '../utils/guideApi';
-import { startPrompt, assistPrompt, roundPrompt, endPrompt } from '../utils/guidebookPrompts';
+import { startPrompt, assistPrompt, roundPrompt, endPrompt, previousGames } from '../utils/guidebookPrompts';
 import { getGuideInvite, dismissGuideInvite } from '../utils/guideInvite';
 import { games, gameType, readableGame, guideId, priorFindings, studies, castIds, isSolo, newGame, openGame, parseTurn, resolveRound, rewind, closeGame, task } from '../utils/guideGame';
 import { Arcade, Archive, Avatar, Collection, Saves, Sheet, tabs, cat, Blank } from '../components/guidebook/Arcade';
@@ -145,15 +145,19 @@ export default function GuidebookApp() {
         return requestGuide({apiId,apiPresets,user:userProfile,players:cast,signal,prompt:prompt(cast.map(p=>p.name)),
             freshStart:g.playStyle==='first',topic:g.turn?.scene||g.scenarioHint});
     };
+    const recall=(g:Game)=>previousGames(g,list,studies(g.charId),people.find(p=>p.id===g.charId)?.guidebookInsights);
     const start=()=>guard('小暹罗正在插入卡带…',async signal=>{
         if(!setup)return;
         trackEvent('开始一局攻略');
         const g=newGame(setup.ids,setup.style,setup.initial,setup.count,setup.scene);
-        const leading=people.find(p=>p.id===g.charId);
-        const notes=priorFindings(list,g.charId,leading?.guidebookInsights);
-        const lastNote=studies(g.charId)?list.find(s=>s.charId===g.charId&&isSolo(s)&&s.status==='ended'&&s.research)?.research:undefined;
-        const result=await ask(g,signal,n=>startPrompt(g,n,notes,lastNote));
-        await save(openGame(g,result));
+        const {insights,reminder}=recall(g);
+        const result=await ask(g,signal,n=>startPrompt(g,n,insights,reminder));
+        const opened=openGame(g,result);
+        if(!opened.turn) {
+            opened.turn=fallback(opened);
+            addToast('开场已保留，缺少有效首题，已放入本地备选题。','info');
+        }
+        await save(opened);
         if(getGuideInvite(g.charId))dismiss(g.charId);
     });
     const replaceTurn=async(turn:GuideTurn)=>{
@@ -170,7 +174,7 @@ export default function GuidebookApp() {
     const submit=()=>guard('正在等 TA 交卷…',async signal=>{
         if(!game?.turn)return;
         const turn=game.turn;
-        const data=await ask(game,signal,n=>roundPrompt(game,n,turn,selected,direction));
+        const data=await ask(game,signal,n=>roundPrompt(game,n,turn,selected,direction,recall(game).clue));
         const s=resolveRound(game,turn,selected,data,direction);
         if(!s.turn){s.turn=fallback(s);addToast('没有收到下道题，已换成本地备选题。','info');}
         await save(s);
@@ -294,14 +298,14 @@ export default function GuidebookApp() {
             {modal==='help'&&<>
                 <p>第一次玩？先到右上角齿轮选独立 API，再从反向攻略开始。开场会附上第一题，之后每轮也会带出下一题。</p>
                 {games.map(k=><div key={k.id}><b>{k.name}</b><p>{k.intro}</p></div>)}
-                <p>行动分数先在手机上随机排好，点选项即可按你的偏好修改。提交时不会发送本轮分数，猜中和落空的感言在本地择一揭晓。</p>
+                <p>TA 知道初始好感和已揭晓的结果。选项先在手机上随机排分，点选项改成你心里的分数，交卷前不会发给 TA。只有亲手确认过的打分才会作为偏好参考。</p>
                 <p>游戏好感独立计算。结算满 80 为 True End，低于 30 为 Bad End，其余为 Normal End。多人按最高分判定。</p>
                 <p>固定成就按图鉴里的条件解锁。只有遇到值得纪念的小插曲，结算时才可能多出一枚专属奖章。点图鉴里的奖章就能重温当时的获奖感言，不会重新生成。</p>
-                <p>单人局可参考当前角色近期私聊、设定和本地记忆。平行初遇另起故事。主动邀请和研究请在设置里按角色开启。</p>
+                <p>单人局可参考当前角色近期私聊、设定和本地记忆。在设置里可以指定 TA 对你的称呼。平行初遇和修罗场不带入专属称呼和往局心得。</p>
             </>}
             {modal==='edit'&&<>
                 <textarea className="gb-field" aria-label="编辑内容" maxLength={index<0?450:180} rows={4} value={draft} onChange={e=>setDraft(e.target.value)}/>
-                {index>=0&&<><b>好感变化 · 仅本机可见</b><div className="gb-row gb-points">
+                {index>=0&&<><b>好感变化 · 交卷前保密</b><div className="gb-row gb-points">
                     <button className="gb-pill" onClick={()=>setValue(String((Number(value)||0)-5))}>−5</button>
                     <input type="text" aria-label="好感变化" className="gb-field" value={value} onChange={e=>setValue(e.target.value)}/>
                     <button className="gb-pill" onClick={()=>setValue(String((Number(value)||0)+5))}>＋5</button></div></>}
