@@ -170,6 +170,17 @@ function addComment(p:SocialPost,a:SparkAccount,text:string,replyTo?:string,tran
   p.comments.push(c);
   return c.id;
 }
+// A reader's direct reply addresses one account, even if another account
+// belongs to the same character. An unavailable recipient cannot be replaced.
+// undefined = open thread, null = do not answer this comment directly.
+export function sparkAnswerBy(p:SocialPost,c:SocialComment,accounts:Map<string,SparkAccount>) {
+  if(accounts.get(c.accountId!)?.kind!=='user')return undefined;
+  const recipient=c.replyTo?p.comments.find(row=>row.id===c.replyTo):p;
+  const a=recipient && accounts.get(recipient.accountId!);
+  if(!a || (recipient?.authorType && a.kind!==recipient.authorType))return null;
+  if(a.kind==='user')return c.replyTo?null:undefined;
+  return a.id;
+}
 function liked(p:SocialPost | SocialComment,id:string,add:boolean) {
   const before=p.likedBy || [];
   if(before.includes(id)===add)return;
@@ -226,11 +237,20 @@ export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatc
       }
       updated.set(p.id,p);
     }
-    for(const i of batch.interactions) {
+    const interactionIds:(string|undefined)[]=[];
+    for(const [index,i] of batch.interactions.entries()) {
       const p=posts.get(i.postId),a=writer(i.authorId);
-      if(!p || !a || (p.story && !storyActive(p)) || (i.replyTo && !p.comments.some(c=>c.id===i.replyTo)))continue;
+      if(!p || !a || (p.story && !storyActive(p)))continue;
+      const replyTo=i.parentIndex===undefined?i.replyTo:interactionIds[i.parentIndex];
+      if(i.parentIndex!==undefined && (i.replyTo || !replyTo))continue;
+      if(replyTo){
+        const parent=p.comments.find(c=>c.id===replyTo);
+        if(!parent || !list.has(parent.accountId!))continue;
+        const required=sparkAnswerBy(p,parent,list);
+        if(required!==undefined && required!==a.id)continue;
+      }
       if(i.like && a.id!==p.accountId)liked(p,a.id,true);
-      if(i.content)addComment(p,a,i.content,i.replyTo,i.translation);
+      if(i.content)interactionIds[index]=addComment(p,a,i.content,replyTo,i.translation);
       updated.set(p.id,p);
     }
     // Only patch the original text we sent. Keep newer comments, likes and

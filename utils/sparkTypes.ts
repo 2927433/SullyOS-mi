@@ -45,7 +45,7 @@ export type SparkBatch = {
   secret?:SparkAccount;
   strangers:SparkAccount[];
   posts:(SparkDraft & {authorId:string; translation?:string; prompts?:string[]; descriptions?:string[]; photoType?:SocialPost['photoType']; likes?:string[]; comments?:{authorId:string;content:string;translation?:string;parentIndex?:number}[]})[];
-  interactions:{postId:string;authorId:string;like?:boolean;content?:string;translation?:string;replyTo?:string}[];
+  interactions:{postId:string;authorId:string;like?:boolean;content?:string;translation?:string;replyTo?:string;parentIndex?:number}[];
   translations?:{postId:string;commentId?:string;authorId:string;content:string;translation:string}[];
   follows:{from:string;to:string}[];
 };

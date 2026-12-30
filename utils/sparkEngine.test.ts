@@ -269,6 +269,109 @@ it('does not restore deleted comments or attach a late translation to an edited 
     expect(updated.translation).toBeUndefined();
 });
 
+it('keeps the exact addressee beyond the six-comment window and chains translated replies in one call',async () => {
+    const { accounts }=(await space()).config;
+    const alt={...accounts[1],id:'char:side',handle:'小饼干',anonymous:true,note:'小号的专用语气'};
+    const cfg=await configure({accounts:[...accounts,alt]});
+    answer(ref=>({posts:[{author:ref('青禾'),content:'穿搭',comments:[
+        {author:ref('阿黄'),content:'挑件亮色的？'},
+        {author:ref('青禾'),content:'我的白衬衫够多啦',parentIndex:0},
+        ...Array.from({length:6},(_,i)=>({author:ref('阿黄'),content:'其他话题'+i})),
+    ]}]}));
+    await run();
+    const p=(await space()).posts[0];
+    await actSpark(char.id,cfg,p.id,{type:'comment',content:'你不能一年四季穿白衬衫呀',replyTo:p.comments[1].id});
+    await DB.saveAssetRaw(MEAL_BOOK_KEY,{entries:[{charId:char.id,date:'2026-12-30',time:'12:00',food:'未公开的外卖'}]});
+    network.mockClear();
+    answer(ref=>({interactions:[
+        {post:'P1',author:ref('阿黄'),replyTo:'C7',content:'I surrender.',translation:'我投降。'},
+        {post:'P1',author:ref('青禾'),parentIndex:0,content:'错误的楼层'},
+        null,
+        {post:'P1',author:ref('青禾'),replyTo:'C7',content:'How about blue?',translation:'蓝色如何？'},
+        {post:'P1',author:ref('阿黄'),parentIndex:3,content:'Try navy!',translation:'试试藏青色！'},
+        {post:'P1',author:ref('青禾'),parentIndex:4,content:'明天试试。'},
+        {post:'P1',author:ref('阿黄'),parentIndex:4,content:'自己给自己回'},
+        {post:'P1',author:ref('阿黄'),parentIndex:8,content:'还不存在'},
+        {post:'P1',author:ref('阿黄'),parentIndex:3,replyTo:'C7',content:'冲突'},
+    ]}));
+    expect(await run('reply',p.id)).toBe(1);
+    expect(network).toHaveBeenCalledTimes(1);
+    const body=String(network.mock.calls[0][1]?.body);
+    for(const s of ['2～4','parentIndex','answerBy'])expect(body).toContain(s);
+    for(const s of [alt.handle,alt.note,p.id,p.comments[1].id,'未公开的外卖',other.systemPrompt])expect(body).not.toContain(s);
+    const task=JSON.parse(JSON.parse(body).messages.find((m:{role:string})=>m.role==='user').content);
+    const thread=task.recent[0].comments;
+    expect(thread[0].content).toBe('我的白衬衫够多啦');
+    expect(thread[6]).toMatchObject({ref:'C7',replyTo:'C1',priority:true,answerBy:thread[0].author});
+    const added=(await space()).posts[0].comments.slice(-4);
+    expect(added.map(c=>c.content)).toEqual(['你不能一年四季穿白衬衫呀','How about blue?','Try navy!','明天试试。']);
+    expect(added.slice(1).map(c=>c.replyTo)).toEqual(added.slice(0,3).map(c=>c.id));
+    expect(added.slice(1).map(c=>c.accountId)).toEqual(['char:default','friend:阿黄','char:default']);
+    expect(added.slice(1).map(c=>c.translation)).toEqual(['蓝色如何？','试试藏青色！',undefined]);
+    await run('reply',p.id);
+    const next=JSON.parse(String(network.mock.calls[1][1]?.body)).messages;
+    expect(next.find((m:{role:string})=>m.role==='user').content).not.toContain('"priority":true');
+});
+
+it('drops the whole dependent branch when a comment disappears during the request',async () => {
+    answer(ref=>({posts:[{author:ref('青禾'),content:'穿搭',comments:[{author:ref('阿黄'),content:'我有同款'}]}]}));
+    await run();
+    const {config,posts:[p]}=await space();
+    await actSpark(char.id,config,p.id,{type:'comment',content:'哪家店？',replyTo:p.comments[0].id});
+    network.mockClear().mockImplementationOnce(async (_,opt) => {
+        const messages=JSON.parse(String(opt?.body)).messages;
+        const task=JSON.parse(messages.find((m:{role:string})=>m.role==='user').content);
+        const {author,comments}=task.recent[0];
+        await DB.saveSocialPost(p);
+        return response({interactions:[
+            {post:'P1',author:comments[0].author,replyTo:comments[1].ref,content:'楼下那家'},
+            {post:'P1',author,parentIndex:0,content:'我也去了'},
+        ]});
+    });
+    expect(await run('reply',p.id)).toBe(0);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect((await space()).posts[0].comments).toEqual(p.comments);
+});
+
+it('does not let the post owner answer in place of a friend, invent replies or retry',async () => {
+    answer(ref=>({posts:[{author:ref('青禾'),content:'穿搭',comments:[{author:ref('阿黄'),content:'这件我有'}]}]}));
+    await run();
+    const {config,posts:[p]}=await space();
+    await actSpark(char.id,config,p.id,{type:'comment',content:'你在哪里买的？',replyTo:p.comments[0].id});
+    network.mockClear();
+    answer(ref=>({interactions:[
+        {post:'P1',author:ref('青禾'),replyTo:'C2',content:'我买的是蓝色的'},
+        {post:'P1',author:ref('小草'),replyTo:'C2',content:'我找到了'},
+        {post:'P1',author:ref('阿黄'),replyTo:'C99',content:'错误的楼层'},
+    ]}));
+    expect(await run('reply',p.id)).toBe(0);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect((await space()).posts[0].comments).toHaveLength(2);
+    answer(ref=>({interactions:[{post:'P1',author:ref('阿黄'),replyTo:'C2',content:'楼下那家店'}]}));
+    expect(await run('reply',p.id)).toBe(1);
+    expect(network).toHaveBeenCalledTimes(2);
+    expect((await space()).posts[0].comments[2]).toMatchObject({accountId:'friend:阿黄',content:'楼下那家店'});
+});
+
+it('keeps a character alt distinct when it is the reader’s recipient on a third-party post',async () => {
+    const { accounts }=(await space()).config;
+    const alt={...accounts[1],id:'char:side',handle:'小饼干',anonymous:true,note:'只拍树叶'};
+    const cfg=await configure({accounts:[...accounts,alt]});
+    answer(ref=>({posts:[{author:ref('阿黄'),content:'秋天',comments:[{author:ref(alt.handle),content:'黄叶'}]}]}));
+    await run();
+    const p=(await space()).posts[0];
+    await actSpark(char.id,cfg,p.id,{type:'comment',content:'哪里的树叶？',replyTo:p.comments[0].id});
+    answer(ref=>({interactions:[
+        {post:'P1',author:ref('青禾'),replyTo:'C2',content:'真的很好看'},
+        {post:'P1',author:ref(alt.handle),replyTo:'C2',content:'公园'},
+        {post:'P1',author:ref('阿黄'),parentIndex:1,content:'青禾是你吗？'},
+    ]}));
+    expect(await run('reply',p.id)).toBe(1);
+    const comments=(await space()).posts[0].comments;
+    expect(comments).toHaveLength(3);
+    expect(comments[2]).toMatchObject({accountId:alt.id,replyTo:comments[1].id,content:'公园'});
+});
+
 it('restricts on-demand reactions to a live target, without generating new posts, follows or pictures',async () => {
     const expired = await post('过期动态',true);
     vi.setSystemTime(Date.now()+24*3600_000);
