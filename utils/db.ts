@@ -684,6 +684,8 @@ export const DB = {
     const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS], 'readwrite');
     transaction.objectStore(STORE_CHARACTERS).delete(id);
     transaction.objectStore(STORE_ASSETS).delete('world-press:v1:' + id);
+    transaction.objectStore(STORE_ASSETS).delete('kin-circle:v1:' + id);
+    transaction.objectStore(STORE_ASSETS).delete('kin-relay:v1:' + id);
     return transactionDone(transaction, 'deleteCharacter');
   },
 
@@ -4042,7 +4044,13 @@ export const DB = {
           });
       };
 
+      // Validate private circle rows before any store is cleared. A media patch
+      // must leave both the local conversations and their relay flags intact.
+      const kinImport = data.assets !== undefined || data.kinCircles !== undefined
+          ? (await import('./kinBackup')).prepareKinImport(data) : undefined;
+      const restoreKin = !!kinImport && (kinImport.replace || kinImport.rows.length > 0);
       const plannedSections = [
+          restoreKin,
           data.characters !== undefined || data.mediaAssets !== undefined,
           data.characterGroups !== undefined,
           data.messages !== undefined,
@@ -4293,9 +4301,16 @@ export const DB = {
           data.emojiCategories = undefined as any;
       }, data.emojiCategories?.length || 0);
       await runSection('系统资源', data.assets !== undefined, async () => {
-          await clearAndAdd(STORE_ASSETS, data.assets || [], '系统资源', true);
+          if (kinImport) await withStore(STORE_ASSETS, kinImport.clearOtherAssets);
+          await putItems(STORE_ASSETS, data.assets, '系统资源', true);
           data.assets = undefined as any;
       }, data.assets?.length || 0);
+      await runSection('亲友圈', restoreKin, async () => {
+          if (!kinImport) return;
+          await beforeWrite(kinImport.rows, '亲友圈', kinImport.replace);
+          await withStore(STORE_ASSETS, kinImport.write);
+          data.kinCircles = undefined;
+      }, kinImport?.rows.length);
       await runSection('聊天收藏', data.contentFavoritesIndex != null, async () => {
           await DB.saveAssetRaw('content_favorites_index_v1', data.contentFavoritesIndex);
       });

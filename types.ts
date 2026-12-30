@@ -4082,6 +4082,8 @@ export interface Emoji {
 export interface FullBackupData {
     /** 纯文字备份单独携带收藏索引，不覆盖整个资源库。 */
     contentFavoritesIndex?: unknown;
+    /** 文字备份分圈携带私信及记忆，全量备份使用原 assets。 */
+    kinCircles?: import('./utils/kinCircle').KinCircle[];
     timestamp: number;
     version: number;
     theme?: OSTheme;

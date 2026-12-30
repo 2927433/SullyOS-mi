@@ -367,6 +367,7 @@ interface OSContextType {
   characters: CharacterProfile[];
   activeCharacterId: string;
   addCharacter: () => Promise<CharacterProfile>;
+  registerPromotedKin: (character: CharacterProfile) => void;
   updateCharacter: (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>)) => void;
   /**
    * 删角色。名下有 amsg2 任务的角色会先 await 云端任务取消 + client_state 清理，
@@ -4072,6 +4073,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               return obj;
           };
 
+          const { includeKinAsset, exportKinText } = await import('../utils/kinBackup');
           const isRedundantManagedAssetId = (id: string) => (
               id === 'wallpaper' ||
               id === 'launcherWidgetImage' ||
@@ -4137,6 +4139,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const cloneForInPlace = <T,>(v: T): T => (mode === 'text_only' ? v : deepCloneForExport(v));
 
           const backupData: Partial<FullBackupData> = {
+              kinCircles: mode === 'text_only' ? await exportKinText() : undefined,
               contentFavoritesIndex: mode === 'text_only'
                   ? stripBackupImages(await DB.getAssetRaw('content_favorites_index_v1')) : undefined,
               timestamp: Date.now(),
@@ -4591,7 +4594,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if (storeName === 'assets' && Array.isArray(rawData)) {
                   rawData = rawData.filter((asset: { id?: string; data?: { favorite?: boolean } } | null | undefined) => {
                       if (!asset || typeof asset.id !== 'string') return true;
-                      if (isRedundantManagedAssetId(asset.id)) return false;
+                      if (!includeKinAsset(asset.id, mode) || isRedundantManagedAssetId(asset.id)) return false;
                       if (isCompanionVoiceAssetId(asset.id) && !companionVoiceAssetIdsForBackup.has(asset.id)) return false;
                       // Shared TTS rows and un-favorited message voice are implementation
                       // cache. Only explicit favorites and saved Live2D-preset dependencies
@@ -5564,6 +5567,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     characters,
     activeCharacterId,
     addCharacter,
+    // promoteKin has committed the new character and contact in one transaction.
+    registerPromotedKin: (character: CharacterProfile) => setCharacters(prev => prev.some(c => c.id === character.id) ? prev : [...prev, character]),
     updateCharacter,
     deleteCharacter,
     setActiveCharacterId,

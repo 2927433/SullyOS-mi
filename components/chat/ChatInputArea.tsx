@@ -3,7 +3,7 @@ import ChatCamera from './ChatCamera';
 import FakeVoiceComposer from './FakeVoiceComposer';
 import AlbumPhotoPicker from './AlbumPhotoPicker';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { Aperture, CaretRight, ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, MusicNotes } from '@phosphor-icons/react';
+import { AddressBook, Aperture, CaretRight, ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, MusicNotes } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
 import { PRESET_THEMES } from './ChatConstants';
 import TokenImg from '../os/TokenImg';
@@ -53,6 +53,7 @@ interface ChatInputAreaProps {
     characters?: CharacterProfile[];
     activeCharacterId?: string;
     onCharSelect?: (id: string) => void;
+    onOpenKin?: () => void;
     onOpenMoments?: () => void;
     /** 每个角色的未读消息数，用于在「切换会话」头像上显示红点 */
     unreadMessages?: Record<string, number>;
@@ -96,7 +97,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     showPanel, setShowPanel, onSend, onSendFakeVoice, onOpenNai, onOpenGptImage, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
-    emojis, characters = [], activeCharacterId = '', onCharSelect = () => {}, onOpenMoments,
+    emojis, characters = [], activeCharacterId = '', onCharSelect = () => {}, onOpenMoments, onOpenKin,
     emojiSuggestionsEnabled = false, suggestionEmojis = emojis,
     unreadMessages = {},
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
@@ -994,6 +995,14 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                      )}
                      {showPanel === 'chars' && (
                         <div className="p-5 space-y-6 overflow-y-auto no-scrollbar">
+                            {onOpenKin && (
+                                <button type="button" onClick={onOpenKin}
+                                    className={`flex items-center gap-2.5 w-full min-h-11 px-3 rounded-xl text-sm active:opacity-70 ${isDiscordStyle ? 'bg-white/10 text-slate-100' : 'bg-white/70 text-slate-700'}`}>
+                                    <AddressBook size={20} weight="duotone" />
+                                    TA 的亲友圈
+                                    <CaretRight size={14} className="ml-auto opacity-60" />
+                                </button>
+                            )}
                             {onOpenMoments && (
                                 <button type="button" onClick={onOpenMoments}
                                     className={`flex items-center gap-2.5 w-full min-h-11 px-3 rounded-xl text-sm active:opacity-70 ${isDiscordStyle ? 'bg-white/10 text-slate-100' : 'bg-white/70 text-slate-700'}`}>

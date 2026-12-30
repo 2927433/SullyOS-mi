@@ -1034,17 +1034,23 @@ export const useChatAI = ({
             if (pactTurn) fullMessages.push({ role: 'system', content: pactPrompt });
             const stellarTurn = !payload.flags.promptBuildSkipped ? stellar?.turn : undefined;
             if (stellarTurn && stellar) fullMessages.push({ role: 'system', content: stellar.prompt });
-            // 只给本机私聊这一轮（含即时对话）看当前角色的公开版面。定时任务模板、QQ 桥接
-            // 和其他应用不接收这份快照。读不到报纸时照常聊天，不沿用上一轮的内容。
+            // 仅本机新私聊（含即时对话），不进定时模板、QQ 桥接、其他应用或持久历史。
+            // 各项按当前角色独立读取，某一项不可用时照常聊天，不沿用上轮内容。
+            const canReadHints = (m: Message) => isChatPreviewMessage(m) && !m.metadata?.hidden
+                && !m.metadata?.shijiOrder && !m.metadata?.agreement
+                && !['qq', 'story_theater', 'call-end-popup'].includes(m.metadata?.source)
+                && ['text', 'voice', 'news_card'].includes(m.type);
             if (newPrivateTurn && !payload.flags.promptBuildSkipped && !sarModulePlan.requiresEnvelope
-                && isChatPreviewMessage(newPrivateTurn) && !newPrivateTurn.metadata?.shijiOrder && !newPrivateTurn.metadata?.agreement
-                && !['qq', 'story_theater', 'call-end-popup'].includes(newPrivateTurn.metadata?.source)
-                && ['text', 'voice', 'news_card'].includes(newPrivateTurn.type)
-                && currentMsgs.every(m => !m.groupId && m.charId === char.id)
+                && canReadHints(newPrivateTurn)
+                && currentMsgs.every(m => !m.groupId && m.charId === char.id && (m.id !== newPrivateTurn.id || canReadHints(m)))
                 && contextMsgs.every(m => !m.groupId && m.charId === char.id)) {
-                const press = await replyStep(() => import('../utils/worldPressStore')
-                    .then(m => m.pressContext(char.id, 'chat')).catch(() => ''));
-                if (press) fullMessages.push({ role: 'system', content: press });
+                const query = newPrivateTurn.type === 'news_card' ? '' : newPrivateTurn.content.trim();
+                const hints = await replyStep(() => Promise.all([
+                    import('../utils/worldPressStore').then(m => m.pressContext(char.id, 'chat')).catch(() => ''),
+                    query && import('../utils/momentChat').then(m => m.momentChatHint(char.id, query)).catch(() => ''),
+                    query && import('../utils/kinCircle').then(m => m.kinOwnerHint(char.id, query)).catch(() => ''),
+                ]));
+                for (const content of hints) if (content) fullMessages.push({ role: 'system', content });
             }
             const trpgPrompt = shijiUser && !skipEmotionInjection && !payload.flags.promptBuildSkipped
                 && [...currentMsgs].reverse().find(m => m.role === 'user' || m.role === 'assistant')?.id === shijiUser.id

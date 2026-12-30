@@ -7,6 +7,7 @@ import { consumePenPresetTarget } from '../utils/penPresets';
 import {
     consumeBankPresetTarget,
     consumeGuidePresetTarget,
+    consumeKinPresetTarget,
     consumeTrpgPresetTarget,
     consumeStellarPresetTarget,
     consumeNestPresetTarget,
@@ -36,6 +37,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'room', label: '小小窝', subtitle: '房间细节、便签和悄悄来访', emoji: '🏡' },
     { id: 'dream', label: '梦境剧场', subtitle: '梦中的画面、意象和偶尔的梦呓', emoji: '🌌' },
     { id: 'stellar', label: '星测', subtitle: '今日星笺、双人合盘与星座小测试', emoji: '🔭' },
+    { id: 'kin', label: '亲友圈', subtitle: '与亲友单独聊天时的说话风格', emoji: '💌' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -86,6 +88,7 @@ const PresetApp: React.FC = () => {
     useEffect(() => {
         const nest = consumeNestPresetTarget();
         const requested = ([
+            ['kin', consumeKinPresetTarget()],
             ...(nest ? [nest] : []),
             ['stellar', consumeStellarPresetTarget()],
             ['guidebook', consumeGuidePresetTarget()],
@@ -258,6 +261,11 @@ const PresetApp: React.FC = () => {
                 {(module === 'room' || module === 'dream') && (
                     <p className="text-xs leading-relaxed text-[#8e6253] px-1">
                         小小窝和梦境可以分别设置文风。全局和当前角色的预设会一起生效，用 {'{{char}}'} 和 {'{{user}}'} 代入你们的名字。
+                    </p>
+                )}
+                {module === 'kin' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        全局预设对所有亲友生效。指定角色后，预设只用于 TA 的亲友圈。{'{{char}}'} 是正在和你聊天的亲友，{'{{user}}'} 是你。请不要把秘密写进共享预设。
                     </p>
                 )}
                 {module === 'stellar' && (

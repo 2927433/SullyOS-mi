@@ -6,7 +6,7 @@
  * 这里的文本，未配置时返回空值，保持原有请求完全不变。
  */
 
-export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'guidebook' | 'stellar' | NestKind;
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank' | 'trpg' | 'guidebook' | 'stellar' | 'kin' | NestKind;
 export type PresetScope = 'global' | 'character' | 'module';
 
 export interface PromptPreset {
@@ -39,10 +39,20 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 
 const isModule = (value: unknown): value is PresetModule => (
     value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel' || value === 'bank' || value === 'trpg' || value === 'guidebook' || value === 'stellar'
-    || value === 'room' || value === 'dream'
+    || value === 'room' || value === 'dream' || value === 'kin'
 );
 
 // One-shot navigation, independent from the character in the active conversation.
+let kinPresetTarget: string | undefined;
+export function openKinPresets(ownerId: string) {
+    kinPresetTarget = ownerId;
+}
+export function consumeKinPresetTarget() {
+    const target = kinPresetTarget;
+    kinPresetTarget = undefined;
+    return target;
+}
+
 let bankPresetTarget: string | undefined;
 export function openBankPresets(charId = '') {
     bankPresetTarget = charId;

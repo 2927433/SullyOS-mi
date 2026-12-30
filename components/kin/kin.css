@@ -1,0 +1,152 @@
+.kin-app {
+    --ink: #263e3b;
+    --pine: #346c60;
+    --muted: #697e76;
+    --line: #e2e9e2;
+    --paper: #fffef9;
+    position:absolute; inset:0; z-index:140;
+    display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box;
+    padding-top:var(--chrome-top,var(--safe-top,0px));
+    padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px));
+    max-height:var(--visual-viewport-height,100%);
+    background:#f7f8f2; color:var(--ink); font-family:system-ui,"PingFang SC",sans-serif;
+    font-size:15px; line-height:1.6; text-align:left; color-scheme:light;
+    -webkit-tap-highlight-color:transparent; overflow-wrap:anywhere;
+}
+.kin-app * {box-sizing:border-box}
+.kin-app :is(p,h2,h3,h4,blockquote) {margin:0}
+.kin-app button {
+    cursor:pointer; color:inherit; border:0; background:none; font:inherit; display:flex;
+    align-items:center; justify-content:center; gap:7px; min-width:0; padding:0;
+}
+.kin-app button:active {opacity:.7}
+.kin-app button:disabled {opacity:.52; cursor:default}
+.kin-app button svg {width:19px; height:19px; flex-shrink:0}
+.kin-app button:focus-visible {outline:2px solid var(--pine); outline-offset:2px}
+.kin-head {
+    display:grid; grid-template-columns:44px 1fr 44px; flex-shrink:0; align-items:center;
+    padding:6px 10px 4px; font-size:18px; text-align:center;
+}
+.kin-head strong {white-space:nowrap; text-overflow:ellipsis; overflow:hidden; letter-spacing:.03em}
+.kin-head button {height:44px}
+.kin-head button svg {height:23px; width:23px}
+.kin-scroll {padding:12px 18px 24px; flex:1; overflow-y:auto; min-height:0; overscroll-behavior:contain; scrollbar-width:none}
+.kin-scroll::-webkit-scrollbar {display:none}
+.kin-cover {
+    position:relative; display:flex; align-items:center; min-height:153px; isolation:isolate;
+    border:1px solid #cedfd1; border-radius:22px; padding:17px 10px 17px 19px;
+    background:repeating-linear-gradient(0deg,#faf9ee38 0 2px,transparent 2px 5px),linear-gradient(115deg,#e0eee3,#eff1de);
+    box-shadow:0 4px 10px #44574a06, inset 0 0 0 5px #ffffff37;
+}
+.kin-cover:before {content:''; border:1px dashed #7da78d66; border-radius:16px; position:absolute; inset:6px; pointer-events:none}
+.kin-letter {position:absolute; right:1.5%; width:42%; max-width:164px; z-index:-1}
+.kin-cover>div {width:60%}
+.kin-cover small {color:#537969; letter-spacing:.22em; font:600 10px/1.6 Georgia,serif}
+.kin-cover h2 {font:600 clamp(20px,6vw,29px)/1.15 Georgia,"Songti SC",serif; margin:7px 0 10px; text-wrap:balance}
+.kin-cover p {font-size:12px; font-weight:500; color:#4a695d}
+.kin-pair {display:flex; gap:10px; margin:14px 0 21px; flex-wrap:wrap}
+.kin-app .kin-pair button,.kin-app .kin-primary {
+    min-height:46px; border-radius:15px; background:var(--pine); color:white;
+    font-size:14px; font-weight:600; padding:9px 10px; flex:1;
+}
+.kin-app .kin-primary {width:100%; min-height:48px; font-size:15px}
+.kin-app .kin-pair button+button {background:#e1ede5; color:#376457}
+.kin-heading {display:flex; align-items:center; justify-content:space-between; gap:10px; margin:9px 1px 11px}
+.kin-app h3 {font-size:17px; font-weight:650; letter-spacing:.04em}
+.kin-heading>span,.kin-privacy {display:flex; gap:4px; align-items:center; color:var(--muted); font-size:12px}
+.kin-heading button {color:var(--pine); font-weight:600; font-size:14px; min-height:36px}
+.kin-list,.kin-paper,.kin-card {
+    background:var(--paper); border-radius:20px; border:1px solid #e1e7de; padding:0 14px;
+    box-shadow:0 4px 16px #22392004;
+}
+.kin-list:empty {display:none}
+.kin-row,.kin-check {display:flex; align-items:center; gap:10px; padding:14px 0; min-height:68px}
+.kin-list>*+* {border-top:1px solid var(--line)}
+.kin-row .kin-person {flex:1; justify-content:flex-start; gap:12px; text-align:left; min-height:46px}
+.kin-person>span+span {display:flex; flex-direction:column; min-width:0; gap:2px}
+.kin-person b {font-size:16px; font-weight:630}
+.kin-person small,.kin-link small,.kin-paper small {color:var(--muted); font-size:12px}
+.kin-person small {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.kin-avatar {
+    flex:none; width:46px; height:46px; display:grid; place-items:center; overflow:hidden;
+    border-radius:50%; background:#deece1; color:#40685e; font:600 20px/1 Georgia,"Songti SC",serif;
+}
+.kin-avatar img {width:100%; height:100%; object-fit:cover}
+.kin-tint-1 {background:#e4e7f1; color:#646686}
+.kin-tint-2 {background:#f9e6d8; color:#9c5841}
+.kin-tint-3 {background:#f5ebca; color:#866930}
+.kin-tint-4 {background:#dcebee; color:#4a707f}
+.kin-app .kin-book {background:#eff4ee; color:var(--pine); border-radius:12px; height:36px; min-width:54px; font-size:13px; gap:5px}
+.kin-app .kin-book svg {height:17px; width:17px}
+.kin-app .kin-note {margin:15px 3px; color:var(--muted); font-size:13px; line-height:1.75}
+.kin-note svg {display:inline; margin-right:4px; vertical-align:-2px}
+.kin-empty,.kin-photo {display:flex; align-items:center; justify-content:center; flex-direction:column; gap:8px; padding:32px 12px; color:var(--muted); font-size:14px; text-align:center}
+.kin-empty .kin-avatar,.kin-photo .kin-avatar,.kin-id .kin-avatar {width:68px; height:68px; font-size:30px}
+.kin-empty b {color:var(--ink); font-size:17px}
+.kin-app nav {display:flex; flex-shrink:0; background:#e9efe6; margin:3px 18px 8px; padding:4px; border-radius:15px}
+.kin-app nav button {height:35px; flex:1; border-radius:11px; font-size:14px; color:var(--muted)}
+.kin-app nav button[aria-pressed=true] {background:var(--paper); color:var(--pine); box-shadow:0 2px 5px #264a4010; font-weight:600}
+.kin-app .kin-privacy,.kin-time {justify-content:center; margin:4px 0 18px; color:var(--muted); text-align:center; font-size:12px}
+.kin-msg {display:flex; align-items:flex-start; gap:9px; margin-bottom:17px}
+.kin-msg p,.kin-paper p,.kin-id p,.kin-paper blockquote {white-space:pre-wrap; user-select:text; -webkit-user-select:text}
+.kin-msg p {background:var(--paper); padding:11px 14px; border:1px solid var(--line); border-radius:4px 18px 18px 18px; max-width:80%; line-height:1.65}
+.kin-msg.user {justify-content:flex-end}
+.kin-msg.user p {background:#d9ebdf; border-color:#d5e6dc; border-radius:18px 4px 18px 18px}
+.kin-msg .kin-avatar {width:36px; height:36px; font-size:16px}
+.kin-app .kin-offer {padding:10px 13px; margin:4px auto; border-radius:14px; color:#925339; background:#faece1; font-size:13px}
+.kin-app .kin-offer svg:last-child {width:14px}
+.kin-foot {flex-shrink:0; border-top:1px solid var(--line); padding:12px 16px; background:var(--paper)}
+.kin-compose {display:flex; gap:10px; align-items:flex-end}
+.kin-compose button {background:var(--pine); color:white; width:43px; height:43px; border-radius:50%; flex:none}
+.kin-compose button svg {width:21px; height:21px}
+.kin-paper,.kin-card {padding:16px; margin:0 0 14px}
+.kin-paper header,.kin-paper footer {display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted)}
+.kin-paper header small {margin-right:auto}
+.kin-paper button {min-width:32px; min-height:32px; color:var(--pine)}
+.kin-paper button svg {width:17px; height:17px}
+.kin-tag {font-size:12px; color:var(--pine); padding:3px 9px; background:#e6f2e6; border-radius:9px; display:inline-block}
+.kin-tag.kin-plan {background:#faeadc; color:#994c36}
+.kin-tag.kin-told {background:#e7e8f4; color:#695985}
+.kin-tag.kin-chat {background:#deedf0; color:#3a6975}
+.kin-paper p {margin:9px 0 4px; line-height:1.75}
+.kin-paper blockquote {border-left:2px solid #d89b75; margin-top:10px; padding:4px 10px; color:#80513c; font-size:13px}
+.kin-paper footer {border-top:1px dashed var(--line); padding-top:8px; margin-top:12px; justify-content:space-between}
+.kin-paper footer button {font-size:13px; font-weight:600}
+.kin-id {text-align:center}
+.kin-id .kin-avatar {margin:4px auto}
+.kin-app h2 {font-size:22px; font-weight:600}
+.kin-id h4,.kin-form h4 {color:var(--pine); font-weight:600; font-size:14px; text-align:left; margin-top:20px}
+.kin-id h4+p {text-align:left}
+.kin-id .kin-tag {margin-top:10px}
+.kin-id .kin-primary {margin-top:18px}
+.kin-app .kin-link {justify-content:flex-start; width:100%; background:var(--paper); padding:14px 12px; margin:7px 0; border-radius:14px; color:var(--pine); text-align:left; gap:10px}
+.kin-app .kin-link svg:last-child {margin-left:auto}
+.kin-app .kin-danger {color:#a84c3c}
+.kin-app :is(input:not([type=file],[type=checkbox]),textarea,select) {
+    appearance:auto; border:1px solid #d8e2da; min-width:0; padding:10px 12px;
+    border-radius:14px; background:var(--paper); color:var(--ink);
+    font-family:inherit; font-weight:400; line-height:1.5; font-size:16px;
+    width:100%; resize:vertical; outline:none; scroll-margin:60px;
+}
+.kin-app :is(input,textarea,select):focus {border-color:var(--pine)}
+.kin-app .kin-compose textarea {field-sizing:content; max-height:124px; flex:1; resize:none; background:#f6f7f2; border-radius:20px}
+.kin-photo {cursor:pointer; padding:4px 0; color:var(--pine)}
+.kin-form>label:not(.kin-photo) {display:grid; font-size:14px; font-weight:600; gap:7px; margin:16px 0}
+.kin-check {cursor:pointer; padding:10px 0}
+.kin-check input {width:20px; height:20px; accent-color:var(--pine); margin-left:auto}
+.kin-route {display:flex; align-items:center; justify-content:center; gap:9px; padding:10px 0 18px; font-weight:600; font-size:14px}
+.kin-route svg {color:var(--pine); flex-shrink:0}
+.kin-search {display:flex; gap:10px; align-items:center; padding:0 10px; background:var(--paper); border-radius:14px; margin-bottom:10px}
+.kin-app .kin-search input[type=search]:not([type=file],[type=checkbox]) {border:0; padding-left:0}
+.kin-scrim {position:absolute; inset:0; display:grid; place-items:center; background:#132e255c; padding:24px}
+.kin-scrim .kin-card {max-width:360px; padding:22px}
+.kin-scrim .kin-pair {margin:14px 0 0}
+.kin-scrim .kin-pair button:first-child {background:#e9efe8; color:var(--pine)}
+.kin-scrim .kin-pair button+button {background:var(--pine); color:white}
+body.ios-keyboard-open .kin-app {padding-bottom:var(--ime-toolbar-height,56px)}
+@media (max-width:355px) {
+    .kin-scroll {padding-inline:12px}
+    .kin-pair button {font-size:13px}
+    .kin-cover p {font-size:11px}
+    .kin-cover h2 {font-size:20px}
+}

@@ -17,6 +17,7 @@ export type MomentPost = MomentDraft & MomentPicture & {
 };
 export type MomentSettings = {
   presetId: string; mode: 'manual'|'chat'|'auto'; friends: string[]; revision: string; historyDays?: number;
+  chatRecall?: boolean;
   pictures?: 'tap'|'text'; picturePresetId?: string; selfiePresetId?: string; circleId?: string;
 };
 export type MomentActivity = {
@@ -86,6 +87,11 @@ export function circleActors(char: CharacterProfile, settings: MomentSettings): 
 const snapshot = ({ id, name, kind, circle }: MomentActor): MomentActor => ({id, name, kind, circle, avatar: ''});
 export async function listMoments(): Promise<MomentPost[]> {
   return (await rows<MomentPost>(prefix)).map(row => row.data).sort((a,b) => b.at - a.at);
+}
+
+export async function readMoment(id: string): Promise<MomentPost | null> {
+  const post: MomentPost | null = await DB.getAssetRaw(prefix + id);
+  return post?.id === id ? post : null;
 }
 
 // Filter the parent chain too. My reply under someone else's comment inherits that comment's audience.

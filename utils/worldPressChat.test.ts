@@ -9,6 +9,9 @@ import { defaultRealtimeConfig, RealtimeContextManager } from './realtimeContext
 import { resolveInstantChatReadiness, sendInstantChatTurn } from './amsgInstantChat';
 import { safeFetchJson } from './safeApi';
 import * as press from './worldPressStore';
+import * as moments from './momentChat';
+import * as kin from './kinCircle';
+import { publishMoment, readMomentSettings, saveMomentSettings } from './moments';
 
 vi.mock('../context/MusicContext', () => ({ useMusic: () => ({}), loadMusicHooks: () => null }));
 vi.mock('./keepAlive', () => ({ KeepAlive: { start: vi.fn(), stop: vi.fn() } }));
@@ -28,11 +31,11 @@ const character = (id: string): CharacterProfile => ({
 
 async function chat(id: string, options: {
     instant?: boolean; privateChat?: boolean; real?: boolean; audience?: string[]; reroll?: boolean;
-    changeVisibleTurn?: Partial<Message>;
+    changeVisibleTurn?: Partial<Message>; query?: string;
 } = {}) {
     const char = character(id);
     await DB.saveCharacter(char);
-    await DB.saveMessage({ charId: id, role: 'user', type: 'text', content: '有什么新鲜事？' });
+    await DB.saveMessage({ charId: id, role: 'user', type: 'text', content: options.query || '有什么新鲜事？' });
     const history = await DB.getRecentMessagesByCharId(id, 200);
     if (options.changeVisibleTurn) Object.assign(history[history.length - 1], options.changeVisibleTurn);
     vi.mocked(resolveInstantChatReadiness).mockResolvedValue({ ready: !!options.instant, workerBundleCurrent: true });
@@ -113,9 +116,39 @@ it('指定现实热点角色，不给未选中的角色提供现实热榜', asyn
 
 it('外部桥接、重抽、群消息和切换角色后的残留消息均不读取报社', async () => {
     const pressContext = vi.spyOn(press, 'pressContext').mockResolvedValue(article);
+    const momentHint = vi.spyOn(moments, 'momentChatHint');
+    const kinHint = vi.spyOn(kin, 'kinOwnerHint');
     expect(await chat('press-bridge', { privateChat: false })).not.toContain(article);
     expect(await chat('press-reroll', { reroll: true })).not.toContain(article);
     expect(await chat('press-group', { changeVisibleTurn: { groupId: 'group' } })).not.toContain(article);
     expect(await chat('press-other', { changeVisibleTurn: { charId: 'different' } })).not.toContain(article);
+    await chat('press-hidden', {changeVisibleTurn: { metadata: {hidden: true} }});
+    await chat('press-forward', {changeVisibleTurn: { metadata: {source: 'qq'} }});
     expect(pressContext).not.toHaveBeenCalled();
+    expect(momentHint).not.toHaveBeenCalled();
+    expect(kinHint).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('本轮私聊仅带可见动态和确认过的转告，独立容错且不追加请求（即时 %s）', async instant => {
+    const id = 'circle-chat-' + instant;
+    const query = '我发的朋友圈你看见了吗？';
+    await DB.saveCharacter(character(id));
+    const text = '广场边的风铃';
+    await publishMoment({name: '小梨', avatar: '', bio: ''}, {text, audience: [id], images: []});
+    await kin.saveKinCircle({ownerId: id, apiId: '', revision: 0, contacts: [{
+        id: 'buddy', name: '小南', relation: '邻居', known: '', bio: '', knowledge: 'public',
+        messages: [{id:'private', role:'user', text:'悄悄话原文', at: Date.now()}],
+        memories: [{id:'one', kind:'chat', at: Date.now(), text:'还没授权的内容', relay:'带上桃花酥'}],
+    }]});
+    const sent = await chat(id, {instant, query});
+    expect(sent.split(text)).toHaveLength(2);
+    expect(sent.split('带上桃花酥')).toHaveLength(2);
+    expect(sent).not.toMatch(/悄悄话原文|还没授权的内容/);
+    vi.spyOn(kin,'kinOwnerHint').mockRejectedValueOnce(new Error('读取失败'));
+    expect(await chat(id, {instant, query})).toContain(text);
+    await saveMomentSettings(id, {...await readMomentSettings(id), chatRecall:false});
+    const next = await chat(id, {instant, query});
+    expect(next).not.toContain(text);
+    expect(next).toContain('带上桃花酥');
+    expect(JSON.stringify(await DB.getRecentMessagesByCharId(id, 200))).not.toMatch(/广场边的风铃|带上桃花酥/);
 });

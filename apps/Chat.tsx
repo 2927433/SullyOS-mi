@@ -154,10 +154,13 @@ const HISTORY_WINDOW_BATCH_SIZE = 30;
 /** 即时对话那一轮回复「推送陆续到齐」的宽限时间，也就是自动合成的补扫窗口有多长（见下面的 auto-TTS effect）。 */
 const INSTANT_VOICE_SCAN_WINDOW_MS = 30_000;
 
+const KinCirclePanel = React.lazy(() => import('../components/kin/KinCirclePanel'));
 export interface HomePhoneChatProps {characterId:string;getContext:()=>string;onBack:()=>void}
 const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
     const activeCharacterId=homePhone?.characterId??osActiveCharacterId;
+    const [kin, setKin] = useState<{ id: string; excerpt?: string }>();
+    useEffect(() => { setKin(undefined); }, [activeCharacterId, activeApp]);
     const osTheme = useMemo(()=>homePhone?homePhoneAppearance(baseOsTheme):resolveDecorationTheme(baseOsTheme,characters.find(c=>c.id===activeCharacterId)||characters[0]),[baseOsTheme,characters,activeCharacterId,!!homePhone]);
     const isProactiveComposing = !!(activeCharacterId && proactiveComposingChars[activeCharacterId]);
     const localDateKey = useLocalDateKey();
@@ -3667,6 +3670,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const chatPendingAvatarClass = `${chatAvatarSizeClass} ${chatAvatarRadiusClass} object-cover`;
 
     return (
+        <>
         <div
             className={`sully-chat-root ${finalRootClass}`}
             style={finalRootStyle}
@@ -3946,6 +3950,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
                 onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onCopyMessage={handleCopyMessage}
                 messageFavorited={!!(selectedMessage && contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)))}
+                onRecordKin={!homePhone && char.id === activeCharacterId && selectedMessage?.charId === char.id && !selectedMessage.groupId &&
+                    selectedMessage.type === 'text' && selectedMessage.role !== 'system' && !selectedMessage.metadata?.hidden ? () => {
+                        setModalType('none');
+                        setKin({ id: char.id, excerpt: selectedMessage.content });
+                    } : undefined}
                 onToggleMessageFavorite={selectedMessage ? () => handleToggleContentFavorite(selectedMessage) : undefined}
                 onDeleteEmoji={handleDeleteEmoji} onDeleteCategory={handleDeleteCategory} onRenameCategory={handleRenameCategory} onDownloadCategory={handleDownloadCategory}
                 allCharacters={characters} onSaveCategoryVisibility={handleSaveCategoryVisibility}
@@ -4507,6 +4516,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     suggestionEmojis={aiVisibleEmojis}
                     characters={characters} activeCharacterId={activeCharacterId}
                     onCharSelect={handleCharSelectCallback}
+                    onOpenKin={homePhone || char.id !== activeCharacterId ? undefined : () => {
+                        setShowPanel('none');
+                        setKin({ id: char.id });
+                    }}
                     onOpenMoments={homePhone ? undefined : () => {
                         setShowPanel('none');
                         appShortcutLaunch.request({ appId: AppID.Moments, entryId: 'from-chat', characterId: char.id });
@@ -4764,6 +4777,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 })()}
             </Modal>
         </div>
+        {kin && !homePhone && activeApp === AppID.Chat && char.id === kin.id && activeCharacterId === kin.id &&
+            <React.Suspense fallback={null}><KinCirclePanel key={kin.id} owner={char} excerpt={kin.excerpt} onClose={() => setKin(undefined)} /></React.Suspense>}
+        </>
     );
 };
 
