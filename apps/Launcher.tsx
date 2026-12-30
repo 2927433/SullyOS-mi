@@ -479,6 +479,8 @@ let _lastPageIndex = 0;
 
 // --- Main Launcher ---
 
+const APPS_PER_PAGE = 8;
+
 const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false }) => {
   const { openApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
 
@@ -556,8 +558,16 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
       }
       if (has.has(AppID.VRWorld)) next.splice(Math.min(16, next.length), 0, AppID.VRWorld);
       if (has.has(AppID.FAQ)) next.splice(Math.min(24, next.length), 0, AppID.FAQ);
+      // 旧桌面已保存了图标顺序。仅在存钱罐还占首页位置时对调一次，保留其余自定义位置。
+      if (!theme.launcherMomentsPlaced) {
+          const bank = next.indexOf(AppID.Bank);
+          const moments = next.indexOf(AppID.Moments);
+          if (bank >= 0 && bank < APPS_PER_PAGE && moments >= APPS_PER_PAGE) {
+              [next[bank], next[moments]] = [next[moments], next[bank]];
+          }
+      }
       return next;
-  }, [theme.launcherAppOrder]);
+  }, [theme.launcherAppOrder, theme.launcherMomentsPlaced]);
 
   const availableGridIds = useMemo(() => availableGridApps.map(app => app.id), [availableGridApps]);
   const [launcherAppOrder, setLauncherAppOrder] = useState<string[]>(() => {
@@ -584,10 +594,10 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
           launcherAppOrderRef.current = next;
           return prev.length === next.length && prev.every((id, index) => id === next[index]) ? prev : next;
       });
-      if (shouldMigrate && !layoutEditing && (theme.launcherAppOrder?.length !== next.length || theme.launcherAppOrder?.some((id, index) => id !== next[index]))) {
-          void updateTheme({ launcherAppOrder: next });
+      if (shouldMigrate && !layoutEditing && (!theme.launcherMomentsPlaced || theme.launcherAppOrder?.length !== next.length || theme.launcherAppOrder?.some((id, index) => id !== next[index]))) {
+          void updateTheme({ launcherAppOrder: next, launcherMomentsPlaced: true });
       }
-  }, [availableGridIds, layoutEditing, normalizeOrder, placeLauncherSpecialApps, theme.launcherAppOrder, updateTheme]);
+  }, [availableGridIds, layoutEditing, normalizeOrder, placeLauncherSpecialApps, theme.launcherAppOrder, theme.launcherMomentsPlaced, updateTheme]);
   useEffect(() => { launcherAppOrderRef.current = launcherAppOrder; }, [launcherAppOrder]);
   useEffect(() => { launcherDockOrderRef.current = launcherDockOrder; }, [launcherDockOrder]);
   useEffect(() => { pinwheelOrderRef.current = pinwheelOrder; }, [pinwheelOrder]);
@@ -619,7 +629,6 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   // Split apps into pages of 8 (4 cols x 2 rows fit comfortably below widget)
   // Pages: 0 = clock+chat+music+grid (original), 1 = pinwheel, 2 = widget images + grid,
   //        3+ = plain grid. Pad to at least 3 slots so the pinwheel/widget pages always exist.
-  const APPS_PER_PAGE = 8;
   const appPages = useMemo(() => {
       const pages: typeof INSTALLED_APPS[] = [];
       for (let i = 0; i < gridApps.length; i += APPS_PER_PAGE) {

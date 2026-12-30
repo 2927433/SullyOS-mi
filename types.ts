@@ -144,6 +144,8 @@ export interface OSTheme {
   launcherWidgets?: Record<string, string>; // slots: 'tl' | 'tr' | 'wide' | 'dsq' (legacy 'bl' / 'br' are banned)
   /** 默认桌面长按编辑后的 App / Dock / 第二页风车组件顺序。 */
   launcherAppOrder?: string[];
+  /** 已应用朋友圈换位，之后尊重长按拖动的布局。 */
+  launcherMomentsPlaced?: boolean;
   launcherDockOrder?: string[];
   launcherPinwheelOrder?: Array<'music' | 'appsA' | 'appsB' | 'image'>;
   /** 默认桌面组件可见性；旧存档未设置时保持显示。随主题备份。 */
