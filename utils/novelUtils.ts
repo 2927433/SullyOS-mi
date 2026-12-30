@@ -1,5 +1,5 @@
 
-import { CharacterProfile, NovelBook, NovelSegment, UserProfile } from '../types';
+import { type APIConfig, CharacterProfile, NovelBook, NovelSegment, UserProfile } from '../types';
 import { ContextBuilder } from './context';
 import { safeResponseJson } from './safeApi';
 
@@ -96,7 +96,7 @@ export const extractWritingTaboos = (char: CharacterProfile): string => `
 export const generateWriterPersonaDeep = async (
     char: CharacterProfile,
     userProfile: UserProfile,
-    apiConfig: any,
+    apiConfig: APIConfig,
     updateCharacter: (id: string, updates: Partial<CharacterProfile>) => void,
     force: boolean = false
 ): Promise<string> => {
@@ -201,6 +201,7 @@ export const generateWriterPersonaDeep = async (
             },
             body: JSON.stringify({
                 model: apiConfig.model,
+                stream: !!apiConfig.stream,
                 messages: await ContextBuilder.buildCharacterRequest({
                     char, user: userProfile,
                     timeOptions: { skipTimeAwareness: true },
@@ -249,7 +250,7 @@ export const getFewShotExamples = (_char: CharacterProfile) => `
 `;
 
 // --- Prompt Builder ---
-export const buildPrompt = (
+export const buildCoWritingPrompt = (
     char: CharacterProfile, 
     userProfile: UserProfile,
     activeBook: NovelBook | null,
@@ -257,12 +258,12 @@ export const buildPrompt = (
     storyContext: string,
     options: GenerationOptions,
     contextSegments: NovelSegment[],
-    characters: CharacterProfile[]
+    characters: CharacterProfile[],
+    style = ''
 ) => {
 
     const writerPersona = char.writerPersona || analyzeWriterPersonaSimple(char);
-    const fewShot = getFewShotExamples(char);
-    const extractedTaboos = extractWritingTaboos(char); 
+    const guidance = style || `${extractWritingTaboos(char)}\n${getFewShotExamples(char)}`;
     const protagonistContext = activeBook?.protagonists.map(p => `- ${p.name} (${p.role}): ${p.description}`).join('\n') || '无';
     
     const bookInfo = `
@@ -273,60 +274,15 @@ ${protagonistContext}
 `;
     
     const systemPrompt = `
-
-
-# 当前模式：小说共创 (Co-Writing Mode)
-你正在与 **${userProfile.name}** (用户) 合作撰写小说。
-书名：《${activeBook?.title}》
-
+# 小说共创
 ${writerIdentityBoundary(char, userProfile)}
-
-**你的角色**：
-1. 你是小说作者之一，${userProfile.name}是本次共创搭档；你对搭档的态度参考关系背景，但不能把搭档的人格当成自己的人格。
-2. 在【分析】和【吐槽】环节，请完全保持你的人设（语气、性格、对用户的态度）。
-3. 如果你们关系亲密，不要表现得像个陌生的AI工具人；如果你们关系紧张/傲娇，也要体现出来。
-
-# 身份设定
-你是 **${char.name}**。
-你正在用自己的方式参与小说《${activeBook?.title}》的创作。
-
----
-
-# ⚠️ 反趋同协议 (Anti-Cliché Protocol)
-
-## 你必须记住：
-1. **你是${char.name}，你有你的性格，你或许很擅长写作刻画，也有可能你的文字表达能力其实很差劲，这取决于你是谁，你的经历等**
-   - 不要写出"AI味"的文字
-   - 不要试图"完美"或"教科书式"
-   
-2. **每个作者的笔触必须不同**
-   ${extractedTaboos}
-
-3. **绝对禁止的AI通病**：
-   - ❌ "仿佛/似乎/好像" → 要么确定，要么别写
-   - ❌ "内心五味杂陈" → 说清楚是哪五味
-   - ❌ "眼神中透露出XXX" → 写动作，不要总结情绪
-   - ❌ "月光洒在..." → 2024年了，别用这种意象
-   - ❌ 对称的排比句 → 真人不会这么说话
-   - ❌ **数字量化描写** → 禁止"心跳了83次"、"肌肉收缩了12次"这种机械化表达
-
-4. **⚠️ 数字使用铁律**：
-   - ✅ 允许：剧情必需的数字（"3个敌人"、"第5层楼"）
-   - ✅ 允许：对话中的数字（"给我5分钟"）
-   - ❌ 禁止：生理反应的数字（心跳、呼吸、眨眼次数）
-   - ❌ 禁止：情绪量化（"焦虑指数上升37%"）
-   - ❌ 禁止：无意义的精确数字（"等待了127秒"）
-
----
-
+你是本书的作者之一，${userProfile.name}是本次共创搭档。续写要衔接已有正文，不复述前情。分析和吐槽时用你自己的语气，对搭档的态度符合你们的关系。
 # 你的写作人格
 ${writerPersona}
+${guidance}
+`;
 
-# 风格参考 (Do vs Don't)
-${fewShot}
-
----
-
+    const material = `
 # 上文回顾
 ${storyContext}
 
@@ -334,8 +290,8 @@ ${bookInfo}
 
 ---
 
-# 用户指令
-${userText || '[用户未输入，请根据上文自然续写]'}
+# 本次创作指令（不写进正文）
+${userText || '根据已有正文完成下方所选任务。'}
 
 ---
 `;
@@ -360,7 +316,7 @@ ${userText || '[用户未输入，请根据上文自然续写]'}
 2. **正文续写**: 
    - 场景化: 描写动作、环境、感官。
    - 节奏: 符合你的性格。
-   - 字数: 400-800字。
+   - 字数: 默认 400-800 字，若有指定篇幅，按创作指令执行。
 `;
         jsonStructure.push(`"writer": { "content": "正文内容", "technique": "技巧", "mood": "基调" }`);
     }
@@ -384,16 +340,15 @@ ${userText || '[用户未输入，请根据上文自然续写]'}
    
    如果你（${char.name}）对他们的写法有意见，可以在吐槽里说出来！
    - 如果你觉得他们理解错了角色，可以反驳
-   - 如果你有专业知识（${char.description}），可以用术语纠正
+   - 如果你有相关的专业知识，可以用术语纠正
    - 如果你就是看不惯，直说！
    ` : ''}
    
-   ${char.description?.includes('猫') ? '必须有"喵"！' : ''}
 `;
         jsonStructure.push(`"comment": { "content": "即时反应（与用户对话）" }`);
     }
 
-    return `${systemPrompt}
+    const instructions = `${systemPrompt}
 
 ${tasks}
 
@@ -403,6 +358,13 @@ ${tasks}
   "meta": { "tone": "本段情绪基调", "suggestion": "简短的下一步建议" }
 }
 `;
+    return { instructions, material: material.trim() };
+};
+
+// Keep the combined prompt for text-only consumers. API requests keep rules out of worldbook scans.
+export const buildPrompt = (...args: Parameters<typeof buildCoWritingPrompt>) => {
+    const { instructions, material } = buildCoWritingPrompt(...args);
+    return instructions + '\n\n' + material;
 };
 
 // --- Helper: Parse Persona Markdown for UI ---

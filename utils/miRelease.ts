@@ -1,11 +1,11 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.70';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_otter_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.70 · 小水獭的自习室';
+export const MI_RELEASE_ID='km1.71';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_pen_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.71 · 小猴子编辑的笔友会';
 export const MI_RELEASE_ITEMS=[
- ['来窗边坐坐','选个时长，或让时间从零开始。可以自己计时，也可以请 TA 陪你。每位同桌都能单独选择安静陪伴、偶尔聊聊或轻轻督促。'],
- ['想学什么，随时开课','私人课堂有碎片学习、系统学习、情景模拟、自由答疑和 PDF 教材。选好同桌后，可以把原来的课程和试卷放进对应的书架。'],
- ['和 TA 一起学','打开「一起学」，同一门课里能看见两个人各自的进度和 TA 留下的随记。聊起学习时，TA 也能想起你们共同度过的时光。'],
- ['把喜欢的那一句收起来','生词、知识点和错题都能翻卡复习。打开成长手帐，看看这个月专注了多久、谁陪你坐得最久。'],
- ['设置好再出发','陪伴和教学各自选择系统里保存的 API 方案，也可以共用一套。独自计时、翻看旧课和本地复习无需请求。'],
+ ['给 TA 递张灵感便签','点名请一位作者写给你看，或去平行世界，换一种方式相遇。想留点悬念，就收一封匿名投稿，读完猜猜是谁写的。'],
+ ['正文之外的小剧场','贴上指令，让 AI 单独写一篇番外。可以指定出演角色，也可以完全自由创作。番外单独上架，不改原稿，不写入私聊或记忆。'],
+ ['给喜欢的作者留个信箱','自由来稿默认关闭。每位角色可单独设置投稿时段和署名方式。选定时段在前台解锁使用时，每人每天最多尝试一次，没灵感就留白。'],
+ ['读者来信','可以挑选角色读稿、留下短评。原来的共创手稿仍在我的书架里，打开就能接着写。'],
+ ['给故事定个文风','在笔友会右上角选择独立 API 方案。到文风预设里添加全局或角色专属规则，单独勾选笔友会即可。'],
 ] as const;

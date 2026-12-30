@@ -19,6 +19,8 @@ import CompanionLockChrome from './os/CompanionLockChrome';
 import { loadCompanionFrameStyle } from './os/companionFrameStyles';
 import { createPreloadableLazy, type PreloadableLazy } from './os/preloadableLazy';
 
+const PenRuntime = React.lazy(() => import('./novel/PenRuntime').catch(() => ({ default: () => null })));
+
 // 按需懒加载各 App —— 切到对应 App 时才下载/解析其代码块，首屏只加载 Launcher 与外壳，
 // 大体积 App（MemoryPalace / VRWorld / Songwriting 等）不再压在主包里。
 // 默认导出直接 lazy；命名导出（SpecialMomentsApp）用 .then 适配成 { default }。
@@ -1144,6 +1146,7 @@ const PhoneShell: React.FC = () => {
           <NavigationBall />
           {!isLocked && <SARModuleMonitor />}
           {isDataLoaded && !isLocked && <SoloDiaryRuntime />}
+          {isDataLoaded && !isLocked && <Suspense fallback={null}><PenRuntime /></Suspense>}
 
           {/* Overlays: 人格模拟生成全局指示条 */}
           <PersonaSimIndicator />

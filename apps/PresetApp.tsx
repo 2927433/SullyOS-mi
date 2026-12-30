@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, DownloadSimple, FloppyDisk, Plus, Trash, UploadSimple } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
 import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
+import { consumePenPresetTarget } from '../utils/penPresets';
 import {
     deletePromptPreset,
     exportPromptPresets,
@@ -22,6 +23,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'emotion', label: '情绪', subtitle: '情绪评估和内心状态的表达方式', emoji: '🌙' },
     { id: 'date', label: '线下见面', subtitle: '线下见面时的文风和行为规则', emoji: '🌷' },
     { id: 'diary', label: '日记', subtitle: 'TA 的手记和交换日记回页', emoji: '🐿️' },
+    { id: 'novel', label: '笔友会', subtitle: '书稿、来稿、小剧场和读者评论', emoji: '🐒' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -80,12 +82,14 @@ const PresetApp: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        const target = consumeDiaryPresetTarget();
+        const pen = consumePenPresetTarget();
+        const target = pen ?? consumeDiaryPresetTarget();
         if (target === undefined) return;
-        setModule('diary');
+        const page = pen !== undefined ? 'novel' : 'diary';
+        setModule(page);
         setCharacterId(target);
         setScope(target ? 'character' : 'global');
-        resetEditor('diary');
+        resetEditor(page);
     }, [resetEditor]);
 
     const editPreset = (preset: PromptPreset) => {
@@ -237,6 +241,11 @@ const PresetApp: React.FC = () => {
                         {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
                     </select>
                 )}
+                {module === 'novel' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        全局文风和所选角色的预设会一起生效。小剧场未选角色时只用全局文风。用 {'{{char}}'} 和 {'{{user}}'} 代入角色和你的名字。只勾选「笔友会」不会影响私聊。
+                    </p>
+                )}
                 {module === 'diary' && (
                     <p className="text-xs leading-relaxed text-[#8e6253] px-1">
                         全局和指定角色的日记预设会一起生效。只勾选「日记」时，不影响私聊。用 {'{{char}}'} 和 {'{{user}}'} 代入角色和你的名字。
@@ -272,7 +281,7 @@ const PresetApp: React.FC = () => {
                         <h2 className="font-semibold text-sm">{editingId ? '编辑预设' : '新建预设'}</h2>
                         {editingId && <button type="button" onClick={() => resetEditor(module)} className="text-xs text-[#a98779]">取消编辑</button>}
                     </div>
-                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
+                    <input value={name} onChange={event => setName(event.target.value)} placeholder={module === 'novel' ? '预设名称，例如「少些套话，多写细节」' : module === 'diary' ? '预设名称，例如「随手写，不用套话」' : '预设名称，例如：去八股·聊天'} maxLength={120}
                         className="w-full rounded-xl border border-[#ead8cc] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#c88b70]" />
                     <textarea value={text} onChange={event => setText(event.target.value)} placeholder="把你的提示词原文放在这里……" rows={10}
                         className="w-full resize-y rounded-xl border border-[#ead8cc] bg-white px-3 py-3 text-sm leading-relaxed outline-none focus:border-[#c88b70]" />

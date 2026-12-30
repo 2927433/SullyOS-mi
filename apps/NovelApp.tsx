@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
 import { NovelBook, NovelProtagonist, CharacterProfile } from '../types';
@@ -8,12 +7,18 @@ import { processImage } from '../utils/file';
 import { NOVEL_THEMES, analyzeWriterPersonaSimple } from '../utils/novelUtils';
 import NovelWriter from '../components/novel/NovelWriter';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
-import { Robot, MaskHappy, PenNib, Books, FolderOpen } from '@phosphor-icons/react';
+import PenClub from '../components/novel/PenClub';
+import { PenSettings } from '../components/novel/PenSettings';
+import { resolvePenApi } from '../utils/penApi';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+import { handleLocalBack } from '../utils/localBackHandlers';
+import '../components/novel/penClub.css';
+import { Robot, MaskHappy, PenNib, Books, FolderOpen, CaretLeft, GearSix } from '@phosphor-icons/react';
 import { trackEvent } from '../utils/analytics';
 import TokenImg from '../components/os/TokenImg';
 
 const NovelApp: React.FC = () => {
-    const { closeApp, novels, addNovel, updateNovel, deleteNovel, characters, updateCharacter, apiConfig, addToast, userProfile, worldbooks, characterGroups } = useOS();
+    const { closeApp, novels, addNovel, updateNovel, deleteNovel, characters, updateCharacter, apiPresets, addToast, userProfile, worldbooks, characterGroups } = useOS();
     
     // Navigation State
     const [view, setView] = useState<'shelf' | 'create' | 'write' | 'settings' | 'library'>('shelf');
@@ -77,7 +82,25 @@ const NovelApp: React.FC = () => {
 
     // Writer State (Lifted slightly for init)
     const [targetCharId, setTargetCharId] = useState<string | null>(null);
+    const [clubTab,setClubTab]=useState<'home'|'books'|'auto'>('home');
+    const [penSettings,settings]=useState<{id?:string}>();
+    const showPen=(id?:string)=>settings({id});
+    const sheet=penSettings?<PenSettings id={penSettings.id} close={()=>settings(undefined)}/>:null;
+    let penApi;
+    try { penApi=resolvePenApi(apiPresets); } catch { /* 打开本地手稿无需选方案 */ }
+    useLocalBackHandler(()=>{
+        if(confirmDialog) setConfirmDialog(null);
+        else if(isProtagonistModalOpen) setIsProtagonistModalOpen(false);
+        else if(isProtoImportOpen) setIsProtoImportOpen(false);
+        else if(isWorldbookModalOpen) setIsWorldbookModalOpen(false);
+        else if(showPersonaModal) closePersonaModal();
+        else if(view==='settings') setView('write');
+        else if(view!=='shelf') setView('shelf');
+        else return false;
+        return true;
+    },confirmDialog?75:10);
     useAppShortcut(ShortcutAppID.Novel, intent => {
+        settings(undefined);setClubTab('home');
         setShowPersonaModal(false); setIsEditingPersona(false);
         if (intent.entryId === 'library') {
             const target = characters.find(c => c.id === intent.characterId);
@@ -111,10 +134,10 @@ const NovelApp: React.FC = () => {
     }, [novels]);
 
     useEffect(() => {
-        if (activeBook && collaborators.length > 0 && !targetCharId) {
-            setTargetCharId(collaborators[0].id);
+        if (activeBook && !collaborators.some(c=>c.id===targetCharId)) {
+            setTargetCharId(collaborators[0]?.id ?? null);
         }
-    }, [activeBook, collaborators]);
+    }, [activeBook, collaborators, targetCharId]);
 
     useEffect(() => {
         if (activeBook) {
@@ -161,7 +184,7 @@ const NovelApp: React.FC = () => {
             title: tempTitle, subtitle: tempSubtitle, summary: tempSummary,
             worldSetting: tempWorld, coverStyle: activeTheme.id, coverImage: tempCoverImage,
             collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists,
-            segments: activeBook.segments, lastActiveAt: Date.now()
+            segments: novels.find(b=>b.id===activeBook.id)?.segments ?? activeBook.segments, lastActiveAt: Date.now()
         };
         await updateNovel(activeBook.id, updated);
         setActiveBook(updated);
@@ -240,7 +263,7 @@ const NovelApp: React.FC = () => {
     // 4. Character Library View
     if (view === 'library') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-sans">
+            <div className="pn-legacy h-full w-full bg-slate-50 flex flex-col font-sans">
                 <div className="bg-white/80 backdrop-blur-md border-b border-slate-200 shrink-0 sticky top-0 z-20" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="flex items-center px-6 py-3">
                     <div className="flex justify-between items-center w-full">
@@ -299,42 +322,25 @@ const NovelApp: React.FC = () => {
         );
     }
 
-    // 1. Shelf View
     if (view === 'shelf') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-sans relative">
+            <div className="pn-theme pn-app">
                 <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
-                <div className="bg-white/80 backdrop-blur-md z-20 shrink-0 border-b border-slate-100" style={{ paddingTop: 'var(--chrome-top)' }}>
-                    <div className="flex items-center justify-between px-6 py-3">
-                    <button onClick={closeApp} className="p-3 -ml-3 rounded-full hover:bg-slate-100 active:scale-95 transition-all"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6 text-slate-600"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg></button>
-                    <span className="font-black text-2xl text-slate-800 tracking-tight">我的手稿</span>
-                    <div className="flex gap-2">
-                        <button onClick={() => { setView('library'); trackEvent('打开角色库'); }} className="w-10 h-10 bg-white text-slate-600 border border-slate-200 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-transform hover:bg-slate-50"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg></button>
-                        <button onClick={() => { setView('create'); resetTempState(); trackEvent('打开新建书稿页'); }} className="w-10 h-10 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform hover:bg-black"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg></button>
-                    </div>
-                    </div>
-                </div>
-                <div className="p-6 grid grid-cols-2 gap-5 overflow-y-auto pb-24">
-                    {novels.map(book => {
-                        const style = getTheme(book.coverStyle);
-                        const wordCount = book.segments.reduce((acc, seg) => acc + (seg.type === 'story' ? seg.content.length : 0), 0);
-                        const bgStyle = book.coverImage ? { backgroundImage: `url(${book.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {};
-                        return (
-                            <div key={book.id} onClick={() => { setActiveBook(book); setView('write'); trackEvent('打开书稿写作页'); }} className="group relative aspect-auto min-h-[14rem] bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden border border-slate-100 cursor-pointer flex flex-col">
-                                <div className={`h-28 shrink-0 ${style.bg} relative p-4 flex flex-col justify-end`} style={bgStyle}>
-                                    <div className={`absolute inset-0 ${book.coverImage ? 'bg-black/30' : ''}`}></div>
-                                    <div className="relative z-10"><h3 className={`font-bold text-lg leading-tight line-clamp-2 ${book.coverImage ? 'text-white drop-shadow-md' : style.text}`}>{book.title}</h3>{book.subtitle && <p className={`text-[10px] font-bold opacity-80 uppercase tracking-wide truncate ${book.coverImage ? 'text-white' : style.text}`}>{book.subtitle}</p>}</div>
-                                </div>
-                                <div className="p-4 flex-1 flex flex-col justify-between">
-                                    <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mb-3">{book.summary || '暂无简介...'}</p>
-                                    <div className="flex items-center justify-between pt-3 border-t border-slate-50"><div className="flex -space-x-2">{characters.filter(c => book.collaboratorIds.includes(c.id)).map(c => (<TokenImg key={c.id} value={c.avatar} className="w-6 h-6 rounded-full border-2 border-white object-cover" />))}</div><span className="text-[10px] text-slate-400 font-mono bg-slate-50 px-2 py-0.5 rounded-full">{(wordCount/1000).toFixed(1)}k 字</span></div>
-                                </div>
-                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} className="absolute top-2 right-2 text-slate-400/50 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white/20 backdrop-blur rounded-full">×</button>
-                            </div>
-                        );
-                    })}
-                    {novels.length === 0 && <div className="col-span-2 flex flex-col items-center justify-center h-64 text-slate-300 gap-3"><PenNib size={48} className="opacity-50" /><span className="text-sm font-sans">点击右上角，开始创作</span></div>}
-                </div>
+                <PenClub tab={clubTab} select={setClubTab} settings={showPen}
+                    header={(title,id)=><header style={{ paddingTop: 'var(--chrome-top)' }}>
+                        <div className="pn-row">
+                            <button aria-label="返回" className="pn-icon" onClick={()=>{if(!handleLocalBack())closeApp();}}><CaretLeft size={24} weight="bold"/></button>
+                            <h1 className="pn-grow">{title}</h1>
+                            <button aria-label="笔友会设置" className="pn-icon" onClick={()=>showPen(id)}><GearSix size={24}/></button>
+                        </div>
+                    </header>}
+                    library={()=>{setView('library');trackEvent('打开角色库');}}
+                    create={()=>{resetTempState();setView('create');setActiveTheme(NOVEL_THEMES[0]);trackEvent('打开新建书稿页');}}
+                    write={id=>{
+                        const target=novels.find(b=>b.id===id);
+                        if(target){setActiveBook(target);setTargetCharId(null);setView('write');trackEvent('打开书稿写作页');}
+                    }} deleteBook={handleDeleteBook}/>
+                {sheet}
             </div>
         );
     }
@@ -342,7 +348,7 @@ const NovelApp: React.FC = () => {
     // 2. Create / Settings View
     if (view === 'create' || view === 'settings') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-sans relative">
+            <div className="pn-legacy h-full w-full bg-slate-50 flex flex-col font-sans relative">
                 <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
                 <div className="bg-white border-b border-slate-200 shrink-0 sticky top-0 z-20" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="h-16 flex items-center justify-between px-4">
@@ -393,19 +399,20 @@ const NovelApp: React.FC = () => {
     // 3. Writing View (Delegated)
     if (view === 'write' && activeBook) {
         return (
-            <NovelWriter 
-                activeBook={activeBook}
+            <><NovelWriter key={activeBook.id}
+                activeBook={novels.find(b=>b.id===activeBook.id) || activeBook}
                 updateNovel={updateNovel}
                 characters={characters}
                 userProfile={userProfile}
-                apiConfig={apiConfig}
+                apiConfig={penApi}
+                onPenSettings={()=>showPen(targetCharId||undefined)}
                 onBack={() => setView('shelf')}
                 updateCharacter={updateCharacter}
                 collaborators={collaborators}
                 targetCharId={targetCharId}
                 setTargetCharId={setTargetCharId}
                 onOpenSettings={handleEditBookSettings}
-            />
+            />{sheet}</>
         );
     }
 

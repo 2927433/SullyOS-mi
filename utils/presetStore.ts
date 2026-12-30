@@ -6,7 +6,7 @@
  * 这里的文本，未配置时返回空值，保持原有请求完全不变。
  */
 
-export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary';
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel';
 export type PresetScope = 'global' | 'character' | 'module';
 
 export interface PromptPreset {
@@ -38,7 +38,7 @@ const CACHE_KEY = 'sullyos_prompt_presets_cache_v2';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 const isModule = (value: unknown): value is PresetModule => (
-    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary'
+    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel'
 );
 
 const isScope = (value: unknown): value is PresetScope => (

@@ -1,16 +1,17 @@
 import { ContextBuilder } from '../../utils/context';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { NovelBook, NovelSegment, CharacterProfile, UserProfile } from '../../types';
+import { type APIConfig, NovelBook, NovelSegment, CharacterProfile, UserProfile } from '../../types';
 import {
     NOVEL_THEMES, GenerationOptions, extractWritingTags,
     analyzeWriterPersonaSimple, generateWriterPersonaDeep,
-    buildPrompt, parsePersonaMarkdown
+    buildCoWritingPrompt, parsePersonaMarkdown
 } from '../../utils/novelUtils';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
 import { useOS } from '../../context/OSContext';
-import { safeResponseJson } from '../../utils/safeApi';
+import { penCompletion } from '../../utils/penApi';
+import { penStyle } from '../../utils/penPresets';
 import { DB } from '../../utils/db';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../character/CharacterGroupFilter';
 import { getLocalDateKey } from '../../utils/localDate';
@@ -21,7 +22,8 @@ interface NovelWriterProps {
     updateNovel: (id: string, updates: Partial<NovelBook>) => Promise<void>;
     characters: CharacterProfile[];
     userProfile: UserProfile;
-    apiConfig: any;
+    apiConfig?: APIConfig;
+    onPenSettings: () => void;
     onBack: () => void;
     updateCharacter: (id: string, updates: Partial<CharacterProfile>) => void;
     collaborators: CharacterProfile[];
@@ -40,12 +42,13 @@ interface PersonaPanelProps {
     setIsTyping: (v: boolean) => void;
     setConfirmDialog: (v: any) => void;
     addToast: (msg: string, type: 'success' | 'error' | 'info') => void;
-    apiConfig: any;
+    apiConfig?: APIConfig;
+    onPenSettings: () => void;
     updateCharacter: (id: string, updates: Partial<CharacterProfile>) => void;
 }
 
 const PersonaPanel: React.FC<PersonaPanelProps> = ({
-    char, userProfile, targetCharId, isTyping, setIsTyping, setConfirmDialog, addToast, apiConfig, updateCharacter
+    char, userProfile, targetCharId, isTyping, setIsTyping, setConfirmDialog, addToast, apiConfig, onPenSettings, updateCharacter
 }) => {
     const rawPersona = char.writerPersona || analyzeWriterPersonaSimple(char);
     const sections = parsePersonaMarkdown(rawPersona);
@@ -92,7 +95,8 @@ const PersonaPanel: React.FC<PersonaPanelProps> = ({
             <div className="px-4 py-3 border-t border-slate-100 bg-white/80 flex gap-2">
                 <button onClick={() => { setDraft(rawPersona); setIsEditing(true); }} disabled={isTyping} className="flex-1 bg-white border border-slate-200 text-slate-600 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-95 hover:bg-slate-50 disabled:opacity-50">手动编辑</button>
                 <button onClick={async () => {
-                    if(!targetCharId) return; 
+                    if(!targetCharId) return;
+                    if (!apiConfig) { onPenSettings(); return; }
                     setConfirmDialog({ 
                         isOpen: true, 
                         title: '重新生成风格', 
@@ -123,7 +127,7 @@ const PersonaPanel: React.FC<PersonaPanelProps> = ({
 
 const NovelWriter: React.FC<NovelWriterProps> = ({ 
     activeBook, updateNovel, characters, userProfile, 
-    apiConfig, onBack, updateCharacter, collaborators,
+    apiConfig, onPenSettings, onBack, updateCharacter, collaborators,
     targetCharId, setTargetCharId, onOpenSettings
 }) => {
     const { addToast, characterGroups } = useOS();
@@ -132,6 +136,10 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
     // State
     const [genOptions, setGenOptions] = useState<GenerationOptions>({ write: true, comment: false, analyze: false });
     const [inputText, setInputText] = useState('');
+    const [inputKind, setInputKind] = useState<'instruction' | 'story'>('instruction');
+    const lastTurn = useRef<{ group: string; instruction: string } | null>(null);
+    const wantsReply = genOptions.write || genOptions.analyze || genOptions.comment;
+    const canSend = inputKind === 'story' ? !!inputText.trim() : wantsReply;
     const [isTyping, setIsTyping] = useState(false);
     const [segments, setSegments] = useState<NovelSegment[]>(activeBook.segments);
     const [lastTokenUsage, setLastTokenUsage] = useState<number | null>(null);
@@ -172,7 +180,8 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
 
     const chapterCount = useMemo(() => segments.filter(s => s.focus === 'chapter_summary').length + 1, [segments]);
     const targetChar = characters.find(c => c.id === targetCharId);
-    const canReroll = segments.length > 0 && segments[segments.length - 1].authorId !== 'user';
+    const last = segments.at(-1);
+    const canReroll = wantsReply && last && last.authorId !== 'user' && last.focus !== 'chapter_summary';
 
     const displaySegments = useMemo(() => {
         let lastSummaryIdx = -1;
@@ -208,7 +217,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
     // --- Actions ---
 
     const runGeneration = async (char: CharacterProfile, userPrompt: string, contextSegments: NovelSegment[]) => {
-
+        if (!apiConfig) { onPenSettings(); return; }
         setIsTyping(true);
         setLastTokenUsage(null);
 
@@ -235,84 +244,84 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 storyContext += `\n[${authorName}]: ${s.content}\n`;
             });
 
-            const prompt = await buildPrompt(char, userProfile, activeBook, userPrompt, storyContext, genOptions, contextSegments, characters);
-            // Sampling is a writing-task default, not inferred from the user's personality.
-            const temperature = 0.85;
+            const rules = await penStyle(char, userProfile);
+            const { instructions, material } = buildCoWritingPrompt(
+                char, userProfile, activeBook, userPrompt, storyContext, genOptions, contextSegments, characters, rules
+            );
+            const messages = await ContextBuilder.buildCharacterRequest(
+                { char, user: userProfile, instructions },
+                [{ role: 'user', content: material }]
+            );
+            const { text, tokens } = await penCompletion(apiConfig, messages, 8000);
+            if (tokens) setLastTokenUsage(tokens);
 
-            const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ char, user: userProfile }, [{ role: "user", content: prompt }])), temperature, max_tokens: 8000 })
-            });
+            const json = text.match(/\{[\s\S]*\}/)?.[0];
+            let res;
+            if (json) {
+                res = JSON.parse(json);
+            } else if (genOptions.write) {
+                res = { writer: { content: text } };
+            } else if (genOptions.analyze) {
+                res = { analysis: { critique: text } };
+            } else {
+                res = { comment: { content: text } };
+            }
+            const newAiSegments: NovelSegment[] = [];
+            const baseTime = Date.now();
 
-            if (response.ok) {
-                const data = await safeResponseJson(response);
-                if (data.usage?.total_tokens) setLastTokenUsage(data.usage.total_tokens);
+            if (genOptions.analyze && res.analysis && (res.analysis.critique || res.analysis.reaction)) {
+                newAiSegments.push({ id: `seg-${baseTime}-a`, role: 'analyst', type: 'analysis', authorId: char.id, content: res.analysis.critique || JSON.stringify(res.analysis), focus: res.analysis.focus, meta: { reaction: res.analysis.reaction }, timestamp: baseTime + 1 });
+            }
+            if (genOptions.write && typeof res.writer?.content === 'string' && res.writer.content.trim()) {
+                newAiSegments.push({ id: `seg-${baseTime}-w`, role: 'writer', type: 'story', authorId: char.id, content: res.writer.content, meta: { ...(res.meta || {}), technique: res.writer.technique, mood: res.writer.mood }, timestamp: baseTime + 2 });
+            }
+            if (genOptions.comment && typeof res.comment?.content === 'string' && res.comment.content.trim()) {
+                newAiSegments.push({ id: `seg-${baseTime}-c`, role: 'commenter', type: 'discussion', authorId: char.id, content: res.comment.content, timestamp: baseTime + 3 });
+            }
 
-                let content = data.choices[0].message.content.trim();
-                const originalRaw = content; 
-                content = content.replace(/```json\n?/g, '').replace(/```\n?/g, '');
-                const jsonMatch = content.match(/\{[\s\S]*\}/);
-                if (jsonMatch) content = jsonMatch[0];
-                
-                let res;
-                try { res = JSON.parse(content); } catch (e) { res = { writer: { content: originalRaw } }; }
-
-                const newAiSegments: NovelSegment[] = [];
-                const baseTime = Date.now();
-
-                if (res.analysis && (res.analysis.critique || res.analysis.reaction)) {
-                    newAiSegments.push({ id: `seg-${baseTime}-a`, role: 'analyst', type: 'analysis', authorId: char.id, content: res.analysis.critique || JSON.stringify(res.analysis), focus: res.analysis.focus, meta: { reaction: res.analysis.reaction }, timestamp: baseTime + 1 });
-                }
-                if (res.writer && res.writer.content) {
-                    newAiSegments.push({ id: `seg-${baseTime}-w`, role: 'writer', type: 'story', authorId: char.id, content: res.writer.content, meta: { ...(res.meta || {}), technique: res.writer.technique, mood: res.writer.mood }, timestamp: baseTime + 2 });
-                }
-                if (res.comment && res.comment.content) {
-                    newAiSegments.push({ id: `seg-${baseTime}-c`, role: 'commenter', type: 'discussion', authorId: char.id, content: res.comment.content, timestamp: baseTime + 3 });
-                }
-
-                setSegments(prev => {
-                    const next = [...prev, ...newAiSegments];
-                    updateNovel(activeBook.id, { segments: next });
-                    return next;
-                });
-            } else { throw new Error(`API Error: ${response.status}`); }
+            if (!newAiSegments.length) throw new Error('没有收到所选内容，请重试');
+            const next = [...contextSegments, ...newAiSegments];
+            await updateNovel(activeBook.id, { segments: next });
+            setSegments(next);
+            lastTurn.current = { group: 'seg-' + baseTime + '-', instruction: userPrompt };
+            setInputText('');
         } catch (e: any) { addToast('请求失败: ' + e.message, 'error'); } finally { setIsTyping(false); }
     };
 
     const handleSend = async () => {
-        if (!targetCharId) { addToast('请先选择一个角色', 'error'); return; }
-        const selectedChar = characters.find(c => c.id === targetCharId);
-        if (!selectedChar) return;
+        if (!canSend || isTyping) return;
+        if (wantsReply && !apiConfig) { onPenSettings(); return; }
+        if (wantsReply && !targetChar) { addToast('请先选择一个角色', 'error'); return; }
 
+        // Only explicit manuscript input is persisted. A direction belongs to this turn.
         let currentSegments = segments;
-        if (inputText.trim()) {
-            const userSegment: NovelSegment = { id: `seg-${Date.now()}`, role: 'writer', type: 'story', authorId: 'user', content: inputText, timestamp: Date.now() };
+        if (inputKind === 'story') {
+            const now = Date.now();
+            const userSegment: NovelSegment = { id: 'seg-' + now, role: 'writer', type: 'story', authorId: 'user', content: inputText, timestamp: now };
             currentSegments = [...segments, userSegment];
+            try {
+                await updateNovel(activeBook.id, { segments: currentSegments });
+            } catch {
+                addToast('手稿未保存，请重试', 'error');
+                return;
+            }
             setSegments(currentSegments);
-            updateNovel(activeBook.id, { segments: currentSegments });
+            setInputText('');
+            if (wantsReply) setInputKind('instruction');
         }
-        const userPrompt = inputText;
-        setInputText('');
-        await runGeneration(selectedChar, userPrompt, currentSegments);
+        if (wantsReply && targetChar) await runGeneration(targetChar, inputKind === 'instruction' ? inputText : '', currentSegments);
     };
 
     const handleReroll = async () => {
-        if (!targetCharId) return;
-        const selectedChar = characters.find(c => c.id === targetCharId);
-        if (!selectedChar) return;
+        if (!canReroll || isTyping) return;
+        if (!targetChar) { addToast('请先选择一个角色', 'error'); return; }
 
-        let newSegments = [...segments];
-        let deletedCount = 0;
-        while (newSegments.length > 0) {
-            const last = newSegments[newSegments.length - 1];
-            if (last.authorId !== 'user') { newSegments.pop(); deletedCount++; } else { break; }
-        }
-        if (deletedCount === 0) { addToast('没有可重随的 AI 内容', 'info'); return; }
-        setSegments(newSegments);
-        updateNovel(activeBook.id, { segments: newSegments });
-        addToast('正在重随...', 'info');
-        await runGeneration(selectedChar, "", newSegments);
+        // A single turn can contain analysis, story and comment. Retain earlier turns and
+        // the existing draft until a replacement has actually been received and saved.
+        const group = last.id.match(/^seg-\d+-(?=[awc]$)/)?.[0];
+        const context = group ? segments.filter(s => !s.id.startsWith(group)) : segments.slice(0, -1);
+        const instruction = group && lastTurn.current?.group === group ? lastTurn.current.instruction : '';
+        await runGeneration(targetChar, instruction, context);
     };
 
     const handleEditSegment = (seg: NovelSegment) => {
@@ -347,6 +356,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
 
     // Chapter Summary Logic
     const handleGenerateChapterSummary = async () => {
+        if (!apiConfig) { onPenSettings(); return; }
         setIsGeneratingSummary(true);
         setShowSummaryModal(true);
         setSummaryContent('正在回顾本章节内容...');
@@ -362,8 +372,8 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             const chapterText = currentChapterSegs.map(s => s.content).join('\n\n');
 
             if (!chapterText.trim()) {
-                setSummaryContent('本章似乎还没有足够的内容来生成总结。');
-                setIsGeneratingSummary(false);
+                setShowSummaryModal(false);
+                addToast('请先写下这一章的正文', 'info');
                 return;
             }
 
@@ -390,20 +400,16 @@ ${chapterText.substring(0, 200000)}
 6. **写作格式**：使用清晰的结构化格式（可以分段或使用标记），让后续章节的AI仅凭此总结就能无缝衔接创作。
 
 请直接输出总结内容，不需要JSON格式。`;
-            const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: [{ role: "user", content: prompt }] })
-            });
-
-            if (response.ok) {
-                const data = await safeResponseJson(response);
-                setSummaryContent(data.choices[0].message.content);
-            } else { setSummaryContent('生成失败，请重试。'); }
-        } catch (e: any) { setSummaryContent(`错误: ${e.message}`); } finally { setIsGeneratingSummary(false); }
+            const result = await penCompletion(apiConfig, [{ role: 'user', content: prompt }], 8000);
+            setSummaryContent(result.text);
+        } catch (e: any) {
+            setSummaryContent('');
+            addToast(e.message || '暂时无法生成总结', 'error');
+        } finally { setIsGeneratingSummary(false); }
     };
 
     const confirmChapterSummary = async () => {
+        if (!summaryContent.trim() || isGeneratingSummary) return;
         const summarySeg: NovelSegment = { id: `seg-summary-${Date.now()}`, role: 'analyst', type: 'analysis', authorId: 'system', content: summaryContent, focus: 'chapter_summary', timestamp: Date.now(), meta: { reaction: '本章结束', suggestion: '新章节开始' } };
         const newSegments = [...segments, summarySeg];
         setSegments(newSegments);
@@ -554,13 +560,14 @@ ${chapterText.substring(0, 200000)}
                         setConfirmDialog={setConfirmDialog}
                         addToast={addToast}
                         apiConfig={apiConfig}
+                        onPenSettings={onPenSettings}
                         updateCharacter={updateCharacter}
                     /> : <div className="p-4 text-center text-xs text-slate-400">请先选择一个角色</div>}
                 </div>
             </div>
 
             {/* Content Stream */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 no-scrollbar pb-40" ref={scrollRef}>
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6 no-scrollbar pb-8" ref={scrollRef}>
                 {displaySegments.length === 0 && <div className="text-center py-20 opacity-40"><p className="text-sm italic font-serif">第 {chapterCount} 章<br/>提笔写下新的开始...</p></div>}
                 {displaySegments.map(seg => {
                     const isUser = seg.authorId === 'user';
@@ -568,8 +575,8 @@ ${chapterText.substring(0, 200000)}
                     const role = seg.role || (seg.type === 'story' ? 'writer' : (seg.type === 'analysis' ? 'analyst' : 'commenter'));
                     const hoverMenu = (
                         <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 z-10 bg-white/80 backdrop-blur rounded-lg p-1 shadow-sm border border-slate-100">
-                            <button onClick={() => handleEditSegment(seg)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" /></svg></button>
-                            <button onClick={() => handleDeleteSegment(seg.id)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" /></svg></button>
+                            <button disabled={isTyping} onClick={() => handleEditSegment(seg)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" /></svg></button>
+                            <button disabled={isTyping} onClick={() => handleDeleteSegment(seg.id)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" /></svg></button>
                         </div>
                     );
 
@@ -577,7 +584,7 @@ ${chapterText.substring(0, 200000)}
                         <div key={seg.id} className={`p-6 rounded-sm shadow-sm leading-loose text-justify text-[17px] relative group transition-all ${activeTheme.paper} ${activeTheme.text} ${isUser ? 'border-l-4 border-slate-300' : ''}`}>
                             {hoverMenu}
                             <div className="absolute -top-3 left-4 bg-white/90 border border-black/5 px-2 py-0.5 rounded text-[9px] font-sans font-bold uppercase tracking-wider text-slate-500 shadow-sm flex items-center gap-1.5">
-                                {isUser ? null : <TokenImg value={char?.avatar} className="w-3 h-3 rounded-full object-cover" />}<span>{isUser ? '我 (User)' : char?.name} 执笔</span>{!isUser && seg.meta?.mood && <span className="bg-slate-100 px-1.5 rounded text-[9px] text-slate-600 normal-case">{seg.meta.mood}</span>}
+                                {isUser ? null : <TokenImg value={char?.avatar} className="w-3 h-3 rounded-full object-cover" />}<span>{isUser ? '我' : char?.name} 执笔</span>{!isUser && seg.meta?.mood && <span className="bg-slate-100 px-1.5 rounded text-[9px] text-slate-600 normal-case">{seg.meta.mood}</span>}
                             </div>
                             <div className="whitespace-pre-wrap">{seg.content}</div>
                         </div>
@@ -600,16 +607,30 @@ ${chapterText.substring(0, 200000)}
             </div>
 
             {/* Input */}
-            <div className={`absolute bottom-0 w-full bg-white/95 backdrop-blur-xl border-t border-slate-200 z-30 transition-transform duration-300 font-sans shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-safe`}>
-                <div className="flex gap-2 px-4 py-2 text-xs border-b border-slate-100 overflow-x-auto no-scrollbar">
-                    <button onClick={() => setGenOptions({...genOptions, write: !genOptions.write})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.write ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>续写正文</button>
-                    <button onClick={() => setGenOptions({...genOptions, comment: !genOptions.comment})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.comment ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>角色吐槽</button>
-                    <button onClick={() => setGenOptions({...genOptions, analyze: !genOptions.analyze})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.analyze ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>深度分析</button>
+            <div className="shrink-0 w-full bg-[#fffbf4] border-t border-[#eddfcd] z-30 font-sans pb-safe">
+                <div className="flex items-center gap-3 px-3 pt-2 text-xs text-[#835535]">
+                    <div className="flex shrink-0 bg-[#f5eada] rounded-full p-1">
+                        {(['instruction', 'story'] as const).map(kind => (
+                            <button key={kind} disabled={isTyping} aria-pressed={inputKind === kind} onClick={() => setInputKind(kind)}
+                                className={`px-2 py-1.5 rounded-full font-bold ${inputKind === kind ? 'bg-white shadow-sm' : ''}`}>
+                                {kind === 'story' ? '我的正文' : '创作指令'}
+                            </button>
+                        ))}
+                    </div>
+                    <span className="text-[11px] leading-relaxed">{inputKind === 'instruction' ? '仅供本轮参考，不写入手稿' : wantsReply ? '收进手稿，关掉下方选项可单独保存' : '只保存我的正文'}</span>
+                </div>
+                <div className="flex gap-2 px-4 pt-2 text-xs overflow-x-auto no-scrollbar">
+                    {(['write', 'comment', 'analyze'] as const).map(key => (
+                        <button key={key} disabled={isTyping} aria-pressed={genOptions[key]} onClick={() => setGenOptions({...genOptions, [key]: !genOptions[key]})}
+                            className={`shrink-0 px-3 py-1.5 rounded-full font-bold border ${genOptions[key] ? 'bg-[#995533] text-white border-[#995533]' : 'bg-white text-[#795e49] border-[#ecdccc]'}`}>
+                            {{write:'续写正文', comment:'角色吐槽', analyze:'深度分析'}[key]}
+                        </button>
+                    ))}
                 </div>
                 <div className="p-3 flex gap-2 items-end">
-                    <textarea value={inputText} onChange={e => setInputText(e.target.value)} placeholder={genOptions.write ? (inputText.trim() ? "输入剧情大纲..." : "输入指令或留空AI续写...") : "输入讨论内容..."} className="flex-1 bg-slate-100 rounded-2xl px-4 py-3 text-sm text-slate-700 outline-none resize-none max-h-32 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-200 transition-all" rows={1} style={{ minHeight: '44px' }} />
-                    {canReroll && !isTyping && !inputText.trim() && <button onClick={handleReroll} className={`w-11 h-11 rounded-full flex items-center justify-center text-slate-500 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0`}><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg></button>}
-                    <button onClick={handleSend} disabled={isTyping || (!inputText.trim() && !genOptions.write)} className={`w-11 h-11 rounded-full flex items-center justify-center text-white shadow-md active:scale-95 transition-all shrink-0 ${inputText.trim() || genOptions.write ? activeTheme.button : 'bg-slate-300'}`}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" /></svg></button>
+                    <textarea value={inputText} onChange={e => setInputText(e.target.value)} disabled={isTyping} placeholder={inputKind === 'story' ? '写下你的段落…' : wantsReply ? '写下指令，或留空接着写…' : '请先选择上方的共创方式'} className="flex-1 min-w-0 bg-[#f6eee4] rounded-2xl px-4 py-3 text-base text-slate-700 outline-none resize-none max-h-32 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-200 transition-all" rows={1} style={{ minHeight: '44px' }} />
+                    {canReroll && !isTyping && !inputText.trim() && <button aria-label="重写本轮" onClick={handleReroll} className={`w-11 h-11 rounded-full flex items-center justify-center text-slate-500 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0`}><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg></button>}
+                    <button aria-label={wantsReply ? '发送给共创者' : '保存正文'} onClick={handleSend} disabled={isTyping || !canSend} className={`w-11 h-11 rounded-full flex items-center justify-center text-white shadow-md active:scale-95 transition-all shrink-0 ${canSend ? activeTheme.button : 'bg-slate-300'}`}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" /></svg></button>
                 </div>
             </div>
 
