@@ -6,7 +6,7 @@
  * 这里的文本，未配置时返回空值，保持原有请求完全不变。
  */
 
-export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel';
+export type PresetModule = 'chat' | 'phone_ai' | 'schedule' | 'emotion' | 'date' | 'diary' | 'novel' | 'bank';
 export type PresetScope = 'global' | 'character' | 'module';
 
 export interface PromptPreset {
@@ -38,8 +38,19 @@ const CACHE_KEY = 'sullyos_prompt_presets_cache_v2';
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 const isModule = (value: unknown): value is PresetModule => (
-    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel'
+    value === 'chat' || value === 'phone_ai' || value === 'schedule' || value === 'emotion' || value === 'date' || value === 'diary' || value === 'novel' || value === 'bank'
 );
+
+// One-shot navigation, independent from the character in the active conversation.
+let bankPresetTarget: string | undefined;
+export function openBankPresets(charId = '') {
+    bankPresetTarget = charId;
+}
+export function consumeBankPresetTarget() {
+    const target = bankPresetTarget;
+    bankPresetTarget = undefined;
+    return target;
+}
 
 const isScope = (value: unknown): value is PresetScope => (
     value === 'global' || value === 'character' || value === 'module'

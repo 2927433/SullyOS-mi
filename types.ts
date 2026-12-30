@@ -2388,7 +2388,21 @@ export interface HomeFigureSlot extends ChibiStudioSlot {
 }
 
 // --- BANK / SHOP GAME TYPES (NEW) ---
+export type BankMode = 'quiet' | 'sometimes' | 'always';
+export interface BankNote {
+    charId: string;
+    text: string;
+    translation?: string;
+}
+
 export interface BankTransaction {
+    kind?: 'expense' | 'income'; // Older entries are expenses.
+    hiddenFrom?: string[];
+    source?: 'meal' | 'purchase';
+    sourceId?: string;
+    linkedExisting?: boolean;
+    mealTea?: boolean;
+    review?: BankNote;
     id: string;
     amount: number;
     category: string; 
@@ -2398,6 +2412,8 @@ export interface BankTransaction {
 }
 
 export interface SavingsGoal {
+    buddyId?: string;
+    notes?: Record<string, BankNote>;
     id: string;
     name: string;
     targetAmount: number;
@@ -2433,11 +2449,15 @@ export interface ShopRecipe {
 }
 
 export interface BankConfig {
+    apiPresetId?: string;
+    buddyId?: string;
+    modes?: Record<string, BankMode>;
     dailyBudget: number;
     currencySymbol: string;
 }
 
 export interface BankGuestbookItem {
+    translation?: string;
     id: string;
     authorName: string;
     avatar?: string;
@@ -2517,6 +2537,7 @@ export interface BankShopState {
 }
 
 export interface BankFullState {
+    monthNotes?: Record<string, BankNote>;
     config: BankConfig;
     shop: BankShopState;
     goals: SavingsGoal[];

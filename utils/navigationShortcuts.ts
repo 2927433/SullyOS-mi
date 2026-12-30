@@ -20,7 +20,7 @@ export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
   [AppID.Novel]: pages(['shelf', '书稿', 'resources'], ['library', '角色创作档案', 'characters'], ['create', '新建书稿']),
   [AppID.Songwriting]: pages(['goods', '逛逛'], ['food', '给角色点外卖', 'characters'], ['orders', '订单']),
   [AppID.Appearance]: pages(['theme', '系统主题'], ['icons', '应用图标'], ['presets', '外观预设'], ['sharing', '外观装扮']),
-  [AppID.Bank]: pages(['game', '存钱小屋'], ['manage', '收支管理'], ['report', '统计报告']),
+  [AppID.Bank]: pages(['chat', '喵喵记账'], ['report', '账本'], ['wishes', '心愿'], ['game', '小店'], ['manage', '店铺经营']),
   [AppID.Social]: pages(['home', '动态首页'], ['me', '我的主页']),
   [AppID.Schedule]: pages(['quest', '心愿单'], ['server_events', '纪念日'], ['personal', '岁时笺']),
   [AppID.VRWorld]: pages(['world', '世界大厅'], ['library', '图书馆'], ['music', '听歌房'], ['guestbook', '留言簿'], ['gym', '娱乐室'], ['postoffice', '邮局'], ['theater', '剧院'], ['signal', '信号坠落处'], ['sar', 'SAR 活动空间'], ['settings', '接入设置'], ['api', 'API 设置']),

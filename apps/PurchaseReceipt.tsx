@@ -7,6 +7,8 @@ import { getLocalDateKey } from '../utils/localDate';
 import type { PurchaseApproval, PurchaseApprovalDecision, PurchaseReview } from '../utils/purchaseApproval';
 import { reviewsOf, tallyReviews } from '../utils/purchaseTicket';
 import { ProductArt } from './PurchaseArt';
+import { useSourceLedger } from './MealPurchaseLedger';
+import type { LinkChoice } from '../utils/bankLinks';
 
 export const decisions = { approve: '同意', conditional: '有条件同意', reject: '不建议' };
 const outcomes = { bought: '买了', thinking: '再想想', skipped: '没买' };
@@ -48,11 +50,36 @@ export function ReceiptRow({ ticket, rows, today, open }: {
 
 type ReceiptProps = {
   ticket: PurchaseApproval; characters: CharacterProfile[]; busy: boolean; running: boolean;
-  edit: (patch: Pick<PurchaseApproval, 'paidPrice' | 'outcome'>) => void; remove: () => void;
+  edit: (patch: Pick<PurchaseApproval, 'paidPrice' | 'outcome'>, link?: LinkChoice) => void; remove: () => void;
   favorite: (id: string) => void;
   retry: (id: string) => void; share: (id: string) => void; preview: (src: string) => void;
   apiLabel: string;
 };
+
+function ReceiptLedger({ ticket, busy, edit }: Pick<ReceiptProps, 'ticket' | 'busy' | 'edit'>) {
+  const paid = ticket.paidPrice ?? ticket.price;
+  const ledger = useSourceLedger({ source: 'purchase', id: ticket.id, paid,
+    date: getLocalDateKey(new Date(ticket.boughtAt ?? ticket.updatedAt ?? ticket.createdAt)) });
+  const [error, setError] = useState('');
+  const save = () => {
+    try {
+      setError('');
+      const link = ledger.choice();
+      if (link) edit({}, link);
+    } catch (e) { setError(e instanceof Error ? e.message : '请检查账目。'); }
+  };
+  return <>
+    <div onChange={() => setError('')}>{ledger.fields}</div>
+    {error && <p className="note" role="alert">{error}</p>}
+    {(ledger.enabled || ledger.current) && <div className="decide">
+      <button className="soft" disabled={busy || ledger.pending} onClick={save}>
+        {!ledger.enabled ? '确认取消同步' : ledger.current ? '保存账目设置' :
+          ledger.reuse ? '沿用已有账目' : '按实付记账 · ' + money(paid)}
+      </button>
+    </div>}
+    {ledger.current && <small>改实付会同步更新。取消购买时，新账会撤销，关联的旧账保留。</small>}
+  </>;
+}
 
 export function PurchaseReceipt({ ticket, busy, running, edit, remove, characters, share, retry, favorite, preview, apiLabel }: ReceiptProps) {
   const [confirm, setConfirm] = useState(false);
@@ -122,10 +149,12 @@ export function PurchaseReceipt({ ticket, busy, running, edit, remove, character
             onClick={() => { edit({ paidPrice: Number(paid) }); setPaid(null); }}><Check size={20}/></button>
           <button aria-label="取消" onClick={() => setPaid(null)}><X size={20}/></button>
         </div>)}
+      {ticket.outcome === 'bought' && paid === null && (ticket.paidPrice ?? ticket.price) > 0 &&
+        <ReceiptLedger key={ticket.updatedAt} ticket={ticket} busy={busy} edit={edit}/>}
     </article>
     {confirm ? <div className="block">
       <b>删除这张小票和上面的所有批注？</b>
-      <p className="note">已发送的私聊卡片会保留。</p>
+      <p className="note">已发送的私聊卡片会保留。{ticket.outcome === 'bought' && '由这张小票新记的账会撤销，关联的旧账保留。'}</p>
       <div className="decide"><button onClick={() => setConfirm(false)}>取消</button><button disabled={busy} className="danger" onClick={remove}>确认删除</button></div>
     </div> : <button className="erase" disabled={busy} onClick={() => setConfirm(true)}><Trash size={15}/>删除小票</button>}
   </>;

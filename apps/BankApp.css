@@ -1,0 +1,155 @@
+.pig-app {
+  --pig-ink:#573a36; --pig-muted:#92716b; --pig-pink:#df6878; --pig-paper:#fffaf5;
+  --pig-line:#f1dfd7; --pig-blush:#fce3df; --pig-accent:#aa4154; --pig-pad:clamp(13px,4.5vw,22px);
+  position:relative; height:100%; width:100%; display:flex; flex-direction:column;
+  color:var(--pig-ink); background:var(--pig-paper); color-scheme:light;
+  overflow:hidden; line-height:1.5; font-size:15px; text-align:left; overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparent;
+}
+.pig-app * { box-sizing:border-box }
+.pig-app :where(button, label,select, input) {min-width:0}
+.pig-app button {touch-action:manipulation}
+.pig-app button:disabled {opacity:.56}
+.pig-app button:not(:disabled):active {transform:scale(.97)}
+.pig-app svg {flex-shrink:0}
+.pig-app :focus-visible {outline:2px solid #bc485e;outline-offset:2px}
+.pig-head {display:grid;grid-template-columns:44px 1fr 44px;align-items:center;
+  flex:none; padding:calc(var(--chrome-top,var(--safe-top,0px)) + 6px) 12px 8px}
+.pig-head h1 {text-align:center;font-weight:750;font-size:21px;letter-spacing:.09em;margin:0}
+.pig-head button,.pig-round,.pig-primary,.pig-entry button,.pig-nav button,.pig-nav span,.pig-options button,.pig-categories button,.pig-store-tools>* {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.pig-head button {height:42px;border-radius:50%}
+.pig-scroll {min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:4px var(--pig-pad) 22px}
+.pig-inset {max-width:620px;margin:0 auto}
+.pig-nav {flex:none;display:flex;align-items:center;background:#fffdf9;border-top:1px solid #f1dfd7;
+  padding:7px max(2px,calc(50% - 318px)) calc(7px + var(--safe-bottom,0px))}
+.pig-nav button {flex:1;flex-direction:column;gap:2px;font-size:12px;font-weight:600;letter-spacing:.04em;color:#86665f}
+.pig-nav span {width:48px;height:30px;border-radius:19px}
+.pig-nav button[aria-pressed=true] {color:#ad4150}
+.pig-nav button[aria-pressed=true] span {background:#ffdcd9}
+.pig-hero {position:relative;isolation:isolate;display:flex;align-items:center;min-height:clamp(147px,42vw,183px);padding:23px 0 20px clamp(17px,5.7vw,34px);
+  border:1px solid #efc8b9;border-radius:24px;box-shadow:0 5px 13px #99351507;
+  background:linear-gradient(125deg,#ffede1 4%,#ffddd680 65%,#ffc9c880),
+    repeating-linear-gradient(0deg,#ffffff35 0 9px,transparent 9px 18px),
+    repeating-linear-gradient(90deg,#ffffff40 0 9px,transparent 9px 18px),#ffdbd6}
+.pig-hero:before{content:"";position:absolute;inset:6px;border:1px dashed #de998a80;border-radius:18px;pointer-events:none}
+.pig-mascot {position:absolute;width:46.5%;max-width:204px;right:1.8%;bottom:7%;max-height:92%;z-index:-1}
+.pig-stats {width:51%;min-width:0}
+.pig-stats span,.pig-stats button {display:flex;align-items:center;font-weight:600;color:#8b554e}
+.pig-stats span {font-size:clamp(11px,3.24vw,14px);gap:7px}
+.pig-stats span i {width:3px;height:3px;border-radius:50%;background:currentColor}
+.pig-stats strong {display:block;font-size:clamp(28px,8.5vw,39px);color:#633932;line-height:1.3;letter-spacing:.005em;margin:5px 0 11px}
+.pig-stats strong.small {font-size:clamp(18px,5vw,29px)}
+.pig-stats em {font-size:.65em;font-style:normal;margin-right:3px}
+.pig-meter {background:#ffffffc4;width:93%;height:7px;border-radius:10px;overflow:hidden;max-width:214px}
+.pig-meter div {background:#ef8b8b;height:100%;border-radius:10px}
+.pig-stats button {font-size:12px;line-height:1.5;margin-top:8px;gap:4px;min-height:19px}
+.pig-partner,.pig-flex,.pig-picker,.pig-provenance,.pig-theirs,.pig-mine,.pig-ticket,.pig-who label,.pig-flex>span,.pig-ask {
+  display:flex;align-items:center;gap:8px}
+.pig-partner,.pig-flex {justify-content:space-between}
+.pig-partner {border-bottom:1px dashed #ead5cd;margin:7px 0 0;padding:10px 1px 13px}
+.pig-partner>button {display:flex;align-items:center;gap:4px;padding:7px 10px;background:#fff1eb;border:1px solid var(--pig-line);
+  border-radius:18px;font-size:12px;color:#935354;flex:none}
+.pig-picker {min-width:0;position:relative}
+.pig-picker select,.pig-fields .pig-picker select {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0}
+.pig-picker img,.pig-theirs img,.pig-theirs i {object-fit:cover;flex:none;background:#f9dcda;width:35px;height:35px;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 3px #f7e3da}
+.pig-picker b {font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pig-picker:focus-within {outline:2px solid #ce6871}
+.pig-day {display:flex;align-items:center;justify-content:center;gap:8px;margin:14px 0 12px;font-size:11px;color:#a47d71;letter-spacing:.08em}
+.pig-day:before,.pig-day:after {content:"";height:1px;width:19px;background:#ead4ca}
+.pig-line {margin-bottom:19px}
+.pig-mine {justify-content:flex-end}
+.pig-mine>span {font-size:11px;color:var(--pig-muted);align-self:flex-end;padding:0 2px 4px 0}
+.pig-ticket {max-width:84%;text-align:left;border:1px solid #facac4;border-radius:19px 6px 19px 19px;
+  padding:12px 15px;gap:8px;color:#7c3e39;background:#ffdcd6;box-shadow:0 3px 6px #9f51470a}
+.pig-ticket b {font-size:14px;font-weight:550}
+.pig-ticket strong {font-size:16px;white-space:nowrap;font-weight:720}
+.pig-ticket.income {background:#e2efe2;color:#416b54;border-color:#d0e3d0}
+.pig-provenance {justify-content:flex-end;font-size:11px;color:var(--pig-muted);margin:5px 4px 0}
+.pig-provenance span {display:inline-flex;gap:3px;align-items:center}
+.pig-theirs {align-items:flex-start;gap:11px;padding:11px 2px 0}
+.pig-theirs i {display:grid;place-items:center;font-style:normal;font-weight:bold}
+.pig-theirs>div {background:#fffefb;padding:13px 15px;max-width:80%;font-size:14px;color:#5f413c;white-space:pre-line;
+  line-height:1.67;border:1px solid var(--pig-line);border-radius:6px 19px 19px;box-shadow:0 4px 10px #743f3606}
+.pig-theirs p,.pig-note p+p {padding-top:9px;margin:9px 0 0;color:#906760;border-top:1px dashed var(--pig-line);font-size:13px}
+.pig-ask,.pig-more,.pig-writing {color:var(--pig-accent);font-size:12px;margin-top:4px;padding:7px 4px}
+.pig-ask {margin-left:auto;gap:4px}
+.pig-more {display:block;margin:0 auto}
+.pig-entry {display:flex;align-items:center;gap:10px;padding:10px var(--pig-pad) 12px;flex:none;max-width:654px;width:100%;margin:auto;
+  background:var(--pig-paper);border-top:1px solid #f4e6df}
+.pig-entry input,.pig-fields>input,.pig-fields label>input:not([type=checkbox]),.pig-fields label>select {color:var(--pig-ink);font-size:16px;
+  background:#fffefc;border:1px solid var(--pig-line);border-radius:14px;padding:11px 13px;appearance:none;width:100%;max-width:100%}
+.pig-entry input {border-radius:25px;padding:10px 15px;flex:1}
+.pig-entry input::placeholder,.pig-fields input::placeholder {color:#b29690;font-size:14px}
+.pig-entry button,.pig-round {flex:none;height:40px;width:40px;border-radius:50%;background:var(--pig-blush);color:#ac4454}
+.pig-entry button:last-child {background:#d9596d;color:white}
+.pig-intro {text-align:center;display:flex;align-items:center;flex-direction:column;gap:8px;padding:38px 0}
+.pig-intro>div {position:relative;color:#bc5969;background:var(--pig-blush);border-radius:50%;padding:13px;margin-bottom:7px;transform:rotate(-8deg)}
+.pig-intro>div span {position:absolute;top:-9px;right:-8px;font-size:21px}
+.pig-intro>svg {width:112px}
+.pig-intro b {font-size:16px}
+.pig-intro p,.pig-hint,.pig-help p,.pig-error {font-size:13px;color:#8a6862;line-height:1.75;margin:0}
+.pig-app .pig-sheet {position:fixed;inset:auto 0 max(0px,calc(100% - var(--pig-bottom,100%)));
+  max-height:calc(var(--pig-height,100%) - var(--chrome-top,var(--safe-top,0px)) - 9px);
+  margin:0 auto;width:100%;max-width:560px;background:var(--pig-paper);padding:0 0 max(var(--pig-toolbar,0px),var(--safe-bottom,0px));
+  color:var(--pig-ink);border:0;border-radius:25px 25px 0 0;overflow:hidden;box-shadow:0 -5px 24px #68382922}
+.pig-sheet[open] {display:flex;flex-direction:column}
+.pig-sheet::backdrop {background:#502b284f}
+.pig-sheet-head {flex:none;padding:14px 16px 10px 20px;display:flex;align-items:center;justify-content:space-between}
+.pig-sheet-head h2 {font-size:19px;font-weight:700}
+.pig-sheet-head button {width:34px;height:34px;background:#faeae4}
+.pig-sheet-body {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 18px;scroll-padding:8px}
+.pig-sheet-foot {flex:none;padding:8px 18px 18px}
+.pig-sheet[data-compact] :is(.pig-sheet-head,.pig-sheet-foot) {padding-block:3px}
+.pig-primary {width:100%;min-height:46px;border-radius:15px;color:white;font-weight:650;font-size:15px;background:#cf5266;box-shadow:0 3px 9px #9f35551c}
+.pig-error {color:#b13448;padding:0 0 5px}
+.pig-fields {display:flex;flex-direction:column;gap:13px}
+.pig-fields>label,.pig-fields>.pig-flex {font-weight:600;font-size:14px}
+.pig-fields label>select {font-weight:450;margin-top:6px}
+.pig-fields>.pig-flex {min-height:43px}
+.pig-fields>.pig-flex>span {margin-right:auto}
+.pig-fields .pig-flex>input:not([type=checkbox]),.pig-fields .pig-flex>select {width:auto;max-width:60%;margin:0;padding:7px 12px;text-align:right}
+.pig-fields .pig-amount {display:flex;align-items:center;gap:10px;font-size:25px;color:#b74754;border-bottom:1px dashed var(--pig-line)}
+.pig-fields label.pig-amount>input:not([type=checkbox]) {background:none;border:0;font-size:31px;font-weight:680;padding:4px 0 9px}
+.pig-fields .pig-amount input::placeholder {font-size:31px}
+.pig-fields .pig-picker {max-width:65%}
+.pig-options,.pig-categories {display:grid;gap:6px;grid-auto-flow:column;grid-auto-columns:1fr}
+.pig-categories {grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row;gap:7px}
+.pig-options button,.pig-categories button {font-size:13px;border-radius:13px;background:#f8eee8;color:#77504a;min-height:39px;font-weight:600}
+.pig-categories button {min-height:51px;flex-direction:column;gap:3px;font-size:12px}
+.pig-options button[aria-pressed=true],.pig-categories button[aria-pressed=true] {background:#ffded9;box-shadow:inset 0 0 0 1px #e49b96;color:#a33f51}
+.pig-fields input[type=checkbox] {accent-color:#ca5168;width:19px;height:19px;flex:none}
+.pig-who {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pig-who label {padding:9px 12px;font-size:13px;border-radius:16px;background:#fff;border:1px solid var(--pig-line)}
+.pig-help {padding:11px 13px;background:#fff2ed;border-radius:15px;font-size:14px}
+.pig-help p {margin:8px 0 0}
+.pig-note {border:1px solid var(--pig-line);background:#fffdfb;padding:13px 15px 17px;border-radius:6px 18px 18px;box-shadow:0 3px 6px #a253460a}
+.pig-note .pig-flex {gap:6px;font-size:14px;font-weight:bold}
+.pig-note .pig-flex>small {font-size:11px;font-weight:400;color:var(--pig-muted);margin-left:auto}
+.pig-note button {min-height:30px;color:var(--pig-accent)}
+.pig-note p {font-size:14px;line-height:1.65}
+.pig-shop {flex:1;min-height:0;display:flex;flex-direction:column;padding:0 10px 7px}
+.pig-store-tools {display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:0 3px 10px;font-size:13px}
+.pig-store-tools b {margin-right:auto}
+.pig-store-tools button {color:#8f5048;padding:9px 11px;background:#ffe6dc;border-radius:16px;font-weight:600}
+.pig-store-tools button:last-child {background:#ffdbda;color:#9c394b}
+.pig-room {flex:1;min-height:0;border:1px solid #f7d1bf;border-radius:18px;overflow:hidden;position:relative}
+.pig-room>div:first-child {background:linear-gradient(150deg,#ffebe4,#fff0db) !important}
+.pig-room button[aria-label="装修"] {background:#dd6976;box-shadow:0 3px 9px #c8536436}
+.pig-recipes {margin-bottom:12px}
+.pig-recipes .pig-flex {width:100%;padding:10px 0}
+body.ios-keyboard-open .pig-app .pig-nav {display:none}
+body.ios-keyboard-open .pig-entry {padding-bottom:calc(10px + var(--ime-toolbar-height,56px))}
+@media (max-width:355px){
+  .pig-stats span {gap:4px}
+  .pig-stats button {font-size:11px}
+  .pig-ticket {padding:10px 12px}
+  .pig-head {padding-bottom:5px}
+  .pig-store-tools button {padding:8px}
+  .pig-sheet .pig-options button {font-size:12px}
+}
+
+.pig-employee {gap:8px;flex-wrap:wrap}
+.pig-employee>div:last-child {margin-left:auto;white-space:nowrap}
+.pig-employee .group>div:first-child,.pig-employee .group span {flex-shrink:0}
+.pig-employee .group>div:last-child {min-width:0}

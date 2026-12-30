@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     BankShopState, DollhouseState, DollhouseRoom, DollhouseSticker,
-    ShopStaff, CharacterProfile, UserProfile, APIConfig, RoomLayout
+    ShopStaff, CharacterProfile, UserProfile, RoomLayout
 } from '../../types';
 import {
     ROOM_LAYOUTS, WALLPAPER_PRESETS, FLOOR_PRESETS, STICKER_LIBRARY, INITIAL_DOLLHOUSE
 } from './BankGameConstants';
-import BankAssetIcon, { isBankAssetUrl } from './BankAssetIcon';
+import BankAssetIcon, { isBankAssetUrl, isDefaultManager } from './BankAssetIcon';
 import TokenImg from '../os/TokenImg';
-import { isBlobRef } from '../../utils/blobRef';
 import { useOS } from '../../context/OSContext';
 import { DB } from '../../utils/db';
 import { processImage } from '../../utils/file';
 import { Armchair, PaintBucket, SquaresFour, Image as ImageIcon, HouseSimple, PencilSimple } from '@phosphor-icons/react';
 import type { Icon as PhosphorIcon } from '@phosphor-icons/react';
+
+const cafeInterior = new URL('./bank-cafe.svg', import.meta.url).href;
 
 const ROOM_UNLOCK_COSTS: Record<string, number> = {
     'room-1f-left': 0,
@@ -59,7 +60,6 @@ interface Props {
     onDollhouseChange: (updater: DollhouseState | ((prev: DollhouseState) => DollhouseState)) => Promise<void>;
     characters: CharacterProfile[];
     userProfile: UserProfile;
-    apiConfig: APIConfig;
     updateState: (updater: (prev: BankShopState) => BankShopState) => Promise<void>;
     onStaffClick?: (staff: ShopStaff) => void;
     onOpenGuestbook: () => void;
@@ -727,7 +727,7 @@ const BankDollhouse: React.FC<Props> = ({
     };
 
     // Resolve texture URL via stable blob reference (prevents flickering)
-    const resolveTextureUrl = getStableSrc;
+    const resolveTextureUrl = (raw?: string) => raw && raw === INITIAL_DOLLHOUSE.rooms[0].roomTextureUrl ? cafeInterior : getStableSrc(raw);
 
     const renderArrowButton = (direction: 'left' | 'right', onClick: () => void) => (
         <button
@@ -768,7 +768,7 @@ const BankDollhouse: React.FC<Props> = ({
         return (
             <div className="w-full h-full rounded-2xl overflow-hidden border border-[#E2D4C4] shadow-[0_4px_20px_rgba(131,96,66,0.12)] bg-[#F9F3E6]">
                 <div
-                    className="relative w-full h-full min-h-[420px] touch-none"
+                    className="relative w-full h-full touch-none"
                     onPointerMove={(e) => {
                         handleRoomPointerMove(room.id, e);
                         if (isPlacing) handlePlacementPointerMove(e);
@@ -871,6 +871,7 @@ const BankDollhouse: React.FC<Props> = ({
                                 draggable={false}
                                 className="absolute inset-0 w-full h-full object-contain"
                                 style={{
+                                    objectFit: roomTexture === cafeInterior ? 'fill' : 'contain',
                                     transform: `scale(${roomTextureScale})`,
                                     transformOrigin: 'center center',
                                 }}
@@ -907,8 +908,7 @@ const BankDollhouse: React.FC<Props> = ({
                     {!locked && roomStaff.map(staff => {
                         const pos = actorPositions[staff.id] || clampActorPos(staff.x || 50, staff.y || 72);
                         const staffScale = staff.scale ?? 1;
-                        // 店员头像可能是 emoji 字符，也可能是图（外链 / data: / blobref 令牌）
-                        const isStaffUrl = staff.avatar.startsWith('http') || staff.avatar.startsWith('data') || isBlobRef(staff.avatar);
+                        const manager = isDefaultManager(staff.avatar);
                         return (
                             <div
                                 key={staff.id}
@@ -926,10 +926,7 @@ const BankDollhouse: React.FC<Props> = ({
                                 }}
                             >
                                 <div className="drop-shadow-md origin-bottom" style={{ transform: `scale(${staffScale})` }}>
-                                    {isStaffUrl
-                                        ? <TokenImg value={staff.avatar} className="w-10 h-10 object-contain" draggable={false} />
-                                        : <span className="text-3xl">{staff.avatar}</span>
-                                    }
+                                    <BankAssetIcon value={staff.avatar} imgClassName={manager ? "w-[78px] pointer-events-none" : "w-10 h-10 object-contain"} textClassName="text-3xl"/>
                                 </div>
                                 <div className="mt-0.5 px-2 py-0.5 rounded-full bg-white/90 border border-[#F2D5BE] text-[10px] font-bold text-[#8A5A3D] text-center shadow-sm">{staff.name}</div>
                                 {/* Resize controls */}

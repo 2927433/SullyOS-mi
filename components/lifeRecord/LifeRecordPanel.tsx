@@ -305,7 +305,7 @@ const LifeRecordPanel: React.FC = () => {
         setRecords(r.sort((a, b) => b.timestamp - a.timestamp));
         setPlans(p.sort((a, b) => a.time.localeCompare(b.time)));
         setSettings(s);
-        setTxs(t.sort((a, b) => b.timestamp - a.timestamp));
+        setTxs(t.filter(tx => tx.kind !== 'income').sort((a, b) => b.timestamp - a.timestamp));
         setLoaded(true);
         if (mutated) markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
     };

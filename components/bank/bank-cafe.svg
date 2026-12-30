@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 510" preserveAspectRatio="none" fill="none" stroke="#965f4a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+  <pattern id="paper" patternUnits="userSpaceOnUse" width="20" height="20"><rect width="20" height="20" fill="#ffebd9" stroke="none"/><path d="M0 0H20V20" stroke="#fff8e9" stroke-width="4"/></pattern>
+  <pattern id="floor" patternUnits="userSpaceOnUse" width="64" height="48" patternTransform="skewX(-24)"><rect width="64" height="48" fill="#f7cc98" stroke="none"/><path d="M0 0H64M0 24H64M32 24V48M0 0V24" stroke="#dfab79"/></pattern>
+  <g id="cup"><path d="M28 4q16-4 11 7-2 4-10 3" fill="#fff8ea"/><path d="M0 0H31Q32 21 15 21 0 21 0 0" fill="#fffdf4"/><path d="M12 7q2-3 4 0 6-4 4 1l-4 5z" stroke="none" fill="#ee8084"/></g>
+  <g id="pane"><rect width="104" height="134" rx="50" fill="#dfab79"/><rect x="7" y="7" width="90" height="120" rx="45" fill="#bae0e3"/>
+    <path d="M28 46c5-14 15-12 20-5 9 0 11 8 11 8H21q0-6 7-3M54 78c6-11 11-9 15-3q10-2 11 5H47q1-6 7-2" fill="#fffcf1" stroke="none"/>
+    <path d="M18 109q9-28 30-7 12-25 41 3L72 124 38 127Z" stroke="none" fill="#90bf94"/>
+    <path d="M52 8V127M8 64H96" stroke="#976452" stroke-width="8"/><path d="M52 8V127M8 64H96" stroke="#f7d6a6" stroke-width="4"/>
+    <rect x="-5" y="124" width="114" height="10" rx="4" fill="#e6ad72"/>
+  </g>
+  <g id="lamp"><path d="M0 0v52"/><circle cy="57" r="10" fill="#ffe079"/><path d="M-20 55Q-17 36 0 36T20 55Z" fill="#ed9b79"/><path d="M-7 43l-3 6" stroke="#ffe2be"/></g>
+  <g id="awning"><path d="M0 0h36v24a18 17 0 0 1-36 0Z" fill="#ffada0"/><path d="M36 0h36v24a18 17 0 0 1-36 0Z" fill="#fff2cc"/></g>
+  <g id="leaf"><path d="M0 36Q-3 14-16 5M0 34Q4 17 15 7M0 32V-7" fill="none"/><path d="M-3 23q-26 0-22-25 17-4 22 25M-1 11q-13-25 4-31 15 7-4 31M5 19Q7-6 24-3q4 17-19 22" fill="#8abb80"/>
+    <path d="M-18 29h36l-6 27h-24Z" fill="#ed9775"/><rect x="-19" y="26" width="38" height="8" rx="3" fill="#ffd193"/>
+  </g>
+  <g id="bun"><path d="M0 14C0-4 30-5 31 14Q30 23 0 18Z" fill="#ecaa60"/><path d="M8 6l3 5m5-7 3 5" stroke="#ffe2a3"/></g>
+</defs>
+<rect width="360" height="510" stroke="none" fill="url(#paper)"/>
+<path d="M0 359h360v151H0Z" fill="url(#floor)"/>
+<path d="M0 350h360v13H0Z" fill="#e9ac79"/>
+<use href="#pane" x="20" y="109"/>
+<use href="#pane" x="235" y="109"/>
+<rect x="133" y="130" width="93" height="72" rx="8" fill="#efbf87"/>
+<rect x="140" y="137" width="79" height="58" rx="4" fill="#598078"/>
+<g fill="none" stroke="#fff6e7" stroke-width="2.8"><path d="M151 151q12-6 27 0m-27 9h40m-40 8h27m-27 10h33m16-24h8m-8 14h8m-8 10h8"/></g>
+<use href="#lamp" x="74" y="21"/><use href="#lamp" x="285" y="21"/>
+<use href="#awning"/><use href="#awning" x="72"/><use href="#awning" x="144"/><use href="#awning" x="216"/><use href="#awning" x="288"/>
+<path d="M140 34V58m81-24V58"/>
+<rect x="111" y="52" width="138" height="53" rx="24" fill="#edac78"/>
+<rect x="115" y="55" width="130" height="44" rx="21" fill="#fff8e5"/>
+<path d="M130 73q2-9 7-3 6-6 8 3l-8 9Z" fill="#f49b92" stroke-width="1.8"/>
+<text x="188" y="84" text-anchor="middle" font-family="Georgia,serif" font-size="19" letter-spacing="2.3" font-weight="bold" fill="#935846" stroke="none">CAFÉ</text>
+<path d="M225 69v11m-5-5h10" stroke="#edaf56" stroke-width="3"/>
+<rect x="23" y="299" width="312" height="89" rx="9" fill="#dc9769"/>
+<rect x="28" y="306" width="302" height="69" rx="6" fill="#f1b684"/>
+<path d="M43 318v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46m23-46v46" stroke="#da9262"/>
+<rect x="13" y="284" width="333" height="21" rx="7" fill="#edac79"/>
+<rect x="13" y="281" width="333" height="15" rx="7" fill="#ffe09e"/>
+<rect x="36" y="233" width="100" height="51" rx="11" fill="#e6f6ec"/>
+<use href="#bun" x="45" y="239"/><use href="#bun" x="84" y="239"/><path d="M37 260h98"/>
+<use href="#bun" x="57" y="263"/><use href="#bun" x="98" y="263"/>
+<path d="M49 247l7-7m-8 14 13-13" stroke="white"/>
+<rect x="231" y="227" width="68" height="56" rx="8" fill="#d47f69"/>
+<rect x="240" y="239" width="50" height="39" rx="4" fill="#8a6150"/>
+<use href="#cup" transform="translate(250 256) scale(.9)"/>
+<use href="#cup" transform="translate(237 211) scale(.72)"/>
+<use href="#cup" transform="translate(265 211) scale(.72)"/>
+<use href="#leaf" transform="translate(318 249) scale(.64)"/>
+<use href="#leaf" transform="translate(35 348) scale(1.13)"/>
+<ellipse cx="186" cy="444" rx="128" ry="41" fill="#f6af9c"/><ellipse cx="185" cy="443" rx="118" ry="34" fill="#ffd9be" stroke-dasharray="6 6"/>
+<path d="M100 422v37m161-37v36" stroke-width="11"/><ellipse cx="181" cy="417" rx="112" ry="25" fill="#da9061"/><ellipse cx="181" cy="408" rx="112" ry="25" fill="#ffdb9d"/>
+<use href="#cup" x="103" y="386"/><use href="#cup" x="217" y="391"/>
+<use href="#bun" x="163" y="397"/>
+</svg>

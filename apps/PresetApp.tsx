@@ -4,6 +4,7 @@ import { useOS } from '../context/OSContext';
 import { consumeDiaryPresetTarget } from '../utils/soloDiaryPresets';
 import { consumePenPresetTarget } from '../utils/penPresets';
 import {
+    consumeBankPresetTarget,
     deletePromptPreset,
     exportPromptPresets,
     importPromptPresets,
@@ -24,6 +25,7 @@ const MODULES: Array<{ id: PresetModule; label: string; subtitle: string; emoji:
     { id: 'date', label: '线下见面', subtitle: '线下见面时的文风和行为规则', emoji: '🌷' },
     { id: 'diary', label: '日记', subtitle: 'TA 的手记和交换日记回页', emoji: '🐿️' },
     { id: 'novel', label: '笔友会', subtitle: '书稿、来稿、小剧场和读者评论', emoji: '🐒' },
+    { id: 'bank', label: '存钱罐', subtitle: '记账点评、月末留言、心愿与小店来访', emoji: '🐱' },
 ];
 
 const moduleMeta = (id: PresetModule) => MODULES.find(item => item.id === id) || MODULES[0];
@@ -83,9 +85,10 @@ const PresetApp: React.FC = () => {
 
     useEffect(() => {
         const pen = consumePenPresetTarget();
-        const target = pen ?? consumeDiaryPresetTarget();
+        const bank = consumeBankPresetTarget();
+        const target = bank ?? pen ?? consumeDiaryPresetTarget();
         if (target === undefined) return;
-        const page = pen !== undefined ? 'novel' : 'diary';
+        const page = bank !== undefined ? 'bank' : pen !== undefined ? 'novel' : 'diary';
         setModule(page);
         setCharacterId(target);
         setScope(target ? 'character' : 'global');
@@ -240,6 +243,11 @@ const PresetApp: React.FC = () => {
                         <option value="" disabled>选择角色</option>
                         {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
                     </select>
+                )}
+                {module === 'bank' && (
+                    <p className="text-xs leading-relaxed text-[#8e6253] px-1">
+                        存钱罐会同时使用全局和当前角色的预设。用 {'{{char}}'} 和 {'{{user}}'} 代入你们的名字。只勾选「存钱罐」不会影响私聊。
+                    </p>
                 )}
                 {module === 'novel' && (
                     <p className="text-xs leading-relaxed text-[#8e6253] px-1">

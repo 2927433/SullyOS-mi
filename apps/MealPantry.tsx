@@ -68,7 +68,7 @@ function Confirm({ review, name, busy, cancel, confirm }: {
       </div>
       <p>{automatic
         ? '开启后立即整理，今后满 90 天的照片也会' + (review.policy === 'compress' ? '压缩保存。' : '移除，只保留文字。')
-        : remove ? '会删除所选记录和照片。' : '只移除照片，保留餐点和文字。'}
+        : remove ? '会删除所选记录和照片，已同步的账单仍留在存钱罐。' : '只移除照片，保留餐点和文字。'}
         {' '}此操作无法撤销，建议先导出。</p>
       <div className="pantry-protected"><Heart weight="fill" size={16}/>跳过 {preview.favorites} 条收藏，已发卡片不受影响</div>
       <div className="meal-two">

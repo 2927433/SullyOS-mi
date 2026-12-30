@@ -1,5 +1,6 @@
-import type { CharacterProfile, UserProfile } from '../types';
+import type { BankTransaction, CharacterProfile, UserProfile } from '../types';
 import { DB, openDB, transactionDone } from './db';
+import { BANK_TX_STORE, detachMeals, syncExpense, type LinkChoice } from './bankLinks';
 import { addLocalDays, parseLocalDateKey } from './localDate';
 import { isTea, monthlyHabit, monthlyRows, monthlyTreats } from './mealMonthly';
 import { nowInTimeZone, resolveCharTimeZone } from './timezone';
@@ -100,9 +101,10 @@ function monthsOf(book: MealBook, ids: Set<string>) {
 // Resolve the directory and its month rows in one transaction. Never recreate a missing
 // archive from an empty array. That would silently overwrite the old month's directory.
 async function accessMeals<T>(mode: IDBTransactionMode, months: (book: MealBook) => string[],
-    change: (book: MealBook, store: IDBObjectStore, bins: Archives) => T): Promise<T> {
+    change: (book: MealBook, store: IDBObjectStore, bins: Archives) => T,
+    ledger?: (store: IDBObjectStore, rows: BankTransaction[]) => void): Promise<T> {
     const db = await openDB();
-    const tx = db.transaction('assets', mode);
+    const tx = db.transaction(ledger ? ['assets', BANK_TX_STORE] : 'assets', mode);
     const done = transactionDone(tx, '读取或保存吃咩');
     const store = tx.objectStore('assets');
     const read = store.get(STORE);
@@ -130,6 +132,13 @@ async function accessMeals<T>(mode: IDBTransactionMode, months: (book: MealBook)
                 }
             }
             store.put({ id: STORE, data: book });
+            if (ledger) {
+                const bank = tx.objectStore(BANK_TX_STORE);
+                const entries = bank.getAll();
+                entries.onsuccess = () => {
+                    try { ledger(bank, entries.result); } catch (e) { abort(e); }
+                };
+            }
         };
         try {
             const needed = [...new Set(months(book))];
@@ -229,8 +238,10 @@ export function findMeal(id: string) {
         [book.entries, ...bins.values()].flat().find(m => m.id === id));
 }
 
-function changeMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined, allowStar = false) {
+function changeMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined, allowStar = false,
+    removal?: 'keep-ledger' | 'remove-linked') {
     const wanted = new Set(ids);
+    const removed = new Set<string>();
     if (!wanted.size) return Promise.resolve(0);
     return accessMeals('readwrite', book => monthsOf(book, wanted), (book, store, bins) => {
         let count = 0;
@@ -241,6 +252,7 @@ function changeMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => 
                 const next = change({ ...row }, store);
                 if (next === undefined) continue;
                 if (next === null) {
+                    removed.add(row.id);
                     if (row.photo) store.delete(PHOTO + row.id);
                     list.splice(i, 1);
                 } else {
@@ -251,10 +263,11 @@ function changeMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => 
             }
         }
         return count;
-    });
+    }, removal && ((store, rows) => detachMeals(store, rows, removed, removal === 'keep-ledger')));
 }
-export function mutateMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined) {
-    return changeMeals(ids, change);
+export function mutateMeals(ids: string[], change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined,
+    cleanup = false) {
+    return changeMeals(ids, change, false, cleanup ? 'keep-ledger' : undefined);
 }
 export async function mutateMeal(id: string, change: (m: Meal, store: IDBObjectStore) => Meal | null | undefined) {
     return (await mutateMeals([id], change)) > 0;
@@ -308,7 +321,7 @@ export function maintainMealHistory(characters: CharacterProfile[], now = new Da
     return maintenance;
 }
 
-export async function saveMyMeal(input: Omit<Meal, 'id'> & { id?: string }) {
+export async function saveMyMeal(input: Omit<Meal, 'id'> & { id?: string }, link?: LinkChoice) {
     const { date, time } = mealClock();
     if (!parseLocalDateKey(input.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('请填好日期和时间');
     if (!input.food.trim()) throw new Error('填一下吃了什么吧');
@@ -331,11 +344,19 @@ export async function saveMyMeal(input: Omit<Meal, 'id'> & { id?: string }) {
         }
         const destination = month ? bins.get(month)! : book.entries;
         destination.unshift(prepareMeal(store, next, old));
-    });
+    }, input.id || link ? (store, rows) => {
+        const eaten = parseLocalDateKey(input.date)!;
+        const [hours, minutes] = input.time.split(':').map(Number);
+        eaten.setHours(hours, minutes);
+        syncExpense(store, rows, {
+            source: 'meal', sourceId: id, note: input.food.trim(), timestamp: eaten.getTime(),
+            category: input.kind === '饮品' ? '饮品' : '餐饮', mealTea: isTea({ ...input, id }),
+        }, link);
+    } : undefined);
     window.dispatchEvent(new Event(MEAL_EVENT));
 }
 export async function deleteMeal(id: string) {
-    if (!await mutateMeal(id, () => null)) throw new Error('请先取消收藏，或检查记录是否还在。');
+    if (!await changeMeals([id], () => null, false, 'remove-linked')) throw new Error('请先取消收藏，或检查记录是否还在。');
     window.dispatchEvent(new Event(MEAL_EVENT));
 }
 

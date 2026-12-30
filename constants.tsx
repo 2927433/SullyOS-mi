@@ -22,7 +22,7 @@ import {
   GameController,
   Globe,
   PenNib,
-  PiggyBank,
+  Cat,
   Compass,
   Camera,
   Sparkle,
@@ -64,7 +64,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Game: ({ className }) => <GameController className={className} weight="regular" />,
   Worldbook: ({ className }) => <Globe className={className} weight="regular" />,
   Novel: ({ className }) => <PenNib className={className} weight="regular" />,
-  Bank: ({ className }) => <PiggyBank className={className} weight="regular" />,
+  Bank: ({ className }) => <Cat className={className} weight="regular" />,
   XhsFreeRoam: ({ className }) => <Compass className={className} weight="regular" />,
   XhsStock: ({ className }) => <Camera className={className} weight="regular" />,
   SpecialMoments: ({ className }) => <Sparkle className={className} weight="regular" />,
@@ -130,7 +130,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.LifeSim, name: '星梦集', icon: 'LifeSim', color: 'purple' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
-  { id: AppID.Bank, name: '存钱罐', icon: 'Bank', color: 'lime' },
+  { id: AppID.Bank, name: '存钱罐', icon: 'Bank', color: 'pink' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 仅开发模式显示（Launcher 过滤）
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];

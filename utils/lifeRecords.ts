@@ -3,6 +3,7 @@ import { sleepPayload, sleepDate, sleepSummary, SLEEP_ANALYSIS_GUIDE, sameSleep 
 import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 
 import { DB } from './db';
+import { visibleExpenses } from './bankLedger';
 import {
     BankTransaction, CharacterProfile, LifeRecord, LifeRecordModule,
     LifeRecordSettings, MedPlan, Message,
@@ -439,7 +440,7 @@ export const buildLifeRecordInjection = async (
     const dataLines: string[] = [];
     if (moduleActive('period')) dataLines.push(buildPeriodSummary(records, settings, today, forFirePack));
     if (moduleActive('med')) dataLines.push(buildMedSummary(plans, records, today, forFirePack));
-    if (moduleActive('expense')) dataLines.push(buildExpenseSummary(txs, today, forFirePack));
+    if (moduleActive('expense')) dataLines.push(buildExpenseSummary(visibleExpenses(txs, char.id), today, forFirePack));
     if (moduleActive('exercise')) dataLines.push(buildExerciseSummary(records, settings, today, forFirePack));
     if(moduleActive('health')) dataLines.push(await buildHealthSummary(!moduleActive('sleep')));
     if (moduleActive('sleep')) {
@@ -530,7 +531,7 @@ const findDuplicate = async (
     d: LifeDirective,
     records: LifeRecord[],
     today: string,
-): Promise<{ byName: string } | null> => {
+): Promise<{ byName: string; hiddenFrom?: string[] } | null> => {
     const byName = (r: LifeRecord) => ({ byName: r.recordedBy === 'user' ? '你自己' : (r.recordedByName || '其他角色') });
     const eff = effective(records);
     switch (d.module) {
@@ -564,7 +565,7 @@ const findDuplicate = async (
             const DUP_WINDOW_MS = 15 * 60 * 1000;
             const now = Date.now();
             const txs = await DB.getAllTransactions().catch(() => [] as BankTransaction[]);
-            const hit = txs.find(t =>
+            const hit = txs.find(t => t.kind !== 'income' &&
                 t.dateStr === today
                 && t.amount === d.payload.amount
                 && (t.note || '') === (d.payload.note || '')
@@ -572,7 +573,7 @@ const findDuplicate = async (
                 && (typeof t.timestamp !== 'number' || now - t.timestamp <= DUP_WINDOW_MS));
             if (!hit) return null;
             const rec = eff.filter(r => r.module === 'expense' && r.bankTxId === hit.id).pop();
-            return rec ? byName(rec) : { byName: '你自己' };
+            return { ...(rec ? byName(rec) : { byName: '你自己' }), hiddenFrom: hit.hiddenFrom };
         }
         case 'exercise': {
             // 只按「同日 + 同活动」判重，不再要求时长逐字一致——模型下一轮把「30分钟」
@@ -667,6 +668,7 @@ export const executeLifeDirectives = async (
             const dup = await replyStep(async () => findDuplicate(d, records, today));
             const summary = summarizeLifeRecord(d.module, d.kind, d.payload);
 
+            if (dup?.hiddenFrom?.includes(char.id)) continue;
             if (dup) {
                 await replyStep(async () => (replyRun?.saveMessage ?? DB.saveMessage)({
                     ...stamp,

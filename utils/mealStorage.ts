@@ -136,7 +136,7 @@ export async function applyMealCleanup(preview: MealCleanupPreview) {
         if (!unchanged(current, preview)) return;
         if (preview.action === 'records') return null;
         if (preview.action === 'photos' && current.photo) return withoutPhoto(current);
-    });
+    }, preview.action === 'records' && !preview.range.owner);
     notify(changed);
     return changed;
 }

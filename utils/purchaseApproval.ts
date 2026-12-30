@@ -3,6 +3,7 @@ import { DB } from './db';
 import { extractContent, extractJson, safeFetchJson } from './safeApi';
 import { normalizeApiConfig } from './apiConfigNormalize';
 import { purchaseLife, purchaseMemories } from './purchaseLife';
+import { saveLinkedReceipt, type LinkChoice } from './bankLinks';
 
 /** Local-only storage key. Approval records never enter chat or the memory palace by default. */
 export const PURCHASE_APPROVAL_STORAGE_KEY = 'purchase_approval_v1';
@@ -47,6 +48,7 @@ export interface PurchaseApproval {
     reviews?: PurchaseReview[];
     outcome?: 'bought' | 'thinking' | 'skipped';
     paidPrice?: number;
+    boughtAt?: number;
 }
 
 interface PurchaseApprovalStore {
@@ -167,18 +169,34 @@ async function withBookLock<T>(work: () => Promise<T>): Promise<T> {
 
 export function updatePurchaseApproval(
     id: string, edit: (previous?: PurchaseApproval) => PurchaseApproval | Promise<PurchaseApproval>,
+    link?: LinkChoice,
 ): Promise<PurchaseApproval> {
     return withBookLock(async () => {
         const store = await readStore();
         const previous = store.items.find(row => validTicket(row) && row.id === id);
         const item = await edit(previous);
-        if (item === previous) return item;
+        if (item === previous && !link) return item;
         if (!validTicket(item) || item.id !== id) throw new Error('小票信息不完整');
         const next = { ...item, updatedAt: Date.now() };
-        await DB.saveAssetRaw(PURCHASE_APPROVAL_STORAGE_KEY, {
+        if (next.outcome === 'bought') {
+            next.boughtAt = previous?.outcome === 'bought'
+                ? previous.boughtAt ?? previous.updatedAt ?? previous.createdAt : next.updatedAt;
+        } else {
+            delete next.boughtAt;
+            if (link) throw new Error('请先将购买结果标为「买了」。');
+        }
+        const data = {
             version: 1,
             items: [next, ...store.items.filter(row => row?.id !== id)],
-        } satisfies PurchaseApprovalStore);
+        } satisfies PurchaseApprovalStore;
+        const amount = next.paidPrice ?? next.price;
+        if (link || (previous?.outcome === 'bought' && (next.outcome !== 'bought' || amount !== (previous.paidPrice ?? previous.price)))) {
+            if (link && !link.cancel && amount <= 0) throw new Error('零元小票无需记账。');
+            await saveLinkedReceipt(PURCHASE_APPROVAL_STORAGE_KEY, data, {
+                source: 'purchase', sourceId: id, note: next.item, category: '购物',
+                amount, timestamp: next.boughtAt ?? next.updatedAt,
+            }, next.outcome === 'bought' && amount > 0 ? link : null);
+        } else await DB.saveAssetRaw(PURCHASE_APPROVAL_STORAGE_KEY, data);
         return next;
     });
 }
@@ -190,10 +208,16 @@ export function savePurchaseApproval(item: PurchaseApproval): Promise<PurchaseAp
 export function deletePurchaseApproval(id: string): Promise<void> {
     return withBookLock(async () => {
         const store = await readStore();
-        await DB.saveAssetRaw(PURCHASE_APPROVAL_STORAGE_KEY, {
+        const data = {
             version: 1,
             items: store.items.filter(item => item?.id !== id),
-        } satisfies PurchaseApprovalStore);
+        } satisfies PurchaseApprovalStore;
+        const item = store.items.find(t => t.id === id);
+        if (item?.outcome === 'bought') {
+            await saveLinkedReceipt(PURCHASE_APPROVAL_STORAGE_KEY, data, {
+                source: 'purchase', sourceId: id, note: item.item, category: '购物', timestamp: item.createdAt,
+            }, null);
+        } else await DB.saveAssetRaw(PURCHASE_APPROVAL_STORAGE_KEY, data);
     });
 }
 

@@ -13,6 +13,8 @@ import { ApiChoice, PurchaseForm, type Application } from './PurchaseForm';
 import { PurchaseBook } from './PurchaseBook';
 import { PurchaseReceipt } from './PurchaseReceipt';
 import './PurchaseApprovalApp.css';
+import type { LinkChoice } from '../utils/bankLinks';
+import { markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
 
 const tabs = [
   { id: 'home', icon: ShoppingBag, name: '审批台' },
@@ -25,7 +27,7 @@ const withTicket = (items: PurchaseApproval[], ticket: PurchaseApproval) =>
   [ticket, ...items.filter(t => t.id !== ticket.id)].sort((a, b) => b.createdAt - a.createdAt);
 
 export default function PurchaseApprovalApp() {
-  const { closeApp, openApp, characters, setActiveCharacterId, apiConfig, apiPresets, userProfile, addToast } = useOS();
+  const { closeApp, openApp, characters, setActiveCharacterId, apiConfig, apiPresets, userProfile, groups, realtimeConfig, addToast } = useOS();
   const [tab, setTab] = useState<Tab>('home');
   const [form, setForm] = useState(false);
   const [items, setItems] = useState<PurchaseApproval[]>([]);
@@ -111,7 +113,7 @@ export default function PurchaseApprovalApp() {
     try {
       const saved = await action(ticket);
       if (saved) setItems(prev => withTicket(prev, saved));
-    } catch { addToast('小票更新失败，请稍后再试', 'error'); }
+    } catch (e) { addToast(e instanceof Error ? e.message : '小票更新失败，请稍后再试', 'error'); }
     finally { lock.current = false; setWriting(false); }
   }
   function share(id: string) {
@@ -126,19 +128,27 @@ export default function PurchaseApprovalApp() {
   function remove() {
     void write(async t => {
       await deletePurchaseApproval(t.id);
+      if (t.outcome === 'bought') markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
       setItems(prev => prev.filter(row => row.id !== t.id));
       setSelected('');
     });
   }
-  function edit(patch: Partial<PurchaseApproval>, favoriteId?: string) {
-    void write(t => updatePurchaseApproval(t.id, old => {
-      if (!old) throw new Error('小票已移除');
-      if (favoriteId) {
-        const reviews = reviewsOf(old).map(r => r.characterId === favoriteId ? { ...r, favorite: !r.favorite } : r);
-        return { ...old, reviews };
+  function edit(patch: Partial<PurchaseApproval>, link?: LinkChoice, favoriteId?: string) {
+    void write(async t => {
+      const saved = await updatePurchaseApproval(t.id, old => {
+        if (!old) throw new Error('小票已移除');
+        if (favoriteId) {
+          const reviews = reviewsOf(old).map(r => r.characterId === favoriteId ? { ...r, favorite: !r.favorite } : r);
+          return { ...old, reviews };
+        }
+        return { ...old, ...patch };
+      }, link);
+      if (link || (!favoriteId && t.outcome === 'bought')) {
+        markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
       }
-      return { ...old, ...patch };
-    }));
+      if (link) addToast(link.cancel ? '已取消同步' : '已记在存钱罐', 'success');
+      return saved;
+    });
   }
 
   const start = () => setForm(true);
@@ -173,7 +183,7 @@ export default function PurchaseApprovalApp() {
     {ticket && <main className="buy-scroll" key={ticket.id}>
       <PurchaseReceipt ticket={ticket} characters={characters} edit={edit} remove={remove}
         busy={busy} running={running === ticket.id} share={share} retry={retry} preview={setPreview}
-        favorite={id => edit({}, id)} apiLabel={apiLabel}/>
+        favorite={id => edit({}, undefined, id)} apiLabel={apiLabel}/>
     </main>}
     {top && <nav>{tabs.map(({ id, icon: Icon, name }) =>
       <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>

@@ -1,0 +1,135 @@
+/* Ledger and wish jars use the same paper, ink and accents as the chat. */
+.pig-app .pgr {
+  display:flex; flex-direction:column; gap:14px;
+  font-size:14px; color:var(--pig-ink); line-height:1.5;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.pgr > * { flex-shrink:0; }
+.pgr :is(b,strong) { font-weight:700; }
+.pgr :is(p,h3) { margin:0; }
+.pgr button:disabled {opacity:.45}
+.pgr button:not(:disabled):active {transform:scale(.97)}
+.pgr .pgr-box {
+  background:#fffefb; border:1px solid var(--pig-line); border-radius:21px; padding:16px;
+  box-shadow:0 4px 12px #94482f06;
+}
+.pgr :is(h3,.pgr-head,.pgr-range,.pgr-switch,.pgr-pages,.pgr-actions,.pgr-primary,.pgr-soft,.pgr-pill,.pgr-circle,.pgr-mini,.pgr-fave) {
+  display:flex;align-items:center;gap:7px;
+}
+.pgr h3 {font-size:16px;line-height:1.45;font-weight:700}
+.pgr h3 svg {color:var(--pig-pink);width:20px;height:20px;flex-shrink:0}
+.pgr :is(.pgr-head,.pgr-range) {justify-content:space-between}
+.pgr .pgr-head > :first-child {min-width:0}
+.pgr :is(.pgr-pill,.pgr-soft,.pgr-primary,.pgr-circle) {
+  justify-content:center;border-radius:12px;background:#fff0ed;color:#aa4b58;
+  font-size:14px;min-height:42px;padding:9px 14px;font-weight:650;
+}
+.pgr .pgr-primary {color:#fff;background:var(--pig-pink)}
+.pgr .pgr-circle {border-radius:50%;min-height:36px;width:36px;flex-shrink:0;padding:0}
+.pgr .pgr-pill {border-radius:18px;min-height:33px;padding:6px 11px;font-size:12px;flex-shrink:0}
+.pgr .pgr-pill svg {width:15px;height:15px}
+.pgr .pgr-actions {gap:10px}
+.pgr .pgr-actions :is(.pgr-soft,.pgr-primary) {flex:1}
+.pgr :is(.pgr-tip,.pgr-explain,.pgr-empty,small) {color:var(--pig-muted);font-weight:400}
+.pgr .pgr-tip,.pgr .pgr-explain {font-size:12px;margin-top:12px;line-height:1.7}
+.pgr .pgr-error {margin:6px 0;color:#b14151;font-size:13px}
+.pgr summary {cursor:pointer}
+.pgr .pgr-empty {text-align:center;padding-block:26px}
+.pgr .pgr-empty b {display:block;margin:14px 0 6px;color:var(--pig-ink);font-size:16px}
+.pgr .pgr-empty .pgr-jar {margin:auto;display:block;width:120px;max-width:42%}
+.pgr .pgr-switch {background:#f6e7e2;padding:3px;gap:0;border-radius:16px}
+.pgr .pgr-switch button {
+  color:var(--pig-muted);width:clamp(31px,9vw,40px);height:30px;border-radius:13px;font-size:13px;
+}
+.pgr .pgr-switch button[aria-pressed=true] {color:#a94554;background:white;box-shadow:0 2px 5px #a3503812;font-weight:700}
+.pgr .pgr-pages {gap:0;font-size:13px;font-weight:600}
+.pgr .pgr-pages button {display:grid;place-items:center;min-width:30px;height:36px}
+.pgr .pgr-pages button:nth-child(2) {opacity:1}
+.pgr :is(.pgr-ticket,.pgr-wish-head) {
+  border-radius:22px;overflow:hidden;position:relative;border:1px solid #f2d2bf;
+  background-color:#ffe7da;background-image:radial-gradient(#fffc 12%,transparent 13%),linear-gradient(125deg,#fff2d9,#ffdeda);
+  background-size:12px 12px,100% 100%;
+}
+.pgr .pgr-ticket {background-color:#ffefe2}
+.pgr :is(.pgr-ticket-top,.pgr-wish-head) {display:flex;align-items:center;justify-content:space-between;padding:12px 17px;gap:6px}
+.pgr :is(.pgr-ticket-top,.pgr-wish-head) span {display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#99604f}
+.pgr :is(.pgr-ticket-top,.pgr-wish-head) strong {display:block;font-size:clamp(22px,7.8vw,32px);line-height:1.17;letter-spacing:-.03em;margin-top:7px}
+.pgr .pgr-ticket-top strong[data-long="true"] {font-size:22px}
+.pgr .pgr-ticket-mascot {width:34%;max-width:120px;flex-shrink:0}
+.pgr .pgr-ticket-bottom {display:flex;position:relative;background:#fffaf4;border-top:1px dashed #edc5b2;padding:13px 10px;font-size:12px;color:#936856}
+.pgr .pgr-ticket-bottom > div {text-align:center;flex:1}
+.pgr .pgr-ticket-bottom > div+div {border-left:1px dashed #e9c6b4}
+.pgr .pgr-ticket-bottom b {display:block;font-size:16px;color:var(--pig-ink)}
+.pgr .pgr-favorites {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px;gap:6px;text-align:center;font-size:12px;color:#a65a46}
+.pgr .pgr-favorites > div {padding:10px 2px;border-radius:14px;background:#fff1db}
+.pgr .pgr-favorites svg {display:block;width:21px;height:21px;margin:0 auto 4px}
+.pgr .pgr-favorites > div:nth-child(2) {background:#ffecee;color:#ad4f61}
+.pgr .pgr-favorites > div:nth-child(3) {background:#e9f5ea;color:#547e62}
+.pgr .pgr-favorites b {display:block;margin-top:3px;font-size:16px;color:var(--pig-ink)}
+.pgr :is(.pgr-fave,.pgr-mini) {margin-top:12px;font-size:13px}
+.pgr .pgr-fave span,.pgr .pgr-mini :is(small,b) {color:var(--pig-muted);flex-shrink:0}
+.pgr .pgr-fave b,.pgr .pgr-mini span {flex:1;text-align:left}
+.pgr .pgr-fave b {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.pgr .pgr-goals summary {font-weight:600}
+.pgr .pgr-bar {display:flex;gap:2px;margin:15px 0;height:12px;border-radius:6px;overflow:hidden}
+.pgr .pgr-groups {display:grid;gap:8px}
+.pgr .pgr-groups > div {display:flex;align-items:center;gap:7px;font-size:13px}
+.pgr .pgr-groups i {width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.pgr .pgr-groups b {margin-left:auto}
+.pgr .pgr-groups small {min-width:46px;text-align:right;font-size:12px}
+.pgr .pgr-letter {background:linear-gradient(160deg,#fffdfa,#fff5ed)}
+.pgr .pgr-letter select {
+  flex:0 1 38%;min-width:0;max-width:42%;background:transparent;color:#a94554;font-size:14px;
+  text-overflow:ellipsis;overflow:hidden;white-space:nowrap;height:36px;text-align:right;
+}
+.pgr .pgr-letter .pgr-soft {margin-top:12px;width:100%}
+.pgr .pgr-paper {
+  margin-top:10px;padding:12px 14px;background:#fff7ee;white-space:pre-wrap;line-height:1.8;font-size:14px;
+  border-radius:13px;border:1px dashed #edcfb9;
+}
+.pgr .pgr-paper p {margin-top:6px;padding-top:6px;border-top:1px dashed #edcfb9;color:#825c56}
+.pgr .pgr-paper button {float:right;padding:4px}
+.pgr .pgr-row {display:flex;width:100%;align-items:center;gap:9px;padding:13px 0;text-align:left}
+.pgr .pgr-row:last-child {padding-bottom:2px}
+.pgr .pgr-row + .pgr-row {border-top:1px dashed var(--pig-line)}
+.pgr .pgr-row > span {width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:#fff0e6;color:#b46b4a;flex-shrink:0}
+.pgr .pgr-row > div {flex:1;min-width:0}
+.pgr .pgr-row b {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pgr .pgr-row small {display:flex;align-items:center;gap:6px;font-size:11px}
+.pgr .pgr-row strong {font-size:15px;max-width:40%}
+.pgr .pgr-row strong[data-income="true"] {color:#438358}
+.pgr .pgr-wish-head {padding-block:19px}
+.pgr .pgr-wish-mascot {width:45%;max-width:166px;flex-shrink:0}
+.pgr .pgr-wish-head .pgr-primary {margin-top:15px;min-height:38px;border-radius:19px}
+.pgr .pgr-wish-head span svg {color:var(--pig-pink)}
+.pgr .pgr-wish-body {display:flex;align-items:center;gap:14px;margin:8px 0 16px}
+.pgr .pgr-jar {width:30%;max-width:100px;flex-shrink:0}
+.pgr .pgr-wish-body > div {flex:1;min-width:0}
+.pgr .pgr-wish-body strong {font-size:20px}
+.pgr .pgr-wish-body small {font-size:13px}
+.pgr .pgr-track {border-radius:8px;height:10px;background:#f7e9de;margin:10px 0;overflow:hidden}
+.pgr .pgr-track i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#f3b769,#f48a83)}
+.pgr .pgr-wish-body .pgr-head {color:var(--pig-muted);font-size:12px}
+.pgr .pgr-wish-body b {display:flex;gap:3px;align-items:center;color:#a94554;font-size:14px}
+.pgr .pgr-wish-buddy {border-top:1px dashed var(--pig-line);margin-top:14px;padding-top:13px}
+.pgr .pgr-wish-buddy span {display:flex;align-items:center;gap:6px;font-weight:600}
+.pgr .pgr-wish-buddy span svg {color:var(--pig-pink);flex-shrink:0}
+.pgr .pgr-wish-buddy summary {font-size:12px;margin-top:9px;color:var(--pig-muted)}
+.pgr .pgr-stickers {display:flex;justify-content:space-between;gap:3px}
+.pgr .pgr-stickers button {flex:1;min-width:0;font-size:clamp(16px,5vw,20px);min-height:36px;border-radius:10px}
+.pgr .pgr-stickers button[aria-pressed=true] {background:#ffe5df;box-shadow:inset 0 0 0 1px #eda89b}
+.pgr.pgr-form label {font-weight:600;font-size:14px}
+.pgr.pgr-form label :is(select,input) {
+  display:block;width:100%;min-width:0;border:1px solid var(--pig-line);background:#fff;border-radius:13px;
+  padding:11px 12px;font-weight:400;font-size:16px;margin-top:5px;color:var(--pig-ink);
+}
+.pgr.pgr-form .pgr-tip {margin-top:-6px}
+@media (max-width:365px) {
+  .pgr .pgr-pages {font-size:11px}
+  .pgr .pgr-pages button {min-width:23px}
+  .pgr .pgr-box {padding:12px}
+  .pgr h3 {font-size:15px}
+  .pgr .pgr-favorites b {font-size:14px}
+  .pgr .pgr-row {gap:6px}
+  .pgr .pgr-row strong {font-size:14px}
+}

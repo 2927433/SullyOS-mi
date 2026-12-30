@@ -1,39 +1,34 @@
 
 import React, { useState, useRef } from 'react';
 import { BankFullState, ShopStaff, CharacterProfile } from '../../types';
-import { SHOP_RECIPES, AVAILABLE_STAFF } from './BankGameConstants';
+import { AVAILABLE_STAFF } from './BankGameConstants';
 import BankAssetIcon from './BankAssetIcon';
 import { processImage } from '../../utils/file';
 import { isBlobRef } from '../../utils/blobRef';
 import TokenImg from '../os/TokenImg';
-import { UsersThree, Target, Sparkle, PawPrint, Link as LinkIcon, Camera, Check, Lightbulb, Confetti, Briefcase, CookingPot, HandWaving, Dog, Cat, Rabbit } from '@phosphor-icons/react';
+import { Sparkle, PawPrint, Link as LinkIcon, Camera, Check, Lightbulb, Confetti, Briefcase, CookingPot, HandWaving, Dog, Cat, Rabbit } from '@phosphor-icons/react';
 
 interface Props {
     state: BankFullState;
     characters?: CharacterProfile[];
-    onUnlockRecipe: (id: string, cost: number) => void;
     onHireStaff: (staff: any, cost: number) => void;
     onStaffRest: (id: string) => void;
     onFireStaff: (id: string) => void;
     onRehireStaff: (id: string) => void;
     onDeleteFiredStaff: (id: string) => void;
-    onUpdateConfig: (cfg: any) => void;
-    onAddGoal: () => void;
-    onDeleteGoal: (id: string) => void;
     onEditStaff: (staff: ShopStaff) => void;
 }
 
 const BankGameMenu: React.FC<Props> = ({
-    state, characters = [], onUnlockRecipe, onHireStaff, onStaffRest, onFireStaff, onRehireStaff, onDeleteFiredStaff, onUpdateConfig,
-    onAddGoal, onDeleteGoal, onEditStaff
+    state, characters = [], onHireStaff, onStaffRest, onFireStaff, onRehireStaff, onDeleteFiredStaff,
+    onEditStaff
 }) => {
-    const [tab, setTab] = useState<'staff' | 'goals'>('staff');
     const [showCustomHire, setShowCustomHire] = useState(false);
 
     // Custom Hire Form
     const [customName, setCustomName] = useState('');
     const [customRole, setCustomRole] = useState<'waiter'|'chef'|'manager'>('waiter');
-    const [customAvatar, setCustomAvatar] = useState('https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f43e.png');
+    const [customAvatar, setCustomAvatar] = useState('🐾');
     const [selectedOwner, setSelectedOwner] = useState<string>(''); // Character ID for pet owner
     const [isPetMode, setIsPetMode] = useState(false);
     const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -84,7 +79,7 @@ const BankGameMenu: React.FC<Props> = ({
         onHireStaff(newStaff, isPetMode ? 150 : 200);
         setShowCustomHire(false);
         setCustomName('');
-        setCustomAvatar('https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f43e.png');
+        setCustomAvatar('🐾');
         setSelectedOwner('');
         setIsPetMode(false);
         setAvatarUrl('');
@@ -93,29 +88,7 @@ const BankGameMenu: React.FC<Props> = ({
 
     return (
         <div className="space-y-5">
-            {/* Premium Tab Bar */}
-            <div className="flex bg-white/60 backdrop-blur-sm p-1.5 rounded-2xl shadow-sm border border-[#E8DCC8]">
-                {[
-                    { key: 'staff', label: '员工' },
-                    { key: 'goals', label: '目标' }
-                ].map(t => (
-                    <button
-                        key={t.key}
-                        onClick={() => setTab(t.key as any)}
-                        className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5 ${
-                            tab === t.key
-                                ? 'bg-gradient-to-br from-[#8D6E63] to-[#6D4C41] text-white shadow-lg'
-                                : 'text-[#8D6E63] hover:bg-[#FDF6E3]'
-                        }`}
-                    >
-                        {t.key === 'staff' ? <UsersThree size={16} weight="bold" /> : <Target size={16} weight="bold" />}
-                        <span>{t.label}</span>
-                    </button>
-                ))}
-            </div>
-
             {/* Staff Management - Premium Design */}
-            {tab === 'staff' && (
                 <div className="space-y-6">
                     {/* Active Staff Section */}
                     <div>
@@ -129,14 +102,11 @@ const BankGameMenu: React.FC<Props> = ({
                         <div className="space-y-3">
                             {state.shop.staff.map(s => (
                                 <div key={s.id} className="bg-white p-4 rounded-2xl border border-[#E8DCC8] shadow-sm hover:shadow-md transition-shadow">
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-3 cursor-pointer group" onClick={() => onEditStaff(s)}>
+                                    <div className="pig-employee flex items-center justify-between">
+                                        <div className="flex items-center gap-3 cursor-pointer group min-w-0" onClick={() => onEditStaff(s)}>
                                             <div className="relative">
                                                 <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#FFF8E1] to-[#FFE0B2] flex items-center justify-center text-3xl shadow-inner group-hover:scale-105 transition-transform">
-                                                    {s.avatar.startsWith('http') || s.avatar.startsWith('data') || isBlobRef(s.avatar)
-                                                        ? <TokenImg value={s.avatar} className="w-full h-full object-cover rounded-xl" />
-                                                        : s.avatar
-                                                    }
+                                                    <BankAssetIcon value={s.avatar} imgClassName="w-full h-full object-cover rounded-xl" textClassName="text-2xl"/>
                                                 </div>
                                                 {/* Status indicator */}
                                                 <div className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white ${s.fatigue > 80 ? 'bg-red-400' : s.fatigue > 50 ? 'bg-yellow-400' : 'bg-green-400'}`}></div>
@@ -283,7 +253,7 @@ const BankGameMenu: React.FC<Props> = ({
                                         {/* Avatar Preview */}
                                         <div className="w-14 h-14 flex-shrink-0 bg-white rounded-xl border border-[#E8DCC8] flex items-center justify-center overflow-hidden">
                                             {customAvatar.startsWith('data:') || customAvatar.startsWith('http') || isBlobRef(customAvatar) ? (
-                                                <TokenImg value={customAvatar} className="w-full h-full object-cover" onError={() => setCustomAvatar('https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f43e.png')} />
+                                                <TokenImg value={customAvatar} className="w-full h-full object-cover" onError={() => setCustomAvatar('🐾')} />
                                             ) : (
                                                 <span className="text-2xl">{customAvatar}</span>
                                             )}
@@ -412,10 +382,7 @@ const BankGameMenu: React.FC<Props> = ({
                                     <div key={s.id} className="bg-[#FBE9E7] p-4 rounded-2xl border border-[#FFCCBC] flex items-center justify-between hover:bg-[#FFCCBC]/40 transition-colors">
                                         <div className="flex items-center gap-3">
                                             <div className="w-12 h-12 rounded-xl bg-white/60 flex items-center justify-center text-2xl grayscale opacity-60 overflow-hidden">
-                                                {s.avatar.startsWith('http') || s.avatar.startsWith('data') || isBlobRef(s.avatar)
-                                                    ? <TokenImg value={s.avatar} className="w-full h-full object-cover rounded-xl" />
-                                                    : s.avatar
-                                                }
+                                                <BankAssetIcon value={s.avatar} imgClassName="w-full h-full object-cover rounded-xl" textClassName="text-2xl"/>
                                             </div>
                                             <div>
                                                 <div className="font-bold text-sm text-[#5D4037]">{s.name}</div>
@@ -442,76 +409,6 @@ const BankGameMenu: React.FC<Props> = ({
                         </div>
                     )}
                 </div>
-            )}
-
-            {/* Goals Section - Premium Design */}
-            {tab === 'goals' && (
-                <div className="space-y-4">
-                    {/* Add Goal Button */}
-                    <button
-                        onClick={onAddGoal}
-                        className="w-full py-4 border-2 border-dashed border-[#BCAAA4] text-[#8D6E63] rounded-2xl font-bold hover:bg-[#FDF6E3] hover:border-[#8D6E63] transition-all flex items-center justify-center gap-2"
-                    >
-                        <span className="w-6 h-6 bg-[#EFEBE9] rounded-full flex items-center justify-center text-sm">+</span>
-                        添加储蓄目标
-                    </button>
-
-                    {/* Goals List */}
-                    {state.goals.length === 0 ? (
-                        <div className="text-center py-12">
-                            <div className="mb-3 opacity-40"><Target size={56} weight="duotone" className="text-[#8D6E63] mx-auto" /></div>
-                            <div className="text-sm text-[#A1887F]">还没有储蓄目标</div>
-                            <div className="text-xs text-[#BCAAA4] mt-1">设定一个目标，开始攒钱吧！</div>
-                        </div>
-                    ) : (
-                        state.goals.map(g => {
-                            const progress = Math.min(100, (g.currentAmount / g.targetAmount) * 100);
-                            return (
-                                <div key={g.id} className="bg-white p-5 rounded-2xl border border-[#E8DCC8] shadow-sm relative group overflow-hidden">
-                                    {/* Background progress */}
-                                    <div
-                                        className="absolute inset-0 bg-gradient-to-r from-[#C8E6C9] to-[#A5D6A7] opacity-20 transition-all duration-700"
-                                        style={{ width: `${progress}%` }}
-                                    ></div>
-
-                                    <div className="relative z-10">
-                                        <div className="flex justify-between items-start mb-3">
-                                            <div className="flex items-center gap-2">
-                                                {g.icon ? (g.icon.startsWith('http') ? <img src={g.icon} className="w-6 h-6" /> : <span className="text-2xl">{g.icon}</span>) : <Target size={24} weight="duotone" className="text-[#FF7043]" />}
-                                                <span className="font-bold text-[#5D4037]">{g.name}</span>
-                                            </div>
-                                            <span className="font-mono font-bold text-[#FF7043] text-lg">{state.config.currencySymbol}{g.targetAmount}</span>
-                                        </div>
-
-                                        {/* Progress bar */}
-                                        <div className="h-3 bg-[#EFEBE9] rounded-full overflow-hidden">
-                                            <div
-                                                className="h-full bg-gradient-to-r from-[#66BB6A] to-[#43A047] rounded-full transition-all duration-700 relative"
-                                                style={{ width: `${progress}%` }}
-                                            >
-                                                <div className="absolute inset-0 bg-gradient-to-b from-white/30 to-transparent"></div>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex justify-between mt-2 text-[10px]">
-                                            <span className="text-[#A1887F]">已存 {state.config.currencySymbol}{g.currentAmount}</span>
-                                            <span className="text-[#66BB6A] font-bold">{progress.toFixed(0)}%</span>
-                                        </div>
-                                    </div>
-
-                                    {/* Delete button */}
-                                    <button
-                                        onClick={() => onDeleteGoal(g.id)}
-                                        className="absolute top-3 right-3 w-6 h-6 rounded-full bg-red-50 text-red-400 hover:bg-red-100 hover:text-red-500 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all"
-                                    >
-                                        ×
-                                    </button>
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-            )}
         </div>
     );
 };

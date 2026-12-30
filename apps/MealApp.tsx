@@ -23,6 +23,8 @@ import './MealApp.css';
 import MealMonthly from './MealMonthly';
 import MealPantry from './MealPantry';
 import MealReclassify from './MealReclassify';
+import { useSourceLedger } from './MealPurchaseLedger';
+import { markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
 
 const tabs = [
   { id: 'mine', title: '我的餐桌', Icon: BowlFood },
@@ -222,12 +224,14 @@ function MealList({ rows, onOpen, onZoom, empty, caption }: {
 
 function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
   originalPhoto?: string;
-  initial: Draft; onSaved: (date: string) => void; onZoom: (src: string) => void;
+  initial: Draft; onSaved: (date: string, ledgerChanged: boolean) => void; onZoom: (src: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
+  const ledger = useSourceLedger({ source: 'meal', id: initial.id, date: value.date });
   const change = (patch: Partial<Draft>) => setValue(old => ({ ...old, ...patch }));
   const today = useLocalDateKey();
   const drink = value.kind === '饮品';
@@ -244,26 +248,29 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
   }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (reading || saving) return;
+    if (reading || saving || saveLock.current || ledger.pending) return;
     if (!value.food.trim()) return setError('先写下吃了什么吧。');
     const now = mealClock();
     if (!value.date || !value.time || value.date + value.time > now.date + now.time) {
       return setError('只能记录已经吃过的餐点，请检查日期和时间。');
     }
+    saveLock.current = true;
     setSaving(true);
     try {
       const { kind, date, time, food, note, photo, id, milkTea, sugar, ice, size, cups } = value;
+      const link = ledger.choice();
       await saveMyMeal({
         id, kind, date, time, food: food.trim(), note: note?.trim(), photo: id && photo === initial.photo ? originalPhoto : photo,
         ...(drink ? { milkTea: milkTea ?? food.includes('奶茶'), sugar, ice, size, cups: cups || 1 } : {}),
-      });
-      onSaved(date);
+      }, link);
+      onSaved(date, !!link);
     } catch (e) {
+      saveLock.current = false;
       setError(e instanceof Error ? e.message : '没有保存好，再试一次吧。');
       setSaving(false);
     }
   }
-  return <form className="meal-editor" onSubmit={save}>
+  return <form className="meal-editor" onSubmit={save} onChange={() => setError('')}>
     <div className="meal-dialog-body meal-stack overflow-y-auto">
       <div className="meal-kinds">{(Object.keys(kinds) as Meal['kind'][]).map(kind => {
         const Icon = kinds[kind];
@@ -304,6 +311,7 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
       <label>随手记 <small>选填</small>
         <textarea rows={2} maxLength={300} value={value.note || ''} onChange={e => change({ note: e.target.value })} placeholder="味道怎么样，和谁一起吃的……"/>
       </label>
+      {ledger.fields}
       <div className="meal-row">
         {value.photo && <button type="button" className="meal-thumb" onClick={() => onZoom(value.photo!)} aria-label="放大照片"><TokenImg value={value.photo} alt="食物照片"/></button>}
         <label className="meal-file">
@@ -316,7 +324,7 @@ function MealEditor({ initial, onSaved, onZoom, originalPhoto }: {
     </div>
     <div className="meal-save">
       {error && <p role="alert">{error}</p>}
-      <button className="meal-primary" disabled={reading || saving} type="submit"><Check weight="bold"/>{saving ? '保存中…' : '保存记录'}</button>
+      <button className="meal-primary" disabled={reading || saving || ledger.pending} type="submit"><Check weight="bold"/>{saving ? '保存中…' : '保存记录'}</button>
     </div>
   </form>;
 }
@@ -444,7 +452,7 @@ function MealDetails({ meal, change, onZoom }: {
 }
 
 export default function MealApp() {
-  const { characters, activeCharacterId, apiPresets, userProfile, addToast, closeApp, setActiveCharacterId, openApp } = useOS();
+  const { characters, activeCharacterId, apiPresets, userProfile, groups, realtimeConfig, addToast, closeApp, setActiveCharacterId, openApp } = useOS();
   const [focus] = useState(getFocus);
   const [tab, setTab] = useState<Tab>(focus ? 'calendar' : 'mine');
   const [charId, setCharId] = useState(focus?.charId || activeCharacterId);
@@ -579,6 +587,7 @@ export default function MealApp() {
     try {
       if (action === 'delete') {
         await deleteMeal(selected.id);
+        if (!selected.charId) markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
         addToast('已删除这条记录', 'info');
       } else {
         await shareMyMeal(selected, recipient);
@@ -699,7 +708,8 @@ export default function MealApp() {
       </button>)}
     </nav>}
     {panel && <Modal key={panel.page} title={title} close={closePanel} editor={panel.page === 'edit'}>
-      {panel.page === 'edit' ? <MealEditor initial={panel.draft} originalPhoto={entries?.find(m => m.id === panel.draft.id)?.photo} onZoom={setPreview} onSaved={date => {
+      {panel.page === 'edit' ? <MealEditor initial={panel.draft} originalPhoto={entries?.find(m => m.id === panel.draft.id)?.photo} onZoom={setPreview} onSaved={(date, ledgerChanged) => {
+        if (ledgerChanged) markAmsgStateDirtyForAll({ characters, userProfile, groups, realtimeConfig });
         if (!library && (calendar || date !== today)) { setOwner(''); setHistoryDay(date); setTab('calendar'); }
         setPanel(null);
         addToast('记好啦', 'success');
@@ -715,6 +725,7 @@ export default function MealApp() {
         </div> : <p>还没有可以分享的角色。</p>
         : <div className="meal-stack">
           <p>{selected.date} · {selected.food}</p>
+          {!selected.charId && <small>从这条餐点新记的账会一并撤销，关联的旧账保留。</small>}
           <div className="meal-two">
             <button className="meal-link" disabled={pending} onClick={closePanel}>取消</button>
             <button className="meal-primary" disabled={pending} onClick={() => void removeOrSend('delete')}>确认删除</button>

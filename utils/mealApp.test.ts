@@ -17,12 +17,13 @@ const fixtures = vi.hoisted(() => ({
     addToast: vi.fn(), closeApp: vi.fn(), openApp: vi.fn(), setActiveCharacterId: vi.fn(),
   },
   request: vi.fn().mockResolvedValue(0), share: vi.fn().mockResolvedValue(undefined),
+  links: vi.fn(),
   photo: vi.fn(async (key: string) => 'data:image/jpeg;base64,' + key),
 }));
 
 vi.mock('../context/OSContext', () => ({ useOS: () => fixtures.os }));
 vi.mock('./mealRuntime', () => ({ requestMeals: fixtures.request, shareMyMeal: fixtures.share }));
-vi.mock('./db', () => ({ DB: {} }));
+vi.mock('./db', () => ({ DB: { getAllTransactions: async () => [] } }));
 vi.mock('../components/os/TokenImg', () => ({ default: ({ value }: {value: string}) => React.createElement('img', { src: value }) }));
 vi.mock('./meals', async original => {
   const meals = await original<typeof import('./meals')>();
@@ -35,7 +36,8 @@ vi.mock('./meals', async original => {
       fixtures.entries = fixtures.entries.map(m => m.id === id ? { ...m, favorite } : m);
       window.dispatchEvent(new Event(meals.MEAL_LIBRARY_EVENT));
     },
-    saveMyMeal: async (value: Meal) => {
+    saveMyMeal: async (value: Meal, link?: unknown) => {
+      if (link) fixtures.links(link);
       fixtures.entries = [{ ...value, id: value.id || 'new' }, ...fixtures.entries.filter(m => m.id !== value.id)];
       window.dispatchEvent(new Event(meals.MEAL_EVENT));
     },
@@ -78,6 +80,27 @@ afterEach(async () => {
 });
 
 describe('吃咩餐桌', () => {
+  it('我的餐点按需同步，未勾选隐藏对象不保存，金额和可见性不写进分享字段', async () => {
+    await render();
+    await click('记一笔');
+    await change(host.querySelector('input[placeholder]')!, '水果捞');
+    const toggle = (name: string) => act(async () => {
+      const label = [...host.querySelectorAll('.source-ledger label')].find(e => e.textContent?.includes(name));
+      label!.querySelector<HTMLInputElement>('input')!.click();
+    });
+    await toggle('顺手记到存钱罐');
+    await change(control('花了多少钱'), '23.50');
+    await toggle('偷偷花钱');
+    await click('保存记录');
+    expect(fixtures.entries).toHaveLength(0);
+    expect(host.textContent).toContain('想瞒着谁');
+    await toggle('初夏');
+    await click('保存记录');
+    expect(fixtures.entries).toHaveLength(1);
+    expect(fixtures.links).toHaveBeenCalledWith(expect.objectContaining({ amount: 23.5, hiddenFrom: ['bb'] }));
+    expect(JSON.stringify(fixtures.entries)).not.toMatch(/hiddenFrom|amount/);
+    expect(fixtures.request).not.toHaveBeenCalled();
+  });
   it.each(['iPhone', 'Android'])('%s 记餐表单随可视区移动，键盘上方能输入、滚动和保存', async device => {
     const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);
