@@ -1,0 +1,35 @@
+.sg-journal {min-width:0;overflow-wrap:anywhere}
+.sg-journal small {font-size:12px;line-height:1.7;color:var(--sub)}
+.sg-journal svg {flex:none}
+.sg-journal .sg-month {justify-content:center}
+.sg-journal .sg-month strong {text-align:center;font-size:17px;min-width:116px;font-variant-numeric:tabular-nums}
+.sg-journal .sg-month button {min-height:39px;min-width:39px;display:grid;place-items:center;color:var(--leaf)}
+.sg-journal .sg-month .sg-reset {font-size:13px}
+.sg-journal .sg-month button:disabled {opacity:.3}
+.sg-journal .sg-filter {border-radius:18px;background:var(--sage);display:grid;grid-template-columns:1fr 1fr;padding:4px}
+.sg-journal .sg-filter button {color:var(--leaf);font-size:14px;min-height:38px;padding:6px 8px;min-width:0;border-radius:14px}
+.sg-journal .sg-filter button[aria-pressed=true] {background:var(--surface);font-weight:600;box-shadow:0 2px 6px var(--line)}
+.sg-journal .sg-page {position:relative;padding:19px;border:1px solid var(--line);outline:1px dashed var(--line);outline-offset:-6px}
+.sg-journal .sg-flower {position:absolute;right:20px;top:22px;transform:rotate(9deg);color:var(--leaf)}
+.sg-journal .sg-page>strong {display:block;font-size:24px;line-height:1.5;letter-spacing:.01em;color:var(--leaf);padding-right:47px}
+.sg-journal .sg-numbers {display:grid;grid-template-columns:repeat(3,1fr);padding-top:14px;margin-top:12px;text-align:center;border-top:1px dashed var(--line)}
+.sg-journal .sg-numbers div+div {border-left:1px dashed var(--line)}
+.sg-journal .sg-numbers b {display:block;font-size:17px;margin-top:3px}
+.sg-journal .sg-page p {display:flex;align-items:center;gap:5px;color:var(--sub);margin-top:13px;font-size:13px}
+.sg-journal .sg-page p+p {margin-top:7px}
+.sg-journal .sg-page p b {color:var(--ink);min-width:0}
+.sg-journal .sg-page p svg {color:var(--leaf)}
+.sg-journal .sg-log {padding-block:3px}
+.sg-journal .sg-log>button {width:100%;margin-bottom:13px}
+.sg-journal .sg-entry {display:flex;gap:12px;line-height:1.65;padding-block:14px;font-size:14px}
+.sg-journal .sg-entry+.sg-entry {border-top:1px dashed var(--line)}
+.sg-journal .sg-entry>span {flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:var(--sage);color:var(--leaf)}
+.sg-journal .sg-lesson>span {background:var(--peach);color:#8c5239}
+.sg-journal .sg-entry>div {min-width:0;flex:1}
+.sg-journal .sg-entry b {display:block;font-size:15px}
+.sg-journal .sg-entry p {color:var(--sub);font-size:13px}
+.sg-journal .sg-entry :is(blockquote,details p) {padding:10px 12px;white-space:pre-wrap;border-radius:3px 14px 14px;margin:8px 0 0;background:var(--paper);color:var(--ink)}
+.sg-journal .sg-entry blockquote small {display:block;color:var(--leaf)}
+.sg-journal .sg-entry summary {cursor:pointer;font-size:13px;color:var(--leaf);padding-block:8px}
+.sg-journal .sg-empty {text-align:center;font-size:14px;padding-block:24px;color:var(--sub)}
+.sg-journal .sg-empty svg {margin:0 auto 10px;color:var(--leaf)}

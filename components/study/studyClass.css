@@ -1,0 +1,73 @@
+.ot-class {min-width:0;overflow-wrap:anywhere}
+.ot-class fieldset {margin:0;border:none;padding:0;min-width:0}
+.ot-class svg {flex:none}
+.ot-class button:disabled {opacity:.56}
+.ot-class small,.ot-class .oc-muted {display:block;color:var(--sub);font-size:12px;line-height:1.65}
+.ot-class :is(.oc-header,.oc-book,.oc-confirm,.oc-end,.oc-question) button {min-height:42px}
+.ot-class .oc-remove {width:36px;display:grid;place-items:center;flex:none;color:var(--sub)}
+.ot-class :is(.oc-link,.oc-tools button) {display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;min-height:41px;color:var(--leaf)}
+.ot-class .oc-link {cursor:pointer}
+.ot-class :is(.oc-tip,.oc-error,.oc-post) {padding:11px 14px;line-height:1.7;font-size:13px;border-radius:14px;text-align:left}
+.ot-class .oc-tip {background:var(--sage);color:var(--leaf)}
+.ot-class .oc-error {color:#843f30;background:#ffebe2}
+.ot-class .oc-modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.ot-class .oc-modes button {display:flex;align-items:center;gap:9px;padding:11px;background:var(--surface);border:1px solid var(--line);border-radius:15px;text-align:left;font-size:14px}
+.ot-class .oc-modes span {display:grid;place-items:center;width:33px;height:33px;flex:none;border-radius:50%;background:var(--sage);color:var(--leaf)}
+.ot-class .oc-modes button:nth-child(2) span,.ot-class .oc-modes button:nth-child(3) span {background:var(--peach);color:#925438}
+.ot-class .oc-modes button:last-child {grid-column:1/-1}
+.ot-class .oc-modes small {margin-left:auto}
+.ot-class :is(.oc-book-open,.oc-menu button,.oc-together) {text-align:left}
+.ot-class .oc-book {padding:11px}
+.ot-class .oc-spine {display:grid;place-items:center;flex:none;width:41px;height:54px;background:var(--sage);border-radius:4px 9px 9px 4px;color:var(--leaf);box-shadow:inset 4px 0 var(--leaf),inset 0 -3px var(--line)}
+.ot-class .oc-confirm {display:grid;gap:12px;margin-top:10px;padding:12px 4px 4px;border-top:1px dashed var(--line);line-height:1.65}
+.ot-class .oc-confirm button {flex:1}
+.ot-class label {display:grid;gap:7px;color:var(--ink);font-size:14px;font-weight:600}
+.ot-class :is(textarea,input:not([type=file])) {border:1px solid var(--line);background:var(--surface);color:var(--ink);width:100%;border-radius:14px;padding:11px 13px;line-height:1.6;font-size:16px;font-weight:400;scroll-margin-block:72px;user-select:text;-webkit-user-select:text}
+.ot-class textarea {resize:vertical;vertical-align:top}
+.ot-class .oc-types {display:flex;flex-wrap:wrap;gap:7px}
+.ot-class .oc-types button {border-radius:14px;background:var(--surface);padding:6px 11px;min-height:39px;font-size:13px;color:var(--sub);border:1px solid var(--line)}
+.ot-class .oc-types+textarea {margin-top:10px}
+.ot-class :is(.oc-types,.oc-menu) button[aria-pressed=true] {background:var(--sage);font-weight:650;color:var(--leaf);border-color:var(--leaf)}
+.ot-class .oc-together {border-radius:17px;padding:14px;border:1px solid var(--line);background:var(--surface);color:var(--leaf)}
+.ot-class .oc-together[aria-pressed=true] {background:var(--sage);border-color:var(--leaf)}
+.ot-class .oc-together i {display:grid;place-items:center;border-radius:50%;height:22px;width:22px;border:1px solid var(--leaf)}
+.ot-class .oc-together[aria-pressed=true] i {background:var(--leaf);color:var(--surface)}
+.ot-class .oc-menu {padding:7px}
+.ot-class .oc-menu button {border-radius:12px;width:100%;min-height:44px;padding:9px 12px}
+.ot-class .oc-page {padding:16px}
+.ot-class .oc-avatar {width:44px;height:44px;object-fit:cover;border-radius:52%}
+.ot-class .oc-page h3 {font-size:19px;line-height:1.55;margin:13px 0 3px;font-weight:650}
+.ot-class .oc-tracks {display:flex;gap:12px;color:var(--sub);font-size:12px;margin-top:13px}
+.ot-class .oc-tracks div {flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+.ot-class progress {appearance:none;background:var(--line);border:none;width:100%;height:6px;border-radius:8px;overflow:hidden;margin-top:6px;accent-color:var(--leaf)}
+.ot-class progress::-webkit-progress-bar {background:var(--line)}
+.ot-class progress::-webkit-progress-value {background:var(--leaf);border-radius:8px}
+.ot-class .oc-tracks div+div progress::-webkit-progress-value {background:var(--honey)}
+.ot-class .oc-post {margin-top:14px;background:var(--peach)}
+.ot-class .oc-text {font-size:15px;line-height:1.86;user-select:text;-webkit-user-select:text}
+.ot-class .oc-text :is(p,blockquote,h4) {margin:0 0 7px;white-space:pre-wrap}
+.ot-class .oc-text h4 {font-size:16px;font-weight:650;margin-top:14px}
+.ot-class .oc-text h4:first-child {margin-top:0}
+.ot-class .oc-text :is(h4,strong) {color:var(--leaf)}
+.ot-class .oc-text blockquote {border-left:3px solid var(--leaf);padding-left:12px}
+.ot-class .oc-text pre,.ot-class .oc-text code {font-size:13px;background:var(--paper);border-radius:7px;padding:2px 4px}
+.ot-class .oc-text pre {padding:10px;white-space:pre-wrap}
+.ot-class .oc-table,.ot-class .oc-math {display:inline-block;max-width:100%;overflow-x:auto;vertical-align:middle}
+.ot-class .oc-table {display:block;margin:8px 0;font-size:14px}
+.ot-class .oc-table table {width:100%;border-collapse:collapse;line-height:1.55}
+.ot-class .oc-table :is(td,th) {min-width:6em;padding:7px;text-align:left;border:1px solid var(--line)}
+.ot-class .oc-table th {background:var(--sage)}
+.ot-class .oc-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;border-top:1px dashed var(--line);margin-top:11px;padding-top:6px}
+.ot-class .oc-tools button {font-size:13px}
+.ot-class .oc-tools svg {width:16px;height:16px}
+.ot-class .oc-chat {padding:11px 14px;border-radius:16px}
+.ot-class .oc-chat small {margin-bottom:4px}
+.ot-class .oc-own {margin-left:21px;background:var(--sage)}
+.ot-class .oc-question button {flex:none;width:44px;padding:0}
+.ot-class .oc-end button {padding-inline:18px}
+@media(max-width:355px) {
+    .ot-class .oc-modes button {gap:5px;padding:9px;font-size:13px}
+    .ot-class .oc-modes span {width:29px;height:29px}
+    .ot-class .oc-page {padding:12px}
+    .ot-class .oc-tools button {font-size:12px}
+}

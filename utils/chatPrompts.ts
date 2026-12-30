@@ -381,6 +381,9 @@ export const ChatPrompts = {
             // （见 ContextBuilder.buildTimeAwarenessBlock）。生成器类调用不给，默认就没有。
             timeOptions: { skipTimeAwareness: forFirePack || timelyByWorker, conversational: true },
         }));
+        if (pactTopic && /自习|陪读|一起学|学到哪|上次学|日语|日文|生词|复习|背单词|练习册|讲义|刷题|专注了|上节课|自習|study session/i.test(pactTopic)) {
+            volatileState += await import('./studyJournal').then(m => m.studyChatHint(char.id)).catch(() => '');
+        }
 
         // ── 并发发起所有独立的异步取数（网络 + IndexedDB），下面按原顺序拼接 ──
         // 原来是 7 段串行 await，总耗时 = 各段之和；现在取 max。

@@ -1,0 +1,68 @@
+.ot-app .sp-book {overflow-wrap:anywhere;min-width:0}
+.sp-book fieldset {border:0;min-inline-size:0;margin:0;padding:0}
+.sp-book :is(button,small,b,strong,span) {min-width:0}
+.sp-book small {font-size:12px;color:var(--sub);line-height:1.65}
+.sp-book button {white-space:normal}
+.sp-book button svg {flex:none}
+.sp-book fieldset:disabled {opacity:.72}
+.sp-book :is(label,.sp-item span,.sp-legacy span,.sp-summary span) {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+.sp-book :is(input,textarea,select) {
+    width:100%;min-width:0;max-width:100%;box-sizing:border-box;font:inherit;font-size:16px;color:var(--ink);
+    background:var(--paper);padding:11px;border-radius:14px;border:1px solid var(--line);resize:vertical;accent-color:var(--leaf);
+}
+.sp-book input[type=range] {padding:0;min-height:34px}
+.sp-book :is(input,textarea) {scroll-margin-block:72px;user-select:text;-webkit-user-select:text}
+.sp-book .sp-tabs {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+.sp-book .sp-tabs button {grid-column:span 2}
+.sp-book .sp-tabs button:nth-last-child(-n+2) {grid-column:span 3}
+.sp-book .sp-dots {display:flex;gap:7px;flex-wrap:wrap}
+.sp-book :is(.sp-link,.sp-back,.sp-tabs button,.sp-dots button,.sp-pager button,.sp-responses button) {
+    display:inline-flex;gap:4px;align-items:center;justify-content:center;min-height:38px;
+    border-radius:14px;color:var(--leaf);font-size:13px;
+}
+.sp-book :is(.sp-tabs button,.sp-dots button,.sp-responses button,.sp-answers button) {
+    color:var(--ink);padding:7px 11px;border:1px solid var(--line);background:var(--surface);border-radius:14px;
+}
+.sp-book .sp-dots button {padding:7px;min-width:40px;border-radius:50px}
+.sp-book :is(.sp-tabs,.sp-dots,.sp-responses,.sp-answers) button[aria-pressed=true] {
+    background:var(--sage);color:var(--leaf);border-color:var(--leaf);font-weight:600;
+}
+.sp-book .sp-tabs button[aria-pressed=true] small {color:inherit}
+.sp-book .sp-responses {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.sp-book .sp-responses button {padding:8px 3px;min-height:42px}
+.sp-book .sp-answers {display:grid;gap:8px}
+.sp-book .sp-answers button {min-height:44px;text-align:left}
+.sp-book .sp-answers button:disabled {opacity:.85}
+.sp-book .sp-pager {justify-content:space-between}
+.sp-book .sp-pager button:disabled {opacity:.42}
+.sp-book .sp-wrap {flex-wrap:wrap;justify-content:space-between}
+.sp-book .sp-item {width:100%;text-align:left}
+.sp-book .sp-item strong,.sp-book .sp-summary .ot-row>strong {color:var(--leaf);white-space:nowrap;flex:none}
+.sp-book .sp-summary .ot-row>strong {font-size:32px;line-height:1.2}
+.sp-book .sp-summary .ot-row>strong small {font-size:15px}
+.sp-book .sp-item b {font-size:15px;line-height:1.5}
+.sp-book .sp-item svg {color:var(--leaf)}
+.sp-book .sp-empty,.sp-book .sp-flash {text-align:center;padding-block:26px}
+.sp-book .sp-empty svg {margin:0 auto 10px;color:var(--leaf)}
+.sp-book .sp-empty p {margin-top:5px;color:var(--sub)}
+.sp-book .sp-back {background:var(--sage);border-radius:50px;padding-inline:13px}
+.sp-book .sp-flash {
+    background:repeating-linear-gradient(transparent 0,transparent 27px,var(--line) 27px,var(--line) 28px),var(--surface);
+    position:relative;line-height:28px;margin-top:8px;
+}
+.sp-book .sp-flash:before {content:"";position:absolute;left:calc(50% - 32px);top:-8px;width:64px;height:18px;
+    background:repeating-linear-gradient(45deg,var(--peach),var(--peach) 5px,var(--paper) 5px,var(--paper) 8px);transform:rotate(-4deg)}
+.sp-book .sp-flash h3 {font-size:21px;line-height:1.55;margin:24px auto;font-weight:600}
+.sp-book .sp-flash button {margin:16px auto 0}
+.sp-book .sp-legacy summary {font-weight:600;min-height:32px;cursor:pointer}
+.sp-book .sp-legacy .ot-row {padding-block:12px;border-top:1px dashed var(--line)}
+.sp-book .sp-explain {padding:13px;border-radius:15px;background:var(--paper);text-align:left;line-height:1.75}
+.sp-book :is(.sp-explain p,.sp-stem,.sp-explain b) {white-space:pre-wrap}
+.sp-book .sp-status {background:var(--sage);padding:8px 12px;border-radius:12px;color:var(--leaf);font-size:13px}
+.sp-book .sp-danger,.sp-book .sp-link.sp-danger {color:#aa4e36}
+.sp-book .sp-link.sp-danger {align-self:center}
+@media (max-width:360px) {
+    .sp-book .sp-tabs button {padding-inline:8px}
+    .sp-book .sp-responses button {font-size:12px}
+    .sp-book .sp-item {gap:7px}
+}

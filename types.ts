@@ -3848,6 +3848,9 @@ export interface SocialAppProfile {
 }
 
 export interface StudyChapter {
+    partnerNote?: string;
+    exchange?: {role:'assistant'|'user';content:string}[];
+    plan?: {title:string;reason:string};
     id: string;
     title: string;
     summary: string;
@@ -3858,6 +3861,12 @@ export interface StudyChapter {
 }
 
 export interface StudyCourse {
+    charId?: string;
+    mode?: 'pdf'|'system'|'quick'|'scene'|'qa';
+    together?: boolean;
+    partnerProgress?: number;
+    partnerNote?: string;
+    updatedAt?: number;
     id: string;
     title: string;
     rawText: string; 
@@ -3895,6 +3904,7 @@ export interface QuizQuestion {
 }
 
 export interface QuizSession {
+    charId?: string;
     id: string;
     courseId: string;
     chapterId: string;

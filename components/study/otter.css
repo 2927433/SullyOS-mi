@@ -1,0 +1,112 @@
+.ot-app {
+  --paper:#fcf8ed;--surface:#fffef9;--ink:#493a30;--sub:#7d7164;--leaf:#466b55;
+  --sage:#e3eddc;--line:#e8dfcf;--honey:#e8b96b;--peach:#fae5d7;
+  background:var(--paper);color:var(--ink);font-size:14px;line-height:1.5;
+  display:flex;flex-direction:column;overflow:hidden;height:100%;min-height:0;
+}
+.ot-app :where(button,input,select,textarea) {color:inherit;font-family:inherit}
+.ot-app :where(button) {cursor:pointer;touch-action:manipulation}
+.ot-app :where(button:disabled) {opacity:.5;cursor:default}
+.ot-app :focus-visible {outline:2px solid #7f9978;outline-offset:2px}
+.ot-app :is(input,textarea,select) {font-size:16px;scroll-margin:60px 0 82px}
+.ot-app button:active:not(:disabled){filter:brightness(.96)}
+.ot-row,.ot-stack,.ot-heading,.ot-action,.ot-soft,.ot-pick,.ot-buttons {display:flex;align-items:center;gap:10px}
+.ot-grow {flex:1;min-width:0}
+.ot-stack {flex-direction:column;align-items:stretch;gap:14px}
+.ot-app>header {padding:var(--chrome-top,var(--safe-top,0px)) 7px 0;flex:none}
+.ot-app>header>.ot-row {height:56px;margin:auto;max-width:580px}
+.ot-app>header button,.ot-sheet button[aria-label="关闭设置"] {height:44px;width:44px;display:grid;place-items:center}
+.ot-app>header h1 {font-size:20px;font-weight:700;text-align:center;letter-spacing:.08em}
+.ot-main {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:28px 0 80px;padding:10px 16px calc(24px + var(--safe-bottom,0px))}
+.ot-wrap {max-width:545px;margin:auto;min-width:0}
+.ot-app>nav {flex:none;display:flex;justify-content:center;background:#fffdf7;border-top:1px solid var(--line);padding:6px 5px calc(6px + var(--safe-bottom,0px));color:var(--sub)}
+.ot-app>nav button {width:25%;max-width:145px;font-size:12px;display:flex;align-items:center;flex-direction:column;gap:2px}
+.ot-app>nav button span {padding:4px 12px;border-radius:20px}
+.ot-app>nav [aria-current] {font-weight:700;color:var(--leaf)}
+.ot-app>nav [aria-current] span {background:var(--sage)}
+.ot-card,.ot-partner,.ot-shortcut,.ot-pair {background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 3px 0 #98724809;min-width:0}
+.ot-heading {font-weight:700;font-size:16px;line-height:1.5;gap:7px}
+.ot-heading>svg {color:var(--leaf);font-size:20px}
+.ot-action,.ot-soft {justify-content:center;font-size:14px;line-height:1.35;min-height:43px;padding:10px 14px;gap:6px;border-radius:14px;font-weight:650}
+.ot-action {color:white;background:var(--leaf)}
+.ot-soft {color:var(--leaf);background:var(--sage)}
+.ot-field {border:1px solid var(--line);background:#fcfaf3;width:100%;min-width:0;border-radius:12px;padding:10px 12px;font-weight:400}
+.ot-field::placeholder {color:#978878;font-size:14px}
+.ot-cover {position:relative;isolation:isolate;display:flex;align-items:center;border-radius:22px;border:1px solid #cdd9ba;padding:18px 0 15px 18px;color:#3d553e;
+  background-color:#e9efda;background-image:linear-gradient(90deg,#9aaf791c 1px,transparent 1px),linear-gradient(#9aaf791c 1px,transparent 1px),linear-gradient(118deg,#f4f3df,#dfebd4);background-size:16px 16px,16px 16px,100% 100%;box-shadow:0 3px 0 #b5ac7814}
+.ot-cover:after {content:"";position:absolute;inset:6px;border:1px dashed #9ca97a70;border-radius:16px;pointer-events:none;z-index:-1}
+.ot-tape {position:absolute;left:11%;top:-6px;width:20%;height:15px;background:repeating-linear-gradient(60deg,#eac78e 0 6px,#f7dcab 6px 10px);opacity:.85;transform:rotate(-4deg)}
+.ot-hero-copy {width:48%;min-width:0}
+.ot-hero-copy div {display:flex;align-items:center;gap:5px;font-size:12px;color:#597352}
+.ot-hero-copy h2 {margin-top:9px;font-size:18px;letter-spacing:.025em;font-weight:650}
+.ot-hero-copy p {line-height:1.15;font-size:14px}
+.ot-hero-copy b {font-family:Georgia,serif;font-size:38px;font-weight:600}
+.ot-hero-copy small,.ot-partner strong,.ot-shortcut small,.ot-pair small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ot-hero-copy small {margin-top:6px;font-size:11px;color:#597352}
+.ot-cover img {position:absolute;right:2%;bottom:5%;width:50%;height:90%;object-fit:contain}
+.ot-partner {position:relative;gap:9px;padding:9px 13px;border-radius:16px}
+.ot-partner .ot-avatar {position:relative;overflow:hidden}
+.ot-avatar img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ot-partner .ot-avatar {background:#f9e4ca;color:#935e39;display:grid;place-items:center;width:33px;height:33px;border-radius:50%;object-fit:cover;font-weight:600;flex:none}
+.ot-partner small,.ot-partner svg {color:var(--sub)}
+.ot-partner select,.ot-pick select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ot-partner:focus-within,.ot-pick:focus-within {outline:2px solid #7f9978}
+.ot-form {gap:11px;margin:0}
+.ot-rule {height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 9px);margin:2px 0}
+.ot-pick {position:relative;font-size:12px;color:var(--leaf);gap:4px;min-height:26px}
+.ot-pills {display:flex;flex-wrap:wrap;gap:5px}
+.ot-pills button {font-size:12px;border-radius:16px;background:#f7f3e9;padding:5px 8px;color:#6e5d4c}
+.ot-pills button[aria-pressed=true] {color:#834820;background:#fae5cf}
+.ot-length {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.ot-length button {border-radius:14px;background:#f9f6ef;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;min-height:59px;line-height:1;border:1px solid transparent}
+.ot-length b {font-size:19px;font-family:Georgia,serif;font-weight:600}
+.ot-length small {font-size:11px;color:var(--sub)}
+.ot-length [aria-pressed=true],.ot-watch {background:var(--sage);border-color:#9fb492;color:var(--leaf)}
+.ot-watch {padding:13px;text-align:center;border-radius:12px}
+.ot-modes {display:flex;gap:3px;background:#f6f2e8;border-radius:13px;padding:4px}
+.ot-modes button {flex:1;min-height:32px;font-size:13px;color:var(--sub);border-radius:10px}
+.ot-modes [aria-pressed=true] {color:var(--leaf);font-weight:650;background:var(--surface);box-shadow:0 1px 4px #65452416}
+.ot-buttons button {flex:1}
+.ot-buttons .ot-action {flex:1.65}
+.ot-buttons .ot-soft {background:#f4f1e6;color:#6c604f}
+.ot-shortcut,.ot-pair {text-align:left;color:var(--leaf);background:#f2f4e6;padding:13px 15px;gap:13px}
+.ot-shortcut strong,.ot-pair strong {font-size:16px}
+.ot-shortcut small,.ot-pair small {font-size:12px;color:var(--sub)}
+.ot-error {color:#a24832;font-size:13px;overflow-wrap:anywhere}
+.ot-live {text-align:center;gap:10px;overflow-wrap:anywhere}
+.ot-live>img {width:50%;max-width:180px;margin:auto}
+.ot-live>h2 {font-size:19px;font-weight:650}
+.ot-live>p {color:var(--sub)}
+.ot-live>strong {color:var(--leaf);font-size:clamp(38px,12vw,52px);font-variant-numeric:tabular-nums;letter-spacing:.05em}
+.ot-live progress {appearance:none;width:100%;height:6px;accent-color:var(--leaf);margin-bottom:9px;background:var(--sage);border-radius:6px;overflow:hidden;border:0}
+.ot-live progress::-webkit-progress-bar {background:var(--sage)}
+.ot-live progress::-webkit-progress-value {background:var(--leaf)}
+.ot-live progress::-moz-progress-bar {background:var(--leaf)}
+.ot-live .ot-line {text-align:left;align-self:flex-start;border-radius:16px 16px 16px 3px;padding:12px 14px;background:var(--sage);color:var(--ink);max-width:94%}
+.ot-live .ot-line.user {background:#faeed9;align-self:flex-end;border-radius:16px 16px 3px 16px}
+.ot-sheet {position:fixed;inset:auto 0 max(0px,calc(100% - var(--ot-bottom,100%)));margin:0 auto;width:100%;max-width:520px;max-height:100%;padding:0;background:var(--paper);color:var(--ink);border-radius:26px 26px 0 0;border:0;overflow:hidden}
+.ot-sheet::backdrop {background:#3c302964}
+.ot-sheet>.ot-stack {max-height:calc(var(--ot-height,100dvh) - var(--chrome-top,var(--safe-top,0px)) - 12px);padding:10px 18px max(15px,var(--safe-bottom,0px),var(--ot-toolbar,0px));gap:9px}
+.ot-options {min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px}
+.ot-options>p {color:var(--sub);font-size:13px;line-height:1.7}
+.ot-options>.ot-card {flex:none}
+.ot-options label {font-weight:650}
+.ot-options .ot-field {display:block;margin-top:6px}
+@media(max-width:365px) {
+  .ot-main {padding-inline:11px}
+  .ot-cover {padding-left:14px}
+  .ot-cover img {width:47%}
+  .ot-hero-copy {width:51%}
+  .ot-card {padding:13px}
+  .ot-pills button {font-size:11px;padding-inline:6px}
+  .ot-buttons button {padding-inline:8px}
+  .ot-modes button {font-size:12px}
+  .ot-pair {gap:7px}
+}
+@media(max-height:460px) {
+  .ot-app>header>.ot-row {height:40px}
+  .ot-app>nav {padding-block:2px}
+  .ot-app>nav button span {display:none}
+  .ot-sheet[data-compact]>.ot-stack {padding-top:3px;gap:3px}
+  .ot-sheet[data-compact] .ot-action {min-height:34px;padding:5px}
+}
