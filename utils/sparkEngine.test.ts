@@ -13,6 +13,7 @@ import { sparkMaterials } from './sparkWorld';
 import { autoSparkPictures } from './sparkPictures';
 import { actSpark, publishSpark, readSparkData, saveSparkConfig } from './sparkStore';
 import type { SparkAccount, SparkConfig } from './sparkTypes';
+import { defaultPress, publishEdition, readNewsroom, savePressConfig } from './worldPressStore';
 
 vi.mock('../context/OSContext', () => ({ useOS: () => os }));
 vi.mock('./sparkPictures', () => ({ autoSparkPictures: vi.fn() }));
@@ -59,7 +60,7 @@ beforeEach(async () => {
     os.isLocked=false;
     for (const c of [char,other]) {
         await DB.saveCharacter(c);
-        for (const prefix of ['spark:last-run:', 'spark:v2:config:', 'spark:v2:state:']) await DB.deleteAsset(prefix+c.id);
+        for (const prefix of ['spark:last-run:', 'spark:v2:config:', 'spark:v2:state:', 'world-press:v1:']) await DB.deleteAsset(prefix+c.id);
     }
     await DB.clearSocialPosts();
     await configure();
@@ -68,6 +69,66 @@ beforeEach(async () => {
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+async function newspaper(id: string, title: string) {
+    const {revision} = await savePressConfig(await readNewsroom(id), {
+        ...defaultPress,enabled:true,apiId:'newspaper',world:'沿海小城',ins:true,secrets:'芦苇塔',
+    });
+    return publishEdition({charId:id,revision,articles:[
+        {section:'城事',title,body:'报纸正文不传入',comments:['读者评论不传入']},
+    ]});
+}
+
+it('only adds this world’s public titles to ins feed generation after worldbook selection', async () => {
+    const owner = {...char,systemPrompt:'独立插画师\n白天在芦苇塔工作',mountedWorldbooks:[
+        {id:'key',title:'本地剧情',content:'另一个时间线的剧情',key:['美术展'],constant:false},
+    ]};
+    await DB.saveCharacter(owner);
+    await configure({world:{secrets:'夜鹰'}}, owner);
+    await newspaper(char.id,'滨江美术展开幕');
+    await newspaper(other.id,'隔壁世界');
+    const mine = await post('路过');
+    answer(ref => ({posts:[
+        {author:ref('青禾'),content:'约在芦苇塔'}, {author:ref('阿黄'),content:'夜鹰来了'},
+    ]}));
+    await refreshSpark({...source,char:owner,trigger:'manual'});
+    expect(network).toHaveBeenCalledTimes(1);
+    expect((await space()).posts).toHaveLength(1);
+    const body = String(network.mock.calls[0][1]?.body);
+    expect(JSON.parse(JSON.parse(body).messages.at(-1).content).publicNews).toEqual(['滨江美术展开幕']);
+    for (const text of ['另一个时间线的剧情','隔壁世界','夜鹰','芦苇塔','报纸正文','读者评论']) expect(body).not.toContain(text);
+    await refreshSpark({...source,char:owner,trigger:'reply',postId:mine.id});
+    network.mockImplementationOnce(async()=>response([]));
+    await extractSparkFriends({...source,char:owner,presetId:'spark'});
+    expect(network).toHaveBeenCalledTimes(3);
+    for (const [, options] of network.mock.calls.slice(1)) expect(options?.body).not.toContain('滨江美术展');
+});
+
+it('discards a delayed ins refresh after the newspaper link is disabled', async () => {
+    const room = await newspaper(char.id,'春日展览');
+    network.mockImplementationOnce(async () => {
+        await savePressConfig(room, {...room.config, ins:false});
+        return response({posts:[{author:'A1',content:'好想去看展呀'}]});
+    });
+    expect(await run()).toBe(0);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][1]?.body).toContain('春日展览');
+    expect((await space()).posts).toHaveLength(0);
+});
+
+it('never carries news across subscriptions, desk changes or a past edition', async () => {
+    const first = await newspaper(char.id,'旧城灯会');
+    await savePressConfig(first, {...first.config, world:'山谷小镇'});
+    await run();
+    const next = await newspaper(char.id,'沿海灯会');
+    await savePressConfig(next, {...next.config, ins:false, moments:true});
+    await run();
+    await newspaper(char.id,'隔日灯会');
+    vi.setSystemTime(Date.now() + 24 * 3600_000);
+    await run();
+    expect(network).toHaveBeenCalledTimes(3);
+    for (const [, options] of network.mock.calls) expect(options?.body).not.toMatch(/publicNews|灯会/);
 });
 
 it('keeps public sentences and drops complete private clauses on mixed lines',async () => {

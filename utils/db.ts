@@ -681,8 +681,9 @@ export const DB = {
 
   deleteCharacter: async (id: string): Promise<void> => {
     const db = await openDB();
-    const transaction = db.transaction(STORE_CHARACTERS, 'readwrite');
+    const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS], 'readwrite');
     transaction.objectStore(STORE_CHARACTERS).delete(id);
+    transaction.objectStore(STORE_ASSETS).delete('world-press:v1:' + id);
     return transactionDone(transaction, 'deleteCharacter');
   },
 

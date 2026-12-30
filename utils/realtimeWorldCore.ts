@@ -314,7 +314,14 @@ export const checkSpecialDates = (tz?: string, nowMs?: number): string[] => {
 // Upstream moved the hot_news API from orz.ai to news.orz.ai on 2026-08-01.
 export const HOTNEWS_API_BASE_URL = 'https://news.orz.ai/api/v1/dailynews';
 
-// hot_news（news.orz.ai）平台 key → 中文展示名。用于 source 标注，让提示词读起来自然。
+// 热榜平台 key → 中文展示名。用于 source 标注，让提示词读起来自然。
+/** Absence keeps existing subscriptions. An explicit audience never applies to an unknown character. */
+export function canSeeHotNews(config: {newsEnabled: boolean; newsAudience?: string[]}, charId?: string): boolean {
+    const audience = config.newsAudience;
+    return config.newsEnabled === true && (audience === undefined ||
+        (!!charId && Array.isArray(audience) && audience.includes(charId)));
+}
+
 export const HOTNEWS_PLATFORM_LABELS: Record<string, string> = {
     baidu: '百度', sspai: '少数派', weibo: '微博', zhihu: '知乎', tskr: '36氪',
     ftpojie: '吾爱破解', bilibili: 'B站', douban: '豆瓣', hupu: '虎扑', tieba: '贴吧',
@@ -322,6 +329,7 @@ export const HOTNEWS_PLATFORM_LABELS: Record<string, string> = {
     stackoverflow: 'Stack Overflow', github: 'GitHub', hackernews: 'Hacker News',
     sina_finance: '新浪财经', eastmoney: '东方财富', xueqiu: '雪球', cls: '财联社',
     tenxunwang: '腾讯网',
+    bluesky: 'Bluesky', mastodon: 'Mastodon', devto: 'DEV',
 };
 
 export const DEFAULT_HOTNEWS_PLATFORMS = ['weibo', 'zhihu', 'baidu', 'bilibili', 'douyin'];
@@ -330,43 +338,66 @@ export const DEFAULT_HOTNEWS_PLATFORMS = ['weibo', 'zhihu', 'baidu', 'bilibili',
 export const resolveHotNewsPlatforms = (platforms?: string[]): string[] =>
     (platforms && platforms.length > 0) ? platforms : DEFAULT_HOTNEWS_PLATFORMS;
 
-/**
- * 使用 hot_news（news.orz.ai）获取中文多平台热榜。
- * 免鉴权、半小时刷新。浏览器端优先直连；若被 CORS 拦截则本调用返回 []，
- * 由 fetchNews 自然回落到 Brave / Hacker News。
- * 多平台并发拉取，每平台取前几条后 round-robin 交错合并，避免单一平台霸屏。
- */
-export const fetchHotNews = async (platforms?: string[], perPlatform = 12, total = 240): Promise<NewsItem[]> => {
-    const list = resolveHotNewsPlatforms(platforms);
+// Direct public feeds. Keep all endpoints fixed. Never append user, character or API settings.
+const publicFeeds = new Map([
+    ['bluesky', 'https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=12'],
+    ['mastodon', 'https://mastodon.social/api/v1/trends/links?limit=12'],
+    ['devto', 'https://dev.to/api/articles?top=1&per_page=12'],
+    ['stackoverflow', 'https://api.stackexchange.com/2.3/questions?pagesize=12&order=desc&sort=hot&site=stackoverflow'],
+]);
 
-    const perPlatformResults = await Promise.all(list.map(async (p): Promise<NewsItem[]> => {
-        const label = HOTNEWS_PLATFORM_LABELS[p] || p;
+const newsRecord = (raw: unknown): Record<string, unknown> =>
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+
+function newsLink(raw: unknown, key: string): string | undefined {
+    if (typeof raw !== 'string' || raw.length > 2048) return;
+    try {
+        const link = key === 'bluesky' ? new URL(raw, 'https://bsky.app') : new URL(raw);
+        if (!/^https?:$/.test(link.protocol) || link.username || link.password) return;
+        if (key === 'bluesky' && link.origin !== 'https://bsky.app') return;
+        return link.href;
+    } catch { return; }
+}
+
+function publicText(raw: unknown, max: number): string {
+    if (typeof raw !== 'string') return '';
+    const text = raw.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+        .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
+        .replace(/\s+/g, ' ').trim();
+    return /\[\[|<\s*\/?(?:script|system|assistant|tool)\b/i.test(text) ? '' : text.slice(0,max);
+}
+
+function newsRows(data: unknown, key: string, limit: number): NewsItem[] {
+    const payload = newsRecord(data);
+    const rows: unknown = key === 'bluesky' ? payload.topics : key === 'stackoverflow' ? payload.items
+        : publicFeeds.has(key) ? data : payload.data;
+    if (!Array.isArray(rows)) return [];
+    const source = HOTNEWS_PLATFORM_LABELS[key] || key;
+    const selected: NewsItem[] = [];
+    for (const row of rows) {
+        if (selected.length >= limit) break;
+        const it = newsRecord(row);
+        const title = publicText(key === 'bluesky' ? it.displayName || it.topic : it.title, 200);
+        if (!title) continue;
+        const desc = publicText(publicFeeds.has(key) ? it.description : it.desc ?? it.content, 200);
+        selected.push({ title, source, url: newsLink(it.link ?? it.url, key), desc: desc && desc !== title ? desc : undefined });
+    }
+    return selected;
+}
+
+/** 每个所选平台一次公开请求，结果交错排列。某个来源失效时保留其他来源。 */
+export const fetchHotNews = async (platforms?: string[], perPlatform = 12, total = 240): Promise<NewsItem[]> => {
+    const list = [...new Set(resolveHotNewsPlatforms(platforms))];
+    const perPlatformResults = await Promise.all(list.map(async (key): Promise<NewsItem[]> => {
+        const endpoint = publicFeeds.get(key) ?? `${HOTNEWS_API_BASE_URL}/?platform=${encodeURIComponent(key)}`;
         try {
-            const res = await fetch(`${HOTNEWS_API_BASE_URL}/?platform=${encodeURIComponent(p)}`, {
-                headers: { 'Accept': 'application/json' },
+            const res = await fetch(endpoint, {
+                headers: { Accept: 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer',
+                signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(7000) : undefined,
             });
-            if (!res.ok) {
-                console.warn(`[hot_news] ${label}(${p}) HTTP ${res.status}`);
-                return [];
-            }
-            const data = await readJson(res);
-            const items: any[] = Array.isArray(data?.data) ? data.data : [];
-            const picked = items
-                .filter(it => it && it.title)
-                .slice(0, perPlatform)
-                .map(it => {
-                    const rawDesc = typeof it.desc === 'string'
-                        ? it.desc
-                        : typeof it.content === 'string' ? it.content : '';
-                    const desc = rawDesc.replace(/\s+/g, ' ').trim();
-                    const normalizedDesc = desc && desc !== String(it.title).trim() ? desc : undefined;
-                    return { title: String(it.title), source: label, url: it.url, desc: normalizedDesc };
-                });
-            const withDesc = picked.filter(x => x.desc).length;
-            console.log(`[hot_news] ${label}(${p}) ✓ 取 ${picked.length}/${items.length} 条（含简介 ${withDesc} 条）`);
-            return picked;
-        } catch (e: any) {
-            console.warn(`[hot_news] ${label}(${p}) ✗ 拉取失败（多半是 CORS / 网络）:`, e?.message || e);
+            if (!res.ok) return [];
+            return newsRows(await readJson(res), key, perPlatform);
+        } catch {
             return [];
         }
     }));

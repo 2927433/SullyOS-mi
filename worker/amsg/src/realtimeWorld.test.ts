@@ -43,11 +43,13 @@ const hotNewsSnapshot = (id: string, platforms: string[], titles: string[], fetc
 });
 
 const run = (args: {
+    charId?: string;
     toolConfig: AmsgToolConfig;
     timeAwarenessEnabled?: boolean;
     globalRows?: Array<{ key: string; value: string }>;
     writeState?: any;
 }) => buildRealtimeWorldBlock({
+    charId: args.charId,
     toolConfig: args.toolConfig,
     timeAwarenessEnabled: args.timeAwarenessEnabled ?? true,
     tzId: TZ,
@@ -172,6 +174,16 @@ describe('天气快照', () => {
 });
 
 describe('热榜快照', () => {
+    it('指定角色时仅为选中角色注入真实热点', async () => {
+        const args = {
+            toolConfig: cfg({newsEnabled:true,newsPlatforms:['weibo'],newsAudience:['current']}),
+            globalRows:[hotNewsSnapshot('2026-12-25#3',['weibo'],['角色限定现实话题'])],
+        };
+        expect(await run({...args,charId:'current'})).toContain('角色限定现实话题');
+        expect(await run({...args,charId:'other'})).not.toContain('角色限定现实话题');
+        expect(await run(args)).not.toContain('角色限定现实话题');
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
     it('同时段同平台 → 复用，不发请求', async () => {
         const out = await run({
             toolConfig: cfg({ newsEnabled: true, newsPlatforms: ['weibo'] }),
@@ -197,6 +209,16 @@ describe('热榜快照', () => {
         expect(out).toContain('新的热搜');
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(writeState.mock.calls[0][1][0].key).toBe(AMSG_HOTNEWS_SNAPSHOT_KEY);
+    });
+
+    it('换成国际热榜且拉取失败，不把原平台的缓存给角色', async () => {
+        const out = await run({
+            toolConfig: cfg({ newsEnabled: true, newsPlatforms: ['bluesky'] }),
+            globalRows: [hotNewsSnapshot('2026-12-25#2', ['weibo'], ['前一个平台的热搜'])],
+        });
+        expect(out).not.toContain('前一个平台的热搜');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0][0]).toContain('public.api.bsky.app/');
     });
 
     it('拉不到 → 退回上个时段的，不留空段', async () => {

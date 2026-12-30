@@ -11914,6 +11914,10 @@ var checkSpecialDates = (tz, nowMs) => {
   return special;
 };
 var HOTNEWS_API_BASE_URL = "https://news.orz.ai/api/v1/dailynews";
+function canSeeHotNews(config, charId) {
+  const audience = config.newsAudience;
+  return config.newsEnabled === true && (audience === void 0 || !!charId && Array.isArray(audience) && audience.includes(charId));
+}
 var HOTNEWS_PLATFORM_LABELS = {
   baidu: "\u767E\u5EA6",
   sspai: "\u5C11\u6570\u6D3E",
@@ -11936,35 +11940,66 @@ var HOTNEWS_PLATFORM_LABELS = {
   eastmoney: "\u4E1C\u65B9\u8D22\u5BCC",
   xueqiu: "\u96EA\u7403",
   cls: "\u8D22\u8054\u793E",
-  tenxunwang: "\u817E\u8BAF\u7F51"
+  tenxunwang: "\u817E\u8BAF\u7F51",
+  bluesky: "Bluesky",
+  mastodon: "Mastodon",
+  devto: "DEV"
 };
 var DEFAULT_HOTNEWS_PLATFORMS = ["weibo", "zhihu", "baidu", "bilibili", "douyin"];
 var resolveHotNewsPlatforms = (platforms) => platforms && platforms.length > 0 ? platforms : DEFAULT_HOTNEWS_PLATFORMS;
+var publicFeeds = /* @__PURE__ */ new Map([
+  ["bluesky", "https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=12"],
+  ["mastodon", "https://mastodon.social/api/v1/trends/links?limit=12"],
+  ["devto", "https://dev.to/api/articles?top=1&per_page=12"],
+  ["stackoverflow", "https://api.stackexchange.com/2.3/questions?pagesize=12&order=desc&sort=hot&site=stackoverflow"]
+]);
+var newsRecord = (raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+function newsLink(raw, key) {
+  if (typeof raw !== "string" || raw.length > 2048) return;
+  try {
+    const link = key === "bluesky" ? new URL(raw, "https://bsky.app") : new URL(raw);
+    if (!/^https?:$/.test(link.protocol) || link.username || link.password) return;
+    if (key === "bluesky" && link.origin !== "https://bsky.app") return;
+    return link.href;
+  } catch {
+    return;
+  }
+}
+function publicText(raw, max) {
+  if (typeof raw !== "string") return "";
+  const text2 = raw.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  return /\[\[|<\s*\/?(?:script|system|assistant|tool)\b/i.test(text2) ? "" : text2.slice(0, max);
+}
+function newsRows(data, key, limit) {
+  const payload = newsRecord(data);
+  const rows = key === "bluesky" ? payload.topics : key === "stackoverflow" ? payload.items : publicFeeds.has(key) ? data : payload.data;
+  if (!Array.isArray(rows)) return [];
+  const source = HOTNEWS_PLATFORM_LABELS[key] || key;
+  const selected = [];
+  for (const row of rows) {
+    if (selected.length >= limit) break;
+    const it = newsRecord(row);
+    const title = publicText(key === "bluesky" ? it.displayName || it.topic : it.title, 200);
+    if (!title) continue;
+    const desc = publicText(publicFeeds.has(key) ? it.description : it.desc ?? it.content, 200);
+    selected.push({ title, source, url: newsLink(it.link ?? it.url, key), desc: desc && desc !== title ? desc : void 0 });
+  }
+  return selected;
+}
 var fetchHotNews = async (platforms, perPlatform = 12, total = 240) => {
-  const list = resolveHotNewsPlatforms(platforms);
-  const perPlatformResults = await Promise.all(list.map(async (p) => {
-    const label = HOTNEWS_PLATFORM_LABELS[p] || p;
+  const list = [...new Set(resolveHotNewsPlatforms(platforms))];
+  const perPlatformResults = await Promise.all(list.map(async (key) => {
+    const endpoint = publicFeeds.get(key) ?? `${HOTNEWS_API_BASE_URL}/?platform=${encodeURIComponent(key)}`;
     try {
-      const res = await fetch(`${HOTNEWS_API_BASE_URL}/?platform=${encodeURIComponent(p)}`, {
-        headers: { "Accept": "application/json" }
+      const res = await fetch(endpoint, {
+        headers: { Accept: "application/json" },
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(7e3) : void 0
       });
-      if (!res.ok) {
-        console.warn(`[hot_news] ${label}(${p}) HTTP ${res.status}`);
-        return [];
-      }
-      const data = await readJson(res);
-      const items = Array.isArray(data?.data) ? data.data : [];
-      const picked = items.filter((it) => it && it.title).slice(0, perPlatform).map((it) => {
-        const rawDesc = typeof it.desc === "string" ? it.desc : typeof it.content === "string" ? it.content : "";
-        const desc = rawDesc.replace(/\s+/g, " ").trim();
-        const normalizedDesc = desc && desc !== String(it.title).trim() ? desc : void 0;
-        return { title: String(it.title), source: label, url: it.url, desc: normalizedDesc };
-      });
-      const withDesc = picked.filter((x) => x.desc).length;
-      console.log(`[hot_news] ${label}(${p}) \u2713 \u53D6 ${picked.length}/${items.length} \u6761\uFF08\u542B\u7B80\u4ECB ${withDesc} \u6761\uFF09`);
-      return picked;
-    } catch (e) {
-      console.warn(`[hot_news] ${label}(${p}) \u2717 \u62C9\u53D6\u5931\u8D25\uFF08\u591A\u534A\u662F CORS / \u7F51\u7EDC\uFF09:`, e?.message || e);
+      if (!res.ok) return [];
+      return newsRows(await readJson(res), key, perPlatform);
+    } catch {
       return [];
     }
   }));
@@ -12497,7 +12532,7 @@ var loadHotNews = async (cfg, nowMs, globalRows, pendingWrites) => {
     });
     return fresh;
   }
-  if (snap && snap.items.length > 0 && nowMs - snap.fetchedAt <= HOTNEWS_FALLBACK_MAX_AGE_MS) {
+  if (snap && snap.items.length > 0 && sameHotNewsPlatforms(snap.platforms, platforms) && nowMs - snap.fetchedAt <= HOTNEWS_FALLBACK_MAX_AGE_MS) {
     console.warn("[amsg:world] \u70ED\u699C\u62C9\u53D6\u5931\u8D25\uFF0C\u5148\u7528\u4E0A\u4E2A\u65F6\u6BB5\u7684", { was: snap.id, want: slot.id });
     return snap.items;
   }
@@ -12522,14 +12557,15 @@ var buildUserHolidayBlock = async (args) => {
 var buildRealtimeWorldBlock = async (args) => {
   const { toolConfig: cfg, nowMs, globalRows } = args;
   const specialDates = args.timeAwarenessEnabled ? checkSpecialDates(args.tzId, nowMs) : [];
-  if (!cfg.weatherEnabled && !cfg.newsEnabled) {
+  const newsVisible = canSeeHotNews(cfg, args.charId);
+  if (!cfg.weatherEnabled && !newsVisible) {
     return renderRealtimeWorldBlock({ specialDates });
   }
   const pendingWrites = [];
   const [weather, news] = await withBudget(
     Promise.all([
       cfg.weatherEnabled ? loadWeather(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve(null),
-      cfg.newsEnabled ? loadHotNews(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve([])
+      newsVisible ? loadHotNews(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve([])
     ]),
     FETCH_BUDGET_MS,
     [null, []],
@@ -18544,6 +18580,7 @@ var amsgHooks = {
     const taskListBlock = baseTaskListBlock && canManageTasks ? `${baseTaskListBlock}
 \uFF08\u6E05\u5355\u91CC\u7684\u4EFB\u52A1\u5F52\u4F60\u7BA1\uFF1A\u60C5\u51B5\u53D8\u4E86\u4E0D\u8BE5\u54CD\u7684\u53EF\u4EE5\u7528 cancel_active_message \u53D6\u6D88\uFF0C\u53EA\u662F\u8981\u6362\u65F6\u95F4\u7684\u7528 renew_active_message \u6539\u671F\uFF0Ctask_id \u5C31\u662F\u6E05\u5355\u91CC\u7684\u77ED id\u3002\uFF09` : baseTaskListBlock;
     const worldArgs = {
+      charId,
       toolConfig,
       userName: pack.targetName,
       timeAwarenessEnabled: toolPack.timeAwarenessEnabled,

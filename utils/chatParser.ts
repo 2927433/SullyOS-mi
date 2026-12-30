@@ -412,27 +412,40 @@ export const ChatParser = {
                 let url: string | undefined;
                 let desc: string | undefined;
                 try {
-                    const snap = await replyStep(async () => DB.getLatestHotNewsSnapshot());
-                    const items = snap?.items || [];
-                    // 先精确匹配。模糊匹配只在**唯一命中**时才用：本地这份快照和角色当时看到的
-                    // 那份常常不是同一刻，热搜里相似标题成堆（同一件事好几条），挑错一条就是卡片
-                    // 标题说 A、点进去是 B。宁可不挂链接——无链接的卡片本来就是既有形态。
-                    let hit = items.find(it => it.title === title);
-                    if (!hit && title) {
-                        const fuzzy = items.filter(it => it.title.includes(title) || title.includes(it.title));
-                        if (fuzzy.length === 1) {
-                            hit = fuzzy[0];
-                        } else if (fuzzy.length > 1) {
-                            console.warn(
-                                '[NewsCard] 本地热搜里有多条标题对得上，这张卡不挂链接:',
-                                { title, matched: fuzzy.map(it => it.title) },
-                            );
+                    if (source.startsWith('虚构')) {
+                        // Never resolve an in-world headline against the real-world fallback.
+                        const requested = title;
+                        title = '';
+                        const card = await replyStep(async () =>
+                            (await import('./worldPressStore')).findPressCard(charId, requested));
+                        if (card) {
+                            source = '虚构·世界报';
+                            title = card.title;
+                            desc = card.body;
                         }
-                    }
-                    if (hit) {
-                        url = hit.url;
-                        desc = hit.desc;
-                        if (!source && hit.source) source = hit.source;
+                    } else {
+                        const snap = await replyStep(async () => DB.getLatestHotNewsSnapshot());
+                        const items = snap?.items || [];
+                        // 先精确匹配。模糊匹配只在**唯一命中**时才用：本地这份快照和角色当时看到的
+                        // 那份常常不是同一刻，热搜里相似标题成堆（同一件事好几条），挑错一条就是卡片
+                        // 标题说 A、点进去是 B。宁可不挂链接——无链接的卡片本来就是既有形态。
+                        let hit = items.find(it => it.title === title);
+                        if (!hit && title) {
+                            const fuzzy = items.filter(it => it.title.includes(title) || title.includes(it.title));
+                            if (fuzzy.length === 1) {
+                                hit = fuzzy[0];
+                            } else if (fuzzy.length > 1) {
+                                console.warn(
+                                    '[NewsCard] 本地热搜里有多条标题对得上，这张卡不挂链接:',
+                                    { title, matched: fuzzy.map(it => it.title) },
+                                );
+                            }
+                        }
+                        if (hit) {
+                            url = hit.url;
+                            desc = hit.desc;
+                            if (!source && hit.source) source = hit.source;
+                        }
                     }
                 } catch { replyRun?.check(); /* 补不到就算了 */ }
 

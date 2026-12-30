@@ -8,6 +8,7 @@ import { mealClock, readMealWindows } from './meals';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isScheduleFeatureOn } from './scheduleFeature';
 import { getCurrentScheduleSlotIndex, getScheduleWallClock } from './scheduleTime';
+import { publicNewsRule, socialPress } from './socialPress';
 import { selectSparkFriends } from './sparkAudience';
 import { citedPages, researchLore, researchPrompt, researchSources } from './sparkResearch';
 import { searchSparkSources, sparkSearchQuery } from './sparkSearch';
@@ -195,10 +196,10 @@ export async function extractSparkFriends(args: Source & {
 
 // Only outgoing references can be used as authors or reply targets. Neither
 // account ownership for anonymous readers nor private IDs travel over the wire.
-function publicScope(source: Source, data: SparkData, now: Date, target?: string) {
+function publicScope(source: Source, data: SparkData, now: Date, target?: string, exclusions?: (value: string) => boolean) {
     const { char, user } = source;
     const { config, secret } = data;
-    const materials = sparkMaterials(char,user,config);
+    const materials = sparkMaterials(char,user,config,false,exclusions);
     const {blocked} = materials;
     const clue = (v?:string, max=60) => v && !blocked(v) ? v.trim().slice(0,max) : undefined;
     // Pausing the account preserves history locally, but removes its author ref,
@@ -534,20 +535,24 @@ export async function refreshSpark(args: Request): Promise<number> {
         const { config } = data;
         if (cancelled() || (automatic && config.mode !== trigger)) return 0;
         const now = new Date();
-        const scope = publicScope(args, data, now, reply ? postId : undefined);
+        const press = reply ? undefined : await socialPress(char.id, 'ins', config);
+        const scope = publicScope(args, data, now, reply ? postId : undefined, press?.blocked);
         if (reply && !scope.targets.size) return 0;
         const api = resolveApi(presets, config.presetId);
         const current = async () => {
             const live = await readSparkConfig(char.id);
             return live?.revision === config.revision && live.mode === config.mode && live.presetId === config.presetId
-                && await stillCurrent(args, config.presetId, api) && !cancelled();
+                && (!press || await press.current()) && await stillCurrent(args, config.presetId, api) && !cancelled();
         };
         const hints = await lifeHints(args, now, scope.materials.blocked);
         const published = scope.public.recent.flatMap(p => [p.content, ...p.comments.map(c=>c.content)]);
         scope.unpublished = [hints.activity,...hints.goals,...hints.foods,hints.music]
             .filter((s):s is string => !!s && s.length >= 5 && !published.some(t=>t?.includes(s)));
-        const task = JSON.stringify({ ...scope.public, hints:reply ? mealClock(char,now) : hints });
-        const messages = scope.materials.messages(task, instructions(scope, reply));
+        const feed = { ...scope.public, hints:reply ? mealClock(char,now) : hints };
+        const task = { role:'user', content:JSON.stringify(feed) };
+        const messages = scope.materials.messages(task, instructions(scope, reply) + (press ? '\n' + publicNewsRule : ''));
+        // Headlines must not activate keyword books or change friend selection.
+        if (press) task.content = JSON.stringify({ ...feed, publicNews:press.publicNews });
         if (!await current()) return 0;
         let claimed = false;
         await DB.mutateAsset(ledger(char.id), previous => {

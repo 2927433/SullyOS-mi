@@ -1,3 +1,4 @@
+import { canSeeHotNews } from './realtimeWorldCore';
 import { diagnosticError } from './logPrivacy';
 import {secretNoteContext} from './secretNote';
 import { sparkShareContext } from './sparkShare';
@@ -353,7 +354,9 @@ export const ChatPrompts = {
         // 记忆宫殿检索结果现在从 char.memoryPalaceInjection 读取。
         // deferVolatile：时间/宫殿召回/情绪 buff 三块不进 stable，由下面的 volatileState 承接。
         const coreT0 = performance.now();
-        const config = realtimeConfig || defaultRealtimeConfig;
+        const baseConfig = realtimeConfig || defaultRealtimeConfig;
+        const config = baseConfig.newsEnabled && !canSeeHotNews(baseConfig, char.id)
+            ? {...baseConfig, newsEnabled: false} : baseConfig;
         if (!forFirePack && !timelyByWorker && char.timeAwarenessEnabled !== false && config.userHolidays?.enabled) {
             await RealtimeContextManager.getUserHoliday(config, userProfile.name);
         }

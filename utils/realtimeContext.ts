@@ -62,6 +62,7 @@ export interface RealtimeConfig {
     // 新闻配置
     newsEnabled: boolean;
     newsApiKey?: string;    // 可选，Brave Search 回落源用
+    newsAudience?: string[];
     newsPlatforms?: string[]; // hot_news 热榜平台 key（默认主源，免鉴权），留空用内置默认
 
     // Notion 配置
@@ -161,28 +162,9 @@ export const RealtimeContextManager = {
 
     DEFAULT_HOTNEWS_PLATFORMS,
 
-    /**
-     * 使用 hot_news（news.orz.ai）获取中文多平台热榜。
-     * 免鉴权、半小时刷新。浏览器端优先直连；若被 CORS 拦截则本调用返回 []，
-     * 由 fetchNews 自然回落到 Brave / Hacker News。
-     */
-    fetchHotNews: async (platforms?: string[], perPlatform = 12, total = 240): Promise<NewsItem[]> => {
-        const list = resolveHotNewsPlatforms(platforms);
-        const final = await fetchHotNewsCore(list, perPlatform, total);
-
-        // ── F12 探针：看角色这次到底召回了哪些热点 ──
-        try {
-            console.groupCollapsed(`%c[hot_news] 召回 ${final.length} 条 · 平台[${list.join(', ')}]`, 'color:#2563eb;font-weight:bold');
-            if (final.length > 0 && typeof console.table === 'function') {
-                console.table(final.map((n, i) => ({ '#': i + 1, 平台: n.source, 标题: n.title, 链接: n.url || '' })));
-            } else if (final.length === 0) {
-                console.warn('[hot_news] 一条都没召回 → fetchNews 将回落到 Brave / Hacker News');
-            }
-            console.groupEnd();
-        } catch { /* 探针挂了也不影响主流程 */ }
-
-        return final;
-    },
+    /** 从选择的平台读取公开热榜，仅在全部不可用时由 fetchNews 尝试备用来源。 */
+    fetchHotNews: async (platforms?: string[], perPlatform = 12, total = 240): Promise<NewsItem[]> =>
+        fetchHotNewsCore(platforms, perPlatform, total),
 
     // 一天分 6 段（每 4 小时）：0-4 凌晨 / 4-8 清晨 / 8-12 上午 / 12-16 午后 / 16-20 傍晚 / 20-24 夜间。
     getHotNewsSlot: (d: Date = new Date()) => getHotNewsSlotCore({ now: d }),
@@ -210,7 +192,8 @@ export const RealtimeContextManager = {
         } catch { /* 读快照失败就当没有，继续去拉 */ }
 
         // 2. in-flight 锁：本时段已有在飞请求就复用
-        const inflight = RealtimeContextManager._hotNewsInFlight.get(id);
+        const requestKey = JSON.stringify([id, [...platforms].sort()]);
+        const inflight = RealtimeContextManager._hotNewsInFlight.get(requestKey);
         if (inflight) return inflight;
 
         const job = (async (): Promise<NewsItem[]> => {
@@ -226,7 +209,7 @@ export const RealtimeContextManager = {
             // 拉取失败 → 退回最近一次快照（不写本时段，下条消息会再试）
             try {
                 const latest = await DB.getLatestHotNewsSnapshot();
-                if (latest && latest.items?.length > 0) {
+                if (latest && latest.items?.length > 0 && sameHotNewsPlatforms(latest.platforms, platforms)) {
                     console.warn(`[hot_news] ${label}拉取失败，复用最近快照（${latest.date} ${latest.slotLabel}，${latest.items.length} 条）`);
                     return latest.items;
                 }
@@ -234,11 +217,11 @@ export const RealtimeContextManager = {
             return [];
         })();
 
-        RealtimeContextManager._hotNewsInFlight.set(id, job);
+        RealtimeContextManager._hotNewsInFlight.set(requestKey, job);
         try {
             return await job;
         } finally {
-            RealtimeContextManager._hotNewsInFlight.delete(id);
+            RealtimeContextManager._hotNewsInFlight.delete(requestKey);
         }
     },
 

@@ -1,0 +1,46 @@
+.press-abroad {
+  color: #192f42;
+  background: #fbf7ee;
+  text-align: left;
+  margin: 16px 0 12px;
+  border-top: 3px double #192f42;
+  border-bottom: 1px solid #192f42;
+  font-size: 13px;
+  line-height: 1.55;
+  min-width: 0;
+}
+.press-abroad header, .press-abroad__row > div:first-child, .press-abroad__row a, .press-abroad__row button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.press-abroad header, .press-abroad__row > div:first-child {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+.press-abroad header { padding-block: 11px; }
+.press-abroad strong { font: bold 17px/1.25 Georgia, 'Songti SC', serif; }
+.press-abroad header small { font: 11px Georgia, serif; color: #a83f34; letter-spacing: .16em; }
+.press-abroad__row, .press-abroad li { border-top: 1px solid #192f422e; }
+.press-abroad__row a, .press-abroad__row button { min-height: 44px; color: inherit; text-decoration: none; }
+.press-abroad__row > div:first-child > a { flex: 1 0 auto; }
+.press-abroad__row > div:first-child > a span { font-size: 12px; color: #596679; }
+.press-abroad .press-abroad__row button { font-size: 12px; color: #a83f34; border: 0; background: transparent; padding: 0 2px; cursor: pointer; }
+.press-abroad__row button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.press-abroad__panel { padding: 2px 2px 12px; }
+.press-abroad__panel p, .press-abroad__panel small { display: block; color: #596679; font-size: 12px; }
+.press-abroad__panel p[role="status"] { color: #a83f34; margin-top: 6px; }
+.press-abroad__panel fieldset { min-inline-size: 0; border: 0; margin: 0; padding: 10px 0 0; display: grid; gap: 8px; }
+.press-abroad__panel label { display: block; min-width: 0; font-weight: 600; }
+.press-abroad__panel input {
+  display: block; width: 100%; min-width: 0; box-sizing: border-box;
+  color: #192f42; background: #fffdf8; border: 1px solid #192f4247; border-radius: 4px;
+  padding: 8px 10px; margin-top: 4px; font-size: 16px; font-weight: 400;
+}
+.press-abroad .press-abroad__panel button { color: #fbf7ee; background: #192f42; justify-content: center; border-radius: 4px; font-size: 14px; }
+.press-abroad__panel button:disabled { opacity: .65; cursor: wait; }
+.press-abroad__panel ol { padding: 0; margin: 10px 0 0; list-style: none; }
+.press-abroad__panel a { padding-block: 8px; align-items: baseline; gap: 10px; }
+.press-abroad__panel a span:first-child { font-family: Georgia, serif; color: #a83f34; }
+.press-abroad__panel a span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }

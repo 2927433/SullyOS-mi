@@ -12,6 +12,7 @@ import {
     commentOnMoment, deleteMoment, listMoments, MINE, publishMoment, saveMomentSettings, type MomentSettings,
 } from './moments';
 import { momentAutoDue, refreshMoments } from './momentsEngine';
+import { defaultPress, publishEdition, readNewsroom, savePressConfig } from './worldPressStore';
 
 vi.mock('../context/OSContext', () => ({ useOS: () => os }));
 const char = {
@@ -48,6 +49,9 @@ beforeEach(async () => {
     await DB.saveCharacter(other);
     await DB.deleteAsset('moments:last-run:' + char.id);
     await DB.deleteAsset('moments:last-run:' + other.id);
+    await DB.deleteAsset('spark:v2:config:' + char.id);
+    await DB.deleteAsset('world-press:v1:' + char.id);
+    await DB.deleteAsset('world-press:v1:' + other.id);
     for (const row of await listMoments()) await deleteMoment(row.id);
     await select('manual');
 });
@@ -55,6 +59,54 @@ beforeEach(async () => {
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+async function newspaper(id: string, title: string) {
+    const {revision} = await savePressConfig(await readNewsroom(id), {
+        ...defaultPress, enabled:true, apiId:'newspaper', world:'沿海小城', moments:true, secrets:'芦苇塔',
+    });
+    return publishEdition({charId:id, revision, articles:[
+        {section:'城事', title, body:'报纸正文不传入', comments:['读者评论不传入']},
+    ]});
+}
+
+it('keeps linked news scoped to its own circle and screens prompts and posts against its exclusions', async () => {
+    const owner = {...char,systemPrompt:'独立插画师\n白天在白塔工作',mountedWorldbooks:[
+        {id:'key',title:'本地剧情',content:'另一个时间线的剧情',key:['美术展'],constant:false},
+        {id:'book',title:'周末',content:'芦苇塔就在家附近。\n公园在江边。'},
+    ]};
+    await DB.saveCharacter(owner);
+    await DB.saveAssetRaw('spark:v2:config:' + char.id, {scopeId:char.id,revision:'1',world:{secrets:'白塔'}});
+    await newspaper(char.id,'滨江美术展开幕');
+    await newspaper(other.id,'隔壁世界');
+    network.mockImplementationOnce(async () => response({posts:[
+        {author:'A1', text:'周末想去看看', comments:[{author:'A2',text:'约在白塔'}]},
+        {author:'A2', text:'芦苇塔要拆了'},
+    ]}));
+    await refreshMoments({char:owner,user,presets,trigger:'manual'});
+    expect(network).toHaveBeenCalledTimes(1);
+    const raw = String(network.mock.calls[0][1]?.body);
+    expect(JSON.parse(JSON.parse(raw).messages.at(-1).content).publicNews).toEqual(['滨江美术展开幕']);
+    expect(raw).toContain('公园在江边');
+    for (const text of ['另一个时间线的剧情','隔壁世界','白塔','芦苇塔','报纸正文','读者评论']) expect(raw).not.toContain(text);
+    const posts = await listMoments();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({text:'周末想去看看',comments:[]});
+    await refreshMoments({char:owner,user,presets,trigger:'reply',postId:posts[0].id});
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(network.mock.calls[1][1]?.body).not.toContain('publicNews');
+});
+
+it('discards linked moments if ins adds an exclusion during a request', async () => {
+    await newspaper(char.id, '春日展览');
+    network.mockImplementationOnce(async () => {
+        await DB.saveAssetRaw('spark:v2:config:' + char.id, {scopeId:char.id,revision:'2',world:{secrets:'看展'}});
+        return response({posts:[{author:'A1',text:'好想看展'}]});
+    });
+    expect(await run()).toBe(0);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][1]?.body).toContain('春日展览');
+    expect(await listMoments()).toHaveLength(0);
 });
 
 it('uses one preset call with scoped references, current character time and no raw private chat, media, or other circles', async () => {

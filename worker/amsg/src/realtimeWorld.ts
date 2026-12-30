@@ -12,6 +12,7 @@
  */
 
 import {
+  canSeeHotNews,
   checkSpecialDates,
   fetchHotNews,
   fetchWeatherWithFallback,
@@ -176,7 +177,8 @@ const loadHotNews = async (
   }
   // 一条都没拉到：用上个时段的顶一下，且不写快照，下次触发重试。
   // 隔天的旧闻不顶——那时候「最近发生的事」已经不是最近了。
-  if (snap && snap.items.length > 0 && nowMs - snap.fetchedAt <= HOTNEWS_FALLBACK_MAX_AGE_MS) {
+  if (snap && snap.items.length > 0 && sameHotNewsPlatforms(snap.platforms, platforms)
+    && nowMs - snap.fetchedAt <= HOTNEWS_FALLBACK_MAX_AGE_MS) {
     console.warn('[amsg:world] 热榜拉取失败，先用上个时段的', { was: snap.id, want: slot.id });
     return snap.items;
   }
@@ -193,6 +195,7 @@ const loadHotNews = async (
  * 两边都出就是一份提示词两个钟。
  */
 type RealtimeWorldArgs = {
+  charId?: string;
   userName?: string;
   toolConfig: AmsgToolConfig;
   /** 角色的时间感知开关（tool_pack 带上来的）：关掉就连今日节日一起不给。 */
@@ -221,7 +224,8 @@ export const buildRealtimeWorldBlock = async (args: RealtimeWorldArgs): Promise<
   const { toolConfig: cfg, nowMs, globalRows } = args;
 
   const specialDates = args.timeAwarenessEnabled ? checkSpecialDates(args.tzId, nowMs) : [];
-  if (!cfg.weatherEnabled && !cfg.newsEnabled) {
+  const newsVisible = canSeeHotNews(cfg, args.charId);
+  if (!cfg.weatherEnabled && !newsVisible) {
     // 天气热搜都没开，只剩节日：有就单说一句，没有就整段不要。
     return renderRealtimeWorldBlock({ specialDates });
   }
@@ -230,7 +234,7 @@ export const buildRealtimeWorldBlock = async (args: RealtimeWorldArgs): Promise<
   const [weather, news] = await withBudget(
     Promise.all([
       cfg.weatherEnabled ? loadWeather(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve(null),
-      cfg.newsEnabled ? loadHotNews(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve([] as NewsItem[]),
+      newsVisible ? loadHotNews(cfg, nowMs, globalRows, pendingWrites) : Promise.resolve([] as NewsItem[]),
     ]),
     FETCH_BUDGET_MS,
     [null, [] as NewsItem[]] as [WeatherData | null, NewsItem[]],

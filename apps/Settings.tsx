@@ -74,7 +74,7 @@ import {
     type FirecrawlCreditUsage,
 } from '../utils/firecrawl';
 
-// hot_news（news.orz.ai）可选热榜平台。key 必须与 API 的 ?platform= 完全一致。
+// 与前台和 Worker 共用的热榜来源。保留原有选项顺序。
 const HOTNEWS_PLATFORM_OPTIONS: { key: string; label: string }[] = [
     { key: 'weibo', label: '微博' },
     { key: 'zhihu', label: '知乎' },
@@ -89,6 +89,7 @@ const HOTNEWS_PLATFORM_OPTIONS: { key: string; label: string }[] = [
     { key: 'juejin', label: '掘金' },
     { key: 'sspai', label: '少数派' },
     { key: 'vtex', label: 'V2EX' },
+    ...['bluesky', 'mastodon', 'devto', 'stackoverflow'].map(key => ({ key, label: RealtimeContextManager.HOTNEWS_PLATFORM_LABELS[key] })),
     { key: 'github', label: 'GitHub' },
     { key: 'hackernews', label: 'Hacker News' },
     { key: 'sina_finance', label: '新浪财经' },
@@ -4200,7 +4201,7 @@ const Settings: React.FC = () => {
                   </div>
                   {rtNewsEnabled && (
                       <div className="space-y-2">
-                          <p className="text-xs text-blue-600/70">默认主源：中文多平台热榜（免鉴权，聊天时角色会自动捕捉热点）。选择要关注的平台：</p>
+                          <p className="text-xs text-blue-600/70">选择现实热榜来源。国际来源保留原文，Bluesky、Mastodon、DEV 和 Stack Overflow 可直接读取公开热榜，无需填写密钥。</p>
                           <div className="flex flex-wrap gap-1.5">
                               {HOTNEWS_PLATFORM_OPTIONS.map(p => {
                                   const active = rtNewsPlatforms.includes(p.key);
@@ -4217,7 +4218,7 @@ const Settings: React.FC = () => {
                               })}
                           </div>
                           {rtNewsPlatforms.length === 0 && (
-                              <p className="text-[10px] text-rose-500/80">未选任何平台时会回落到 Brave / Hacker News。</p>
+                              <p className="text-[10px] text-rose-500/80">未选择平台时使用默认的微博、知乎、百度、B站和抖音。</p>
                           )}
                           <details className="border-t border-blue-200/50 pt-2 mt-1 group">
                               <summary className="text-[10px] font-bold text-slate-400 uppercase cursor-pointer select-none list-none flex items-center gap-1.5">

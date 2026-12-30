@@ -10,6 +10,7 @@ import {
     type MomentActivity, type MomentActor, type MomentPost,
 } from './moments';
 import { extractContent, safeFetchJson } from './safeApi';
+import { publicNewsRule, socialPress } from './socialPress';
 import { hasSocialTranslation, isSocialChinese, needsSocialTranslation } from './sparkTranslations';
 import { sparkPrivacy } from './sparkWorld';
 import { isScheduleFeatureOn } from './scheduleFeature';
@@ -147,21 +148,27 @@ const rules = [
     '沿用各自的语言。posts、comments、interactions 每条外文 text 都在同一对象另附 translation（自然的简体中文，保留语气，不解释身份）。中文不附译文。不能同时给出译文时直接用中文。',
 ].join('\n');
 
-function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<ReturnType<typeof lifeHints>>) {
+type SocialPress = Awaited<ReturnType<typeof socialPress>>;
+
+function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<ReturnType<typeof lifeHints>>, press: SocialPress) {
     const { char, user, trigger } = args;
-    const history: ContextMessage[] = [{
-        role: 'user',
-        content: JSON.stringify({ ...scope.data, hints }),
-    }];
+    // Apply this world's exclusions locally. Never send a list of secrets.
+    const clean = (value = '') => press ? value.split(/\r?\n/).filter(line => !press.blocked(line)).join('\n') : value;
+    const feed = { ...scope.data, hints };
+    const task = { role: 'user', content: JSON.stringify(feed, press?.filter) };
+    const books = char.mountedWorldbooks || [];
+    const charName = press ? clean(char.name) || '角色' : char.name;
+    const userName = press ? clean(user.name) || '机主' : user.name;
     // Custom multi-speaker layout keeps the worldbook pipeline but excludes
     // the private chat prompt's calendar, full memories and personal archives.
-    return ContextBuilder.buildWorldbookRequest<ContextMessage>({
-        books: char.mountedWorldbooks || [], charName: char.name, userName: user.name, history,
+    const request = ContextBuilder.buildWorldbookRequest<ContextMessage>({
+        books: press ? books.map(b => ({ ...b, title: clean(b.title), category: clean(b.category), content: clean(b.content) })) : books,
+        charName, userName, history: [task],
         render: ({ before, after }, messages) => [{
             role: 'system',
             content: [
-                before, char.name, expandWorldbookMacros(char.systemPrompt || '', char.name, user.name),
-                char.worldview, after, rules,
+                before, charName, expandWorldbookMacros(clean(char.systemPrompt), charName, userName),
+                clean(char.worldview), after, rules, press ? publicNewsRule : '',
                 scope.pictures ? '新动态可以附 photoType（selfie 自拍、food 美食、scenery 风景、object 物品）和 prompt（英文画面提示词，只写本条可见主体与光线，勿写姓名、隐私、账号或水印）。自拍仅指发布者本人出镜，其他类别不画人物。' : '',
                 scope.translations.size ? '另为指定原文补译，顶层附 translations 字段 ' +
                     JSON.stringify(Object.fromEntries([...scope.translations.keys()].map(key => [key,'中文译文']))) + '，无新互动也保留。' : '',
@@ -169,6 +176,9 @@ function requestMessages(args: RefreshArgs, scope: Circle, hints: Awaited<Return
             ].filter(Boolean).join('\n'),
         }, ...messages],
     });
+    // Add titles after keyword matching, without another worldbook scan.
+    if (press) task.content = JSON.stringify({ ...feed, publicNews: press.publicNews }, press.filter);
+    return request;
 }
 
 type ObjectRow = Record<string, unknown>;
@@ -187,9 +197,12 @@ function translated(text: string, raw: unknown) {
     }
 }
 
-function parseActivity(raw: string, scope: Circle, replyOnly: boolean): MomentActivity {
+function parseActivity(raw: string, scope: Circle, replyOnly: boolean, press: SocialPress): MomentActivity {
     let body: unknown;
-    try { body = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, '')); }
+    try {
+        // Filter decoded values, including translations, comments and photo prompts.
+        body = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/gi, ''), press?.filter);
+    }
     catch { /* Report only the invalid format, never echo raw model output. */ }
     if (!object(body) || (!Array.isArray(body.posts) && !Array.isArray(body.interactions)
         && !(scope.translations.size && object(body.translations)))) {
@@ -257,14 +270,15 @@ export async function refreshMoments(args: RefreshArgs): Promise<number> {
         const scope = circle(char, actors, posts, !replyOnly && settings.pictures === 'tap', replyOnly ? postId : undefined);
         if (!scope.byRef.size || (replyOnly && !scope.targets.size)) return 0;
         const api = resolveApi(presets, settings.presetId);
-        const messages = requestMessages(args, scope, await lifeHints(char, user, new Date()));
+        const press = replyOnly ? undefined : await socialPress(char.id, 'moments');
+        const messages = requestMessages(args, scope, await lifeHints(char, user, new Date()), press);
         const directory = JSON.stringify(char.sparkFriends);
         const current = async () => {
             const [live, saved] = await Promise.all([readMomentSettings(char.id), DB.getCharacter(char.id)]);
             if (cancelled() || !saved || saved.name !== char.name || saved.systemPrompt !== char.systemPrompt
                 || saved.worldview !== char.worldview || JSON.stringify(saved.mountedWorldbooks) !== JSON.stringify(char.mountedWorldbooks)
                 || live.revision !== settings.revision || live.mode !== settings.mode || live.presetId !== settings.presetId
-                || JSON.stringify(saved.sparkFriends) !== directory) return false;
+                || JSON.stringify(saved.sparkFriends) !== directory || (press && !await press.current())) return false;
             try {
                 const stored = JSON.parse(localStorage.getItem('os_api_presets') || '[]') as ApiPreset[];
                 return JSON.stringify(resolveApi(stored, settings.presetId)) === JSON.stringify(api);
@@ -291,7 +305,7 @@ export async function refreshMoments(args: RefreshArgs): Promise<number> {
         if (cancelled()) return 0;
         const content = result?.choices?.[0]?.message?.content;
         const visible = Array.isArray(content) ? content.filter(c => !/reasoning|thought|thinking/i.test(c?.type)) : content;
-        const batch = parseActivity(extractContent({ choices: [{ message: { content: visible } }] }), scope, replyOnly);
+        const batch = parseActivity(extractContent({ choices: [{ message: { content: visible } }] }), scope, replyOnly, press);
         if (!batch.posts.length && !batch.interactions.length && !batch.translations?.length) return 0;
         if (!(await current())) return 0;
         return await commitMomentActivity(char.id, settings, batch);

@@ -1,187 +1,203 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useOS } from '../context/OSContext';
-import { ArrowLeft, ArrowClockwise, Newspaper, WarningCircle, ArrowSquareOut } from '@phosphor-icons/react';
-import { DB } from '../utils/db';
-import { RealtimeContextManager } from '../utils/realtimeContext';
-import { trackEvent } from '../utils/analytics';
-import type { HotNewsSnapshot, HotNewsItem } from '../types';
+import React, {useEffect, useRef, useState} from 'react';
+import {ArrowLeft, ArrowClockwise, ArrowUpRight, Check, GlobeHemisphereWest, SlidersHorizontal, X} from '@phosphor-icons/react';
+import {useOS} from '../context/OSContext';
+import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
+import {DB} from '../utils/db';
+import {RealtimeContextManager as News} from '../utils/realtimeContext';
+import {resolveHotNewsPlatforms, sameHotNewsPlatforms} from '../utils/realtimeWorldCore';
+import {syncAmsgToolConfigAndPrompts} from '../utils/amsgStateSync';
+import {trackEvent} from '../utils/analytics';
+import type {HotNewsItem, HotNewsSnapshot} from '../types';
+import {PressPrint} from './PressArtwork';
+import PressDesk from './PressDesk';
+import PressOverseas from './PressOverseas';
+import './worldPress.css';
 
-const SLOT_WINDOW = ['00:00–04:00', '04:00–08:00', '08:00–12:00', '12:00–16:00', '16:00–20:00', '20:00–24:00'];
-
-const HotNewsApp: React.FC = () => {
-    const { closeApp, realtimeConfig, addToast } = useOS();
-    const [snapshot, setSnapshot] = useState<HotNewsSnapshot | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            await RealtimeContextManager.getSlottedHotNews(realtimeConfig);
-            const { id } = RealtimeContextManager.getHotNewsSlot();
-            let snap = await DB.getHotNewsSnapshot(id);
-            if (!snap) snap = await DB.getLatestHotNewsSnapshot();
-            setSnapshot(snap);
-            if (!snap) setError('暂时拉不到热点（可能是网络 / 浏览器 CORS 限制）。换到安卓端、或稍后再试。');
-        } catch (e: any) {
-            setError(e?.message || '加载失败');
-        } finally {
-            setLoading(false);
-        }
-    }, [realtimeConfig]);
-
-    // 手动刷新：无视时段去重，强制重拉当前时段
-    const forceRefresh = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        trackEvent('手动刷新热点日报');
-        try {
-            const { id, date, slot, label } = RealtimeContextManager.getHotNewsSlot();
-            const platforms = (realtimeConfig.newsPlatforms && realtimeConfig.newsPlatforms.length > 0)
-                ? realtimeConfig.newsPlatforms
-                : RealtimeContextManager.DEFAULT_HOTNEWS_PLATFORMS;
-            const items = await RealtimeContextManager.fetchHotNews(platforms);
-            if (items.length > 0) {
-                const fresh: HotNewsSnapshot = { id, date, slot, slotLabel: label, items, platforms, fetchedAt: Date.now() };
-                await DB.saveHotNewsSnapshot(fresh);
-                setSnapshot(fresh);
-                addToast(`已刷新 · ${label} ${items.length} 条`, 'success');
-            } else {
-                const latest = await DB.getLatestHotNewsSnapshot();
-                setSnapshot(latest);
-                addToast('刷新失败，沿用上次结果', 'error');
-            }
-        } catch (e: any) {
-            setError(e?.message || '刷新失败');
-        } finally {
-            setLoading(false);
-        }
-    }, [realtimeConfig, addToast]);
-
-    useEffect(() => { load(); }, [load]);
-
-    // 按平台分组
-    const grouped: { source: string; items: HotNewsItem[] }[] = [];
-    if (snapshot) {
-        const map = new Map<string, HotNewsItem[]>();
-        for (const it of snapshot.items) {
-            const key = it.source || '热点';
-            if (!map.has(key)) map.set(key, []);
-            map.get(key)!.push(it);
-        }
-        for (const [source, items] of map) grouped.push({ source, items });
-    }
-
-    const fetchedTime = snapshot
-        ? new Date(snapshot.fetchedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-        : '';
-
-    return (
-        <div className="h-full w-full bg-[#f4efe4] flex flex-col font-serif text-stone-900">
-            {/* 顶栏 */}
-            <div className="bg-[#f4efe4] border-b-2 border-stone-800 shrink-0 sticky top-0 z-10" style={{ paddingTop: 'var(--safe-top)' }}>
-                <div className="flex items-center px-4 py-3">
-                    <div className="flex items-center gap-2 w-full">
-                        <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-black/5 active:scale-90 transition-transform">
-                            <ArrowLeft size={22} weight="bold" className="text-stone-700" />
-                        </button>
-                        <h1 className="text-xl font-bold tracking-wide text-stone-800 flex items-center gap-2">
-                            <Newspaper size={22} weight="fill" /> 热点日报
-                        </h1>
-                        <button
-                            onClick={forceRefresh}
-                            disabled={loading}
-                            className="ml-auto p-2 rounded-full hover:bg-black/5 active:scale-90 transition-transform disabled:opacity-40"
-                            title="真·刷新（强制重新拉取本时段）"
-                        >
-                            <ArrowClockwise size={20} weight="bold" className={`text-stone-700 ${loading ? 'animate-spin' : ''}`} />
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-24">
-                {/* 报头 */}
-                <div className="text-center pt-4 pb-3 border-b border-stone-400">
-                    <p className="text-[10px] tracking-[0.4em] text-stone-500 uppercase">SullyOS·糯米机 Daily</p>
-                    <h2 className="text-3xl font-black tracking-tight mt-1">今 日 热 点</h2>
-                    {snapshot && (
-                        <p className="text-[11px] text-stone-500 mt-1.5">
-                            {snapshot.date} · {snapshot.slotLabel}版（{SLOT_WINDOW[snapshot.slot] || ''}） · 更新于 {fetchedTime}
-                        </p>
-                    )}
-                </div>
-
-                {/* 可视化声明 */}
-                <div className="my-3 bg-stone-800 text-stone-100 rounded-lg px-3 py-2.5 text-[11px] leading-relaxed flex gap-2">
-                    <WarningCircle size={16} weight="fill" className="shrink-0 mt-0.5 text-amber-300" />
-                    <span>
-                        这只是<b>热点可视化</b>。聊天时角色会知道<b>这些热点</b>，但不一定会主动提。
-                        当作背景认知自然存在；偶尔也会主动<b>分享成新闻卡片</b>找你聊。
-                        {realtimeConfig.newsEnabled
-                            ? '（已开启：角色会真的看到这些）'
-                            : '（未开启「实时感知 → 新闻热点」，角色暂时看不到，去设置打开后才会聊）'}
-                    </span>
-                </div>
-
-                {/* 内容 */}
-                {loading && !snapshot && (
-                    <div className="text-center text-stone-400 py-16 text-sm">正在召回热点…</div>
-                )}
-
-                {error && !snapshot && (
-                    <div className="text-center text-stone-500 py-12 px-6 text-sm leading-relaxed">
-                        <WarningCircle size={32} weight="thin" className="mx-auto mb-3 text-stone-400" />
-                        {error}
-                    </div>
-                )}
-
-                {snapshot && grouped.length > 0 && (
-                    <div className="mt-1 divide-y divide-stone-300">
-                        {grouped.map(({ source, items }) => (
-                            <section key={source} className="py-3">
-                                <h3 className="text-sm font-black text-stone-800 mb-2 flex items-center gap-2 before:content-[''] before:w-1 before:h-4 before:bg-red-700 before:rounded">
-                                    {source}
-                                </h3>
-                                <ol className="space-y-2">
-                                    {items.map((it, i) => (
-                                        <li key={i} className="flex gap-2 text-[13px] leading-snug">
-                                            <span className="font-black text-red-700 w-5 shrink-0 text-right">{i + 1}</span>
-                                            <div className="flex-1 min-w-0">
-                                                {it.url ? (
-                                                    <a
-                                                        href={it.url}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="text-stone-800 hover:text-red-700 hover:underline decoration-stone-400 inline-flex items-start gap-1"
-                                                    >
-                                                        <span>{it.title}</span>
-                                                        <ArrowSquareOut size={11} weight="bold" className="shrink-0 mt-1 text-stone-400" />
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-stone-800">{it.title}</span>
-                                                )}
-                                                {it.desc && it.desc !== it.title && (
-                                                    <p className="text-[11px] text-stone-500/90 leading-snug mt-0.5">{it.desc}</p>
-                                                )}
-                                            </div>
-                                        </li>
-                                    ))}
-                                </ol>
-                            </section>
-                        ))}
-                    </div>
-                )}
-
-                {snapshot && (
-                    <p className="text-center text-[10px] text-stone-400 mt-6 tracking-wide">
-                        — 数据来自 hot_news（news.orz.ai）多平台热榜 · 每天 6 个时段自动更新 · 点右上角可手动真·刷新 —
-                    </p>
-                )}
-            </div>
-        </div>
-    );
+const labels = News.HOTNEWS_PLATFORM_LABELS;
+const international = ['bluesky', 'mastodon', 'devto', 'stackoverflow', 'github', 'hackernews'];
+const pages = ['现实热榜','国际窗口','角色报社'];
+const two = (n: number) => String(n).padStart(2, '0');
+const stamp = (at: number) => {
+    const d = new Date(at);
+    return (d.getMonth()+1) + '/' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
 };
 
-export default HotNewsApp;
+function Sources({close}: {close: () => void}) {
+    const {realtimeConfig, updateRealtimeConfig, characters, userProfile, groups} = useOS();
+    const [audience, setAudience] = useState(realtimeConfig.newsAudience);
+    const [picked, pick] = useState(resolveHotNewsPlatforms(realtimeConfig.newsPlatforms));
+    const [chat, setChat] = useState(realtimeConfig.newsEnabled);
+    useLocalBackHandler(() => { close(); return true; }, 42);
+    return <div className="wp-overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+        <section className="wp-sheet" role="dialog" aria-modal="true" aria-label="订阅管理">
+            <div className="wp-row wp-sheet-title"><h2>订阅管理</h2><button onClick={close} aria-label="关闭"><X size={22}/></button></div>
+            <p className="wp-note">与系统「实时感知」共用来源。每四小时一个时段，手动刷新可随时取新。</p>
+            {[Object.keys(labels).filter(k => !international.includes(k)), international].map((list, i) =>
+                <React.Fragment key={i}><h3 className="wp-kind">{i ? '国际公开来源' : '中文平台'}</h3>
+                    <div className="wp-sources">{list.map(k =>
+                        <button key={k} aria-pressed={picked.includes(k)} onClick={() => pick(p => p.includes(k) ? p.filter(v => v !== k) : [...p, k])}>
+                            {picked.includes(k) && <Check weight="bold" size={13}/>}{labels[k]}
+                        </button>)}</div>
+                </React.Fragment>)}
+            <label className="wp-flag"><span>现实热点参与聊天<small>控制自动提供的现实热榜，独立于各角色的虚构报社</small></span>
+                <input type="checkbox" checked={chat} onChange={e => setChat(e.target.checked)}/></label>
+            {chat && <>
+                <div className="wp-sources wp-audience">
+                    <button aria-pressed={audience === undefined} onClick={() => setAudience(undefined)}>全部角色</button>
+                    <button aria-pressed={audience !== undefined} onClick={() => setAudience(audience || [])}>指定角色</button>
+                </div>
+                {audience && <div className="wp-sources">{characters.map(c =>
+                    <button key={c.id} aria-pressed={audience.includes(c.id)}
+                        onClick={() => setAudience(audience.includes(c.id) ? audience.filter(i => i !== c.id) : [...audience,c.id])}>
+                        {audience.includes(c.id) && <Check size={13}/>}{c.name}
+                    </button>)}
+                    {!audience.length && <p className="wp-note">未勾选时不会为任何角色提供现实热榜。</p>}
+                </div>}
+            </>}
+            <button disabled={!picked.length} className="wp-solid" onClick={() => {
+                const updates = {newsPlatforms: picked, newsEnabled: chat, newsAudience: audience};
+                updateRealtimeConfig(updates);
+                News.clearCache();
+                syncAmsgToolConfigAndPrompts({...realtimeConfig, ...updates}, {characters, userProfile, groups});
+                close();
+            }}>{picked.length ? '保存订阅 · ' + picked.length : '至少选择一个来源'}</button>
+        </section>
+    </div>;
+}
+
+function NewsList({items, heading}: {items: HotNewsItem[]; heading: string}) {
+    return <section className="wp-news-list">
+        <div className="wp-row wp-rule"><h2>{heading}</h2><small>{items.length} 条</small></div>
+        <ol>{items.map((it, i) => {
+            const row = <><em>{two(i+1)}</em><div><strong>{it.title}</strong>
+                {it.desc && it.desc !== it.title && <p>{it.desc}</p>}</div></>;
+            return <li key={i}>{it.url && /^https?:\/\//i.test(it.url)
+                ? <a href={it.url} target="_blank" rel="noreferrer">{row}<ArrowUpRight size={15}/></a>
+                : <div>{row}</div>}</li>;
+        })}</ol>
+    </section>;
+}
+
+function Reality({abroad}: {abroad: boolean}) {
+    const {realtimeConfig} = useOS();
+    const [selector, setSelector] = useState(false);
+    const [selected, select] = useState('');
+    const [snap, setSnap] = useState<HotNewsSnapshot>();
+    const [loading, setLoading] = useState(false);
+    const [problem, setProblem] = useState('');
+    const request = useRef(0);
+    const platforms = resolveHotNewsPlatforms(realtimeConfig.newsPlatforms);
+    const signature = JSON.stringify(platforms);
+    const [foreign, setForeign] = useState<{key: string; items: HotNewsItem[]; at: number}>();
+    const [fetching, setFetching] = useState(false);
+    const foreignCache = useRef(new Map<string, {items: HotNewsItem[]; at: number}>());
+    async function load(force = false) {
+        const run = ++request.current;
+        const {id, date, slot, label} = News.getHotNewsSlot();
+        setLoading(true); setProblem('');
+        try {
+            if (force) trackEvent('手动刷新热点日报');
+            const items = force ? await News.fetchHotNews(platforms) : await News.getSlottedHotNews(realtimeConfig);
+            if (request.current !== run) return;
+            const fresh = {id, date, slot, slotLabel: label, items, platforms, fetchedAt: Date.now()};
+            if (force && items.length) {
+                setSnap(fresh);
+                await DB.saveHotNewsSnapshot(fresh);
+                return;
+            }
+            let saved = await DB.getHotNewsSnapshot(id);
+            if (!saved || !sameHotNewsPlatforms(saved.platforms, platforms)) saved = await DB.getLatestHotNewsSnapshot();
+            if (request.current !== run) return;
+            const usable = saved?.items.length && sameHotNewsPlatforms(saved.platforms, platforms);
+            if (usable && saved) setSnap(saved);
+            else if (items.length) setSnap(fresh);
+            if (!items.length || (usable && saved?.id !== id))
+                setProblem(usable ? '本时段暂未更新，以下为上次快照。' : '没有取到热榜，请检查网络或更换订阅来源。');
+        } catch { if (request.current === run) setProblem('暂时无法更新，稍后可以再试。'); }
+        finally { if (request.current === run) setLoading(false); }
+    }
+    useEffect(() => {
+        setSnap(undefined); select('');
+        void load();
+        return () => { request.current++; };
+    }, [signature]);
+
+    const current = snap && sameHotNewsPlatforms(snap.platforms, platforms) ? snap : undefined;
+    const groups = new Map<string, HotNewsItem[]>();
+    for (const item of current?.items || []) {
+        const key = item.source || '热点';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(item);
+    }
+    async function readForeign(key: string) {
+        if (fetching) return;
+        const subscribed = groups.get(labels[key]);
+        const cached = foreignCache.current.get(key);
+        if (subscribed && current) { setForeign({key, items: subscribed, at: current.fetchedAt}); return; }
+        if (cached && Date.now()-cached.at < 900000) { setForeign({key, ...cached}); return; }
+        setFetching(true);
+        try {
+            const result = {items: await News.fetchHotNews([key]), at: Date.now()};
+            if (result.items.length) foreignCache.current.set(key, result);
+            setForeign({key, ...result});
+        } finally { setFetching(false); }
+    }
+    useLocalBackHandler(() => { setForeign(undefined); return true; }, 34, !!foreign && abroad);
+    if (abroad) return <>
+        <div className="wp-row wp-rule"><h2>国际公开榜</h2><small>WORLD DESK</small></div>
+        <p className="wp-note">点选查看原文。想加入现实热榜，可在「订阅」里勾选。</p>
+        <div className="wp-grid">{international.map((k,i) =>
+            <button key={k} disabled={fetching} onClick={() => void readForeign(k)}>
+                <GlobeHemisphereWest weight="duotone" size={18}/><span>{labels[k]}<small>{['热门话题','站点热门链接','热门文章','热门问答','热门项目','社区热帖'][i]}</small></span>
+            </button>)}</div>
+        {fetching && <p className="wp-note" role="status">正在读取公开榜单…</p>}
+        <PressOverseas/>
+        <p className="wp-note">这里的 Instagram 是现实平台，与小手机里的 ins 各自独立。单次查询不会改变订阅。</p>
+        {foreign && <div className="wp-overlay" onClick={e => { if (e.target === e.currentTarget) setForeign(undefined); }}>
+            <section className="wp-sheet" role="dialog" aria-modal="true" aria-label="国际榜单">
+                <div className="wp-row wp-sheet-title"><small>更新于 {stamp(foreign.at)}</small><button aria-label="关闭" onClick={() => setForeign(undefined)}><X size={22}/></button></div>
+                <NewsList items={foreign.items} heading={labels[foreign.key]}/>
+                {!foreign.items.length && <p className="wp-note">当前来源暂时不可用。请稍后再试或换个来源。</p>}
+            </section>
+        </div>}
+    </>;
+    const {label} = News.getHotNewsSlot();
+    return <>
+        <div className="wp-hero">
+            <PressPrint/>
+            <div><small>THE DAILY BRIEF</small><h2>{current?.slotLabel || label}速报</h2>
+                <span>{current ? stamp(current.fetchedAt) + ' 更新' : loading ? '正在汇集热榜…' : '等待更新'}</span></div>
+        </div>
+        <div className="wp-row wp-utility">
+            <button onClick={() => setSelector(true)}><SlidersHorizontal size={17}/>订阅 · {platforms.length}</button>
+            <button onClick={() => void load(true)} disabled={loading}><ArrowClockwise size={16}/>{loading ? '读取中' : '刷新'}</button>
+        </div>
+        {!!groups.size && <div className="wp-strip">{['', ...groups.keys()].map(key =>
+            <button aria-pressed={selected === key} key={key} onClick={() => select(key)}>{key || '全部'}</button>)}</div>}
+        {problem && <p className="wp-note" role="status">{problem}</p>}
+        {[...groups].filter(([name]) => !groups.has(selected) || name === selected).map(([name, items]) =>
+            <NewsList key={name} heading={name + '热榜'} items={items}/>)}
+        <footer className="wp-note">公开榜单 · 各平台及 news.orz.ai<br/>每四小时一期 · 现实热点聊天联动{!realtimeConfig.newsEnabled ? '已关闭' : realtimeConfig.newsAudience ? ' · 指定角色' : '已开启'}</footer>
+        {selector && <Sources close={() => setSelector(false)}/>}
+    </>;
+}
+
+export default function HotNewsApp() {
+    const {closeApp} = useOS();
+    const [page, setPage] = useState(0);
+    const container = useRef<HTMLElement>(null);
+    const date = new Date();
+    return <div className="press-app">
+        <header className="wp-mast">
+            <div className="wp-mast-top">
+                <button aria-label="返回桌面" onClick={closeApp}><ArrowLeft size={22} weight="bold"/></button>
+                <div><h1>跨世界报社</h1><small>THE WORLD GAZETTE</small></div>
+                <time>{two(date.getMonth()+1)} / {two(date.getDate())}<small>周{'日一二三四五六'[date.getDay()]}</small></time>
+            </div>
+            <nav>{pages.map((p,i) => <button key={p} aria-pressed={i === page} onClick={() => {
+                if (i !== page) { setPage(i); if (container.current) container.current.scrollTop = 0; }
+            }}>{p}</button>)}</nav>
+        </header>
+        <main ref={container}>{page === 2 ? <PressDesk/> : <Reality abroad={page === 1}/>}</main>
+    </div>;
+}
