@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppConfig, AppID } from './types';
 import {
+  Aperture,
   BowlFood,
   UserCircle,
   IdentificationCard,
@@ -79,6 +80,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Agreement: ({ className }) => <SealCheck className={className} weight="regular" />,
   Monitor: ({ className }) => <VideoCamera className={className} weight="regular" />,
   Meals: ({ className }) => <BowlFood className={className} weight="regular" />,
+  Moments: ({ className }) => <Aperture className={className} weight="regular" />,
   PurchaseApproval: ({ className }) => <Seal className={className} weight="regular" />,
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
@@ -128,6 +130,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.LifeSim, name: '星梦集', icon: 'LifeSim', color: 'purple' },
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
+  { id: AppID.Moments, name: '朋友圈', icon: 'Moments', color: 'emerald' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 仅开发模式显示（Launcher 过滤）
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];

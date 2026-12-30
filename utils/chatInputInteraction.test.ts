@@ -52,6 +52,19 @@ afterEach(() => {
 });
 
 describe('private chat input controls', () => {
+    it('offers Moments only in the private conversation panel and leaves selection untouched', () => {
+        const onOpenMoments = vi.fn(), onCharSelect = vi.fn();
+        const moments = () => Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('TA 的朋友圈'));
+        renderInput({ showPanel: 'chars', onCharSelect });
+        expect(moments()).toBeUndefined();
+        renderInput({ onOpenMoments });
+        act(() => moments()!.click());
+        expect(onOpenMoments).toHaveBeenCalledTimes(1);
+        expect(onCharSelect).not.toHaveBeenCalled();
+        renderInput({ showPanel: 'actions' });
+        expect(moments()).toBeUndefined();
+    });
+
     it('keeps album and reroll on page one, with collaboration and music on page two', () => {
         renderInput({ showPanel: 'actions', onOpenNai: vi.fn(), onOpenGptImage: vi.fn(), onSendFakeVoice: vi.fn() });
         const page = (n: number) => Array.from(container.querySelectorAll<HTMLButtonElement>(`[aria-label="聊天功能第 ${n} 页"] button`));

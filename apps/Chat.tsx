@@ -18,6 +18,7 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { isVisibleChatMessage } from '../utils/chatMessageVisibility';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
+import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
 import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
@@ -4515,6 +4516,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     suggestionEmojis={aiVisibleEmojis}
                     characters={characters} activeCharacterId={activeCharacterId}
                     onCharSelect={handleCharSelectCallback}
+                    onOpenMoments={homePhone ? undefined : () => {
+                        setShowPanel('none');
+                        appShortcutLaunch.request({ appId: AppID.Moments, entryId: 'from-chat', characterId: char.id });
+                        openApp(AppID.Moments);
+                    }}
                     unreadMessages={unreadMessages}
                     customThemes={customThemes} onUpdateTheme={(id) => updateCharacter(char.id, { bubbleStyle: id })}
                     onRemoveTheme={removeCustomTheme} activeThemeId={currentThemeId}

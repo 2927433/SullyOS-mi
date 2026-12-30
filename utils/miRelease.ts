@@ -1,9 +1,9 @@
 import {BUILD_LABEL,BUILD_TIME_LABEL} from './buildInfo';
-export const MI_RELEASE_ID='km1.72';
-export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_penMemory_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
-export const MI_RELEASE_TITLE='km1.72 · 让故事成为回忆';
+export const MI_RELEASE_ID='km1.73';
+export const MI_RELEASE_NOTICE_KEY='mi_release_seen_'+MI_RELEASE_ID+'_moments_'+BUILD_LABEL+'_'+BUILD_TIME_LABEL;
+export const MI_RELEASE_TITLE='km1.73 · 朋友圈';
 export const MI_RELEASE_ITEMS=[
- ['留住喜欢的片段','打开笔友会的小剧场或平行世界，读到文末，点「让故事成为回忆」。选好角色和发生日期，可以用全文，也可以只勾几段。'],
- ['先读一遍，再交给 TA','沿用记忆宫殿的副 API 和日常整理规则。预览里可以改写或删掉某条，只有点「确认写入」才会记到这位角色的记忆宫殿和神经链接。'],
- ['往后还可以改','回到同一篇故事的「管理回忆」，可以修改日期和内容，也可以单独撤回某位角色的回忆。原作、已有聊天和其他角色的记忆都会保留。'],
+ ['和熟悉的人分享','桌面打开「朋友圈」，点相机发文字或照片，选好谁可以看。点封面可以换图，点头像可以翻看个人动态。'],
+ ['各自的朋友圈','你可以在首页看大家的近况。每位角色只看到自己圈里的互动。私聊顶部点头像或姓名，也能直接去 TA 的朋友圈。'],
+ ['按自己的节奏更新','在朋友圈设置里为角色选择独立的 API 方案，勾选想加入的 Spark 好友。默认手动更新，也能分别开启聊天联动或自主更新。'],
 ] as const;

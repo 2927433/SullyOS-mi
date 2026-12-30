@@ -20,6 +20,7 @@ import { loadCompanionFrameStyle } from './os/companionFrameStyles';
 import { createPreloadableLazy, type PreloadableLazy } from './os/preloadableLazy';
 
 const PenRuntime = React.lazy(() => import('./novel/PenRuntime').catch(() => ({ default: () => null })));
+const MomentsRuntime = React.lazy(() => import('./moments/MomentsRuntime').catch(() => ({ default: () => null })));
 
 // 按需懒加载各 App —— 切到对应 App 时才下载/解析其代码块，首屏只加载 Launcher 与外壳，
 // 大体积 App（MemoryPalace / VRWorld / Songwriting 等）不再压在主包里。
@@ -50,6 +51,7 @@ const ScheduleApp = lazyApp(() => import('../apps/ScheduleApp'));
 const RoomApp = lazyApp(() => import('../apps/RoomApp'));
 const CheckPhone = lazyApp(() => import('../apps/CheckPhone'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
+const MomentsApp = lazyApp(() => import('../apps/MomentsApp'));
 const StudyApp = lazyApp(() => import('../apps/StudyApp'));
 const FAQApp = lazyApp(() => import('../apps/FAQApp'));
 const GameApp = lazyApp(() => import('../apps/GameApp'));
@@ -78,7 +80,7 @@ const SpecialMomentsApp = lazyApp(() => import('./ValentineEvent').then(m => ({ 
 // 高频 App 在前；低端设备/省流量/2G 由 shouldUseIdleAppPreload 整体跳过。
 const APP_IDLE_PRELOAD_ORDER: PreloadableLazy[] = [
   Chat, Character, Settings, Appearance, GroupChat, RoomApp, CheckPhone,
-  JournalApp, ScheduleApp, AgreementApp, PurchaseApprovalApp, MealApp, SocialApp, MusicApp, CallApp, Gallery, DateApp, UserApp,
+  JournalApp, ScheduleApp, AgreementApp, PurchaseApprovalApp, MealApp, SocialApp, MomentsApp, MusicApp, CallApp, Gallery, DateApp, UserApp,
   StudyApp, GameApp, NovelApp, BankApp, WorldbookApp, MemoryPalaceApp, HandbookApp,
   VRWorldApp, WorldHomeApp, LifeSimApp, ShijiApp, GuidebookApp, FAQApp, HotNewsApp,
   XhsStockApp, XhsFreeRoamApp, BrowserApp, VoiceDesignerApp, ThemeMaker, QQBridge,
@@ -107,6 +109,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.WorldHome]: WorldHomeApp,
   [AppID.Preset]: PresetApp, [AppID.Agreement]: AgreementApp, [AppID.Monitor]: MonitorApp,
   [AppID.Meals]: MealApp,
+  [AppID.Moments]: MomentsApp,
   [AppID.PurchaseApproval]: PurchaseApprovalApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。
@@ -1040,6 +1043,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Room: return <RoomApp />; 
       case AppID.CheckPhone: return <CheckPhone />;
       case AppID.Social: return <SocialApp />;
+      case AppID.Moments: return <MomentsApp />;
       case AppID.Study: return <StudyApp />; 
       case AppID.FAQ: return <FAQApp />; 
       case AppID.Game: return <GameApp />; 
@@ -1147,6 +1151,7 @@ const PhoneShell: React.FC = () => {
           {!isLocked && <SARModuleMonitor />}
           {isDataLoaded && !isLocked && <SoloDiaryRuntime />}
           {isDataLoaded && !isLocked && <Suspense fallback={null}><PenRuntime /></Suspense>}
+          {isDataLoaded && !isLocked && <Suspense fallback={null}><MomentsRuntime /></Suspense>}
 
           {/* Overlays: 人格模拟生成全局指示条 */}
           <PersonaSimIndicator />

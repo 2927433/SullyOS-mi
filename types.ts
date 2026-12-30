@@ -42,6 +42,7 @@ export enum AppID {
   Agreement = 'agreement', // 约定 — 角色自己的日程与长期计划
   Monitor = 'monitor', // 监控 — 角色房间抓拍与回放
   Meals = 'meals', // 吃咩
+  Moments = 'moments', // 朋友圈
   PurchaseApproval = 'purchase_approval', // 买吗 — 用户消费申请与角色评审
 }
 

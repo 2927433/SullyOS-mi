@@ -1,0 +1,61 @@
+import React, { useEffect, useState } from 'react';
+import type { ApiPreset, CharacterProfile } from '../../types';
+import { readMomentSettings, saveMomentSettings, type MomentSettings } from '../../utils/moments';
+
+const modes = [
+  ['manual', '手动更新', '点刷新或「看看回应」时，才会请求一次。'],
+  ['chat', '聊天联动', '有新私聊回复时，最多每小时更新一次。'],
+  ['auto', '自主更新', '小手机打开并解锁时，按 TA 当地时间 8 至 23 点更新，至少间隔 4 小时。'],
+] as const;
+
+export default function CircleSettings({char,presets,done}:{
+  char: CharacterProfile; presets: ApiPreset[]; done: () => void;
+}) {
+  const [value,setValue] = useState<MomentSettings>();
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    readMomentSettings(char.id).then(v => {if (live) setValue(v);}, () => {if (live) setError('设置读取失败，请重新打开');});
+    return () => { live = false; };
+  }, [char.id]);
+  if (!value) return <p className="mc-hint">{error || '读取中…'}</p>;
+  const friends = [...new Set((char.sparkFriends || []).map(f => f.name.trim()).filter(n => n && n !== char.name.trim()))];
+  const preset = presets.find(p => p.id === value.presetId);
+  const save = async () => {
+    if (busy) return;
+    if (value.mode !== 'manual' && !preset) return setError('请先选择独立 API 方案');
+    setBusy(true);
+    try {
+      await saveMomentSettings(char.id, {...value, friends:value.friends.filter(n => friends.includes(n)), presetId:preset?.id || ''});
+      done();
+    } catch { setError('保存失败，请稍后再试'); setBusy(false); }
+  };
+  return <>
+    <label className="mc-switch">独立 API 方案
+      <select aria-label="独立 API 方案" value={preset?.id || ''} onChange={e => setValue({...value,presetId:e.target.value})}>
+        <option value="">暂不使用</option>
+        {presets.map(p => <option key={p.id} value={p.id}>{p.name} · {p.config.model}</option>)}
+      </select>
+    </label>
+    {!presets.length && <p className="mc-hint">先在系统设置中保存 API 方案。未选择时可以照常发动态、点赞和评论。</p>}
+    <label className="mc-switch">TA 能看我的动态
+      <select aria-label="历史可见范围" value={value.historyDays || 0} onChange={e => setValue({...value,historyDays:Number(e.target.value)})}>
+        <option value={0}>全部时间</option><option value={3}>最近三天</option><option value={30}>最近一个月</option><option value={180}>最近半年</option>
+      </select>
+    </label>
+    <h3>更新方式</h3>
+    {modes.map(([id,title,hint]) => <label className="mc-choice" key={id}>
+      <input type="radio" name="mc-mode" value={id} checked={value.mode === id} onChange={() => setValue({...value,mode:id})}/>
+      <span>{title}<small>{hint}</small></span>
+    </label>)}
+    <h3>圈内好友</h3>
+    <p className="mc-hint">{friends.length ? '勾选后可以在这个圈子里发动态、点赞和评论。' : '可在 Spark 的「管理」里添加 TA 的好友，再回来选择。'}</p>
+    {friends.map(name => <label className="mc-choice" key={name}>
+      <input type="checkbox" checked={value.friends.includes(name)} onChange={e => setValue({...value,
+        friends:e.target.checked ? [...value.friends,name] : value.friends.filter(n => n !== name)})}/>{name}
+    </label>)}
+    {error && <div role="alert" className="mc-danger">{error}</div>}
+    <button className="mc-primary" disabled={busy} onClick={save}>保存设置</button>
+  </>;
+}

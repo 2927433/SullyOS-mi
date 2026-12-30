@@ -6,6 +6,17 @@ import { roomLaunch } from './roomLaunch';
 import { characterLaunch } from './characterLaunch';
 import { appShortcutLaunch } from './appShortcutLaunch';
 afterEach(() => { roomLaunch.consume(); characterLaunch.consume(); });
+it('opens an individual Moments feed without changing the active chat or targeting Spark', () => {
+  const actions = { characters: [{ id: 'c', name: '角色' }], openApp: vi.fn(), setActiveCharacterId: vi.fn(), onMissingTarget: vi.fn() };
+  const intent = { appId: AppID.Moments, characterId: 'c' };
+  const shortcut = normalizeNavigationShortcut(intent);
+  expect(shortcut).toEqual(intent);
+  launchNavigationShortcut(shortcut!, actions);
+  expect(actions.openApp).toHaveBeenCalledWith(AppID.Moments);
+  expect(appShortcutLaunch.consume(AppID.Social)).toBeNull();
+  expect(appShortcutLaunch.consume(AppID.Moments)).toEqual(intent);
+  expect(actions.setActiveCharacterId).not.toHaveBeenCalled();
+});
 it('accepts legacy app IDs, allows Settings, constrains targets to their app and searches case/width/words', () => {
   expect(normalizeNavigationShortcut(AppID.Settings)).toEqual({ appId: AppID.Settings });
   expect(normalizeNavigationShortcut({ appId: AppID.Room, roomTab: 'worldHome', worldId: 'w', characterId: 'c' })).toEqual({ appId: AppID.Room, roomTab: 'worldHome', worldId: 'w' });
