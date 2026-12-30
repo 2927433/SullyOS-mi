@@ -4,6 +4,7 @@ import TokenImg from '../os/TokenImg';
 import {isImageValue} from '../../utils/blobRef';
 import {sparkPreviewImage} from '../../utils/sparkShare';
 import {storyActive, type SparkAction} from '../../utils/sparkStore';
+import {needsSparkTranslation} from '../../utils/sparkTranslations';
 import type {SparkAccount, SparkData} from '../../utils/sparkTypes';
 import type {SocialComment, SocialPost} from '../../types';
 
@@ -93,6 +94,16 @@ function Gallery({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
   </div>;
 }
 
+function Translation({item}:{item:SocialPost|SocialComment}){
+  const [open,setOpen]=useState(false);
+  const value=typeof item.translation==='string' && item.translation.trim();
+  if(!value || value===item.content.trim())return null;
+  return <>
+    {open && <p className="sp-translation" lang="zh-Hans">{value}</p>}
+    <button type="button" className="sp-translate" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'收起翻译':'查看翻译'}</button>
+  </>;
+}
+
 export function Post({post:p,ctx:s,detail=false}:{post:SocialPost;ctx:FeedProps;detail?:boolean}){
   const a=s.people.get(p.accountId||'');
   const actor=a || {handle:p.authorName,avatar:p.authorAvatar};
@@ -121,6 +132,7 @@ export function Post({post:p,ctx:s,detail=false}:{post:SocialPost;ctx:FeedProps;
       {p.title && <strong>{p.title}</strong>}
       {p.content && <div className={detail?'':'sp-clamp'} onClick={()=>!detail && s.detail(p)}><b>{actor.handle}</b>　{p.content}</div>}
       {p.tags.map(tag=><button key={tag} onClick={()=>s.tag(tag)}>#{tag}</button>)}
+      <Translation key={p.id} item={p}/>
       {p.poll?.map((option,i)=><button key={i} className="sp-choice" disabled={locked || p.votes?.[s.me.id]!==undefined} onClick={()=>s.action(p,{type:'vote',option:i})}>
         {p.votes?.[s.me.id]===i?'✓ ':''}{option} <span>{votes.filter(x=>x===i).length} 票</span>
       </button>)}
@@ -134,6 +146,7 @@ export function Thread({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
   const [text,setText]=useState('');
   const [waiting,setWaiting]=useState(false);
   const locked=p.story && !storyActive(p,s.now);
+  const missing=needsSparkTranslation(p) || p.comments.some(needsSparkTranslation);
   const byId=new Map(p.comments.map(c=>[c.id,c]));
   const root=(c:SocialComment)=>{
     let parent=c;
@@ -144,13 +157,14 @@ export function Thread({post:p,ctx:s}:{post:SocialPost;ctx:FeedProps}){
   for(const c of p.comments){const id=root(c);if(!rows.has(id))rows.set(id,[]);rows.get(id)!.push(c);}
   return <>
     <div className="sp-row"><b>评论 · {p.comments.length}</b>
-    {!locked && <button className="sp-pill" disabled={!!s.busy} onClick={()=>s.refresh(p)}><ArrowClockwise/> {s.busy==='feed'?'更新中':'看看新回应'}</button>}</div>
+    {!locked && <button className="sp-pill" disabled={!!s.busy} onClick={()=>s.refresh(p)}><ArrowClockwise/> {s.busy==='feed'?'更新中':missing?'看新回应并补译':'看看新回应'}</button>}</div>
     {[...rows.values()].flat().map(c=>{
       const liked=c.likedBy?.includes(s.me.id), to=c.replyTo && byId.get(c.replyTo), a=s.people.get(c.accountId || '');
       const name=a?.handle || c.authorName;
       return <div className={'sp-reply '+(to?'child':'')} key={c.id}>
         <button onClick={()=>s.visit(a?.id)}><Avatar a={a || {handle:name,avatar:c.authorAvatar}} size={29}/></button>
         <div><b>{name}</b>{to && <small>　回复 {to.authorName}</small>}<p>{c.content}</p>
+          <Translation key={c.id} item={c}/>
           {!locked && <><button onClick={e=>{
             setReply(c);
             e.currentTarget.closest('.sp-detail')?.querySelector<HTMLInputElement>('.sp-type input')?.focus();
@@ -186,6 +200,7 @@ export function Story({post:p,ctx:s,close}:{post:SocialPost;ctx:FeedProps;close:
       <button aria-label="上一条" onClick={()=>i>0?s.story(list[i-1]):close()}/><button aria-label="下一条" onClick={()=>list[i+1]?s.story(list[i+1]):close()}/>
       <section>{p.music && <small><MusicNotes/> {p.music}</small>}
         <p>{p.content || p.descriptions?.[0]}</p>
+        <Translation key={p.id} item={p}/>
         {active && !p.images[0] && p.prompts?.[0] && s.data.config.pictures!=='text' && <button disabled={!!s.busy} onClick={()=>s.picture(p,0)}>{s.busy?'冲印中…':'生成照片'}</button>}
         {p.poll?.map((option,k)=><button key={k} disabled={!active||p.votes?.[s.me.id]!==undefined} onClick={()=>s.action(p,{type:'vote',option:k})}>{p.votes?.[s.me.id]===k?'✓ ':''}{option} · {Object.values(p.votes||{}).filter(v=>v===k).length}</button>)}
       </section>

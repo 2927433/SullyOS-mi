@@ -88,6 +88,9 @@
 .sp-app button:focus-visible{outline:2px solid var(--sp-accent);outline-offset:-2px}
 .sp-app input:focus-visible,.sp-app textarea:focus-visible{outline:1px solid var(--sp-accent);outline-offset:2px}
 .sp-caption .sp-more{color:var(--sp-sub);display:block;margin-top:5px;font-size:13px}
+.sp-caption .sp-translate{display:block;font-size:12px;min-height:26px}
+.sp-translate{font-weight:600}
+.sp-app .sp-translation{margin-top:5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .sp-bottom{justify-content:space-around;position:relative;min-height:54px;box-sizing:content-box;border-top:1px solid var(--sp-line);background:var(--sp-bg);padding-bottom:var(--safe-bottom,env(safe-area-inset-bottom,0px))}
 .sp-bottom>button{position:relative;height:54px;width:20%}
 .sp-bottom>button>svg{width:27px;height:27px}
@@ -127,6 +130,7 @@
 .sp-reply{align-items:flex-start;padding-top:7px}
 .sp-reply small{display:inline}
 .sp-reply>div>button{margin-right:16px;margin-top:3px;color:var(--sp-sub);font-size:12px}
+.sp-reply>div>.sp-translate{color:var(--sp-link);min-height:24px}
 .sp-reply.child{padding-left:48px}
 .sp-type{position:sticky;bottom:0;margin-top:auto;background:var(--sp-bg);padding:10px 14px calc(10px + var(--safe-bottom,0px));border-top:1px solid var(--sp-line)}
 .sp-type>button{color:var(--sp-sub);font-size:13px;max-width:100%;overflow-wrap:anywhere;margin-bottom:8px}
@@ -149,6 +153,8 @@
 .sp-storymain>button+button{left:50%}
 .sp-storymain section{position:absolute;left:7%;right:7%;bottom:6%;max-height:75%;overflow:auto;text-align:center;text-shadow:0 1px 5px #0009;font-size:18px;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
 .sp-storymain section button,.sp-choice{display:block;width:100%;border-radius:10px;padding:10px;background:#fffffff0;color:#202023;margin-top:8px;font-size:14px;font-weight:600}
+.sp-storymain section .sp-translate{width:fit-content;margin:6px auto 0;padding:6px 12px;background:#0007;color:white;font-size:13px;border-radius:18px}
+.sp-storymain .sp-translation{font-size:15px}
 .sp-caption .sp-choice{background:var(--sp-soft);color:var(--sp-ink);margin-top:7px}
 .sp-choice:disabled,.sp-storymain section button:disabled{opacity:1}
 .sp-steps{display:flex;padding:6px 14px 0;gap:4px;overflow:auto}

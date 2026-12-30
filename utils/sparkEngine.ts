@@ -10,6 +10,7 @@ import { isScheduleFeatureOn } from './scheduleFeature';
 import { getCurrentScheduleSlotIndex, getScheduleWallClock } from './scheduleTime';
 import { sparkFriendDraft } from './sparkSpaces';
 import { commitSparkBatch, readSparkConfig, readSparkData, sparkRank, storyActive } from './sparkStore';
+import { needsSparkTranslation } from './sparkTranslations';
 import type { SparkAccount, SparkBatch, SparkData } from './sparkTypes';
 import { expandWorldbookMacros } from './worldbook';
 
@@ -170,8 +171,17 @@ function publicScope(source: Source, data: SparkData, now: Date, target?: string
         && p.timestamp <= now.getTime() && (!p.story || storyActive(p, now.getTime())));
     const shown = target ? publicPosts.filter(p => p.id === target)
         : [...publicPosts.slice(0, 4), ...sparkRank({ ...data, posts: publicPosts }, now.getTime()).slice(0, 8)];
-    const feed = [...new Set(shown)].slice(0, 8)
-        .map(p => ({ post: p, comments: p.comments.filter(valid).slice(-6) }));
+    const missing = (row: SocialPost | SocialPost['comments'][number], limit: number) =>
+        !!target && row.content?.length <= limit && needsSparkTranslation(row)
+        && accounts.get(row.accountId!)?.kind !== 'user' && !!clue(row.content, limit);
+    const feed = [...new Set(shown)].slice(0, 8).map(post => {
+        const all = post.comments.filter(valid);
+        // Keep the usual conversation window, plus at most eight untranslated
+        // comments on the thread the reader actively chose to refresh.
+        const pending = target ? all.filter(c => missing(c, 260)).slice(-8) : [];
+        const comments = all.filter((c,i) => i >= all.length-6 || pending.includes(c));
+        return { post, comments };
+    });
     const needed = new Set<string>();
     for (const { post, comments } of feed) {
         needed.add(post.accountId!);
@@ -199,25 +209,33 @@ function publicScope(source: Source, data: SparkData, now: Date, target?: string
         follows: a.kind !== 'user' ? data.follows[a.id]?.map(id => refs.get(id)).filter(Boolean).slice(-6) : undefined,
     }));
     const targets = new Map<string, { post: SocialPost; replies: Map<string,string> }>();
+    const translations = new Map<string, { post: SocialPost; comment?: SocialPost['comments'][number] }>();
     const recent = feed.map(({ post: p, comments }, i) => {
         const ref = 'P' + (i + 1);
         const replies = new Map(comments.map((c, j) => ['C' + (j + 1), c.id]));
         targets.set(ref, { post: p, replies });
+        if (missing(p, 900)) translations.set(ref, { post: p });
+        const thread = comments.map((c, j) => {
+            const key = 'C' + (j + 1);
+            const translate = missing(c, 260);
+            if (translate) translations.set(key, {post:p, comment:c});
+            return {
+                ref:key, author:refs.get(c.accountId!), content:clue(c.content, translate ? 260 : 130),
+                replyTo: c.replyTo ? [...replies].find(([, id]) => id === c.replyTo)?.[0] : undefined,
+            };
+        });
         return {
             ref, author: refs.get(p.accountId!), ...mealClock(char, new Date(p.timestamp)),
-            content: clue(p.content, 330), title: clue(p.title), story: p.story || undefined,
+            content: clue(p.content, translations.has(ref) ? 900 : 330), title: clue(p.title), story: p.story || undefined,
             tags: p.tags?.slice(0, 6).map(t => clue(t, 20)), poll: p.poll?.map(t => clue(t)),
             photos: p.descriptions?.slice(0, 3).map(s => clue(s, 80)), music: clue(p.music),
-            comments: comments.map((c, j) => ({
-                ref: 'C' + (j + 1), author: refs.get(c.accountId!), content: clue(c.content, 130),
-                replyTo: c.replyTo ? [...replies].find(([, id]) => id === c.replyTo)?.[0] : undefined,
-            })),
+            comments: thread,
             likes: p.likedBy?.map(id => refs.get(id)).filter(Boolean).slice(-8),
         };
     });
     const reserved = new Set([char.name, user.name, '机主','user','char','用户', ...data.people.map(a => a.handle)].map(norm));
     return {
-        accounts, byRef, targets, reserved, config, follows: data.follows, charName: char.name, userName: user.name,
+        accounts, byRef, targets, translations, reserved, config, follows: data.follows, charName: char.name, userName: user.name,
         canCreate: config.allowSecret === true && !secret && !target, secret,
         public: {
             profiles, recent, interests: config.interests.slice(0, 12).map(t => clue(t, 20)).filter(Boolean),
@@ -243,11 +261,16 @@ function instructions(scope: Scope, reply: boolean) {
               (config.pictures === 'text' ? '' : ',"prompt":"直接可用的英文构图、主体、场景及光线，不写人名、账号名或水印"') +
               '}]，每帖最多 ' + (config.pictures === 'tap' ? '3' : '1') + ' 张。可纯文字。可关注 follows 数组 [{"from":"A1","to":"N1"}]。',
         '对已有帖子互动 interactions 数组 [{"post":"P1","author":"A1","like":true,"content":"评论","replyTo":"C1"}]，只赞可不写评论。仅回复已有评论时填该帖内的 replyTo。禁止代替读者行动。',
+        '沿用各自的语言。动态、Story、comments 和 interactions 中每条外文 content 都在同一对象里另附 translation（自然的简体中文，保留语气，不加身份或解释）。原文不夹译文，中文不必翻译。',
+        scope.translations.size ? '另为已有原文按 ref 补译，顶层附 "translations":' +
+            JSON.stringify(Object.fromEntries([...scope.translations.keys()].map(key => [key,'中文译文']))) +
+            '，没有新互动也要返回。' : '',
     ].join('\n');
 }
 
 function parseBatch(raw: unknown, scope: Scope, reply: boolean): SparkBatch {
-    if (!isRow(raw) || (Object.keys(raw).length && ![raw.posts, raw.interactions, raw.follows].some(Array.isArray))) {
+    if (!isRow(raw) || (Object.keys(raw).length && ![raw.posts, raw.interactions, raw.follows].some(Array.isArray)
+        && !(scope.translations.size && isRow(raw.translations)))) {
         throw new Error('没有读到完整的 ins 动态');
     }
     const batch: SparkBatch = { strangers: [], posts: [], interactions: [], follows: [] };
@@ -286,6 +309,23 @@ function parseBatch(raw: unknown, scope: Scope, reply: boolean): SparkBatch {
         }
         return value;
     };
+    const translation = (source: string, v: unknown, ...actors: (SparkAccount|undefined)[]) => {
+        if (!source || !needsSparkTranslation({content:source})) return;
+        const value = prose(v, 1200, ...actors);
+        return value !== source && value !== '中文译文' && /\p{Script=Han}/u.test(value) ? value : undefined;
+    };
+    // The model only receives turn-local references, never database keys.
+    if (reply && isRow(raw.translations)) for (const [key, {post, comment}] of scope.translations) {
+        const row = comment || post;
+        const author = accounts.get(row.accountId!);
+        if (!author || author.kind === 'user') continue;
+        const parent = comment?.replyTo && post.comments.find(c => c.id === comment.replyTo);
+        const value = translation(row.content, raw.translations[key], author,
+            comment ? accounts.get(post.accountId!) : undefined, parent ? accounts.get(parent.accountId!) : undefined);
+        if (value) (batch.translations ??= []).push({
+            postId:post.id, commentId:comment?.id, authorId:author.id, content:row.content, translation:value,
+        });
+    }
     // S1 can only author its own first post. Never let a proposed account
     // follow, like or comment until the account and its post are both saved.
     let debut: SparkAccount | undefined;
@@ -336,7 +376,7 @@ function parseBatch(raw: unknown, scope: Scope, reply: boolean): SparkBatch {
             const value = prose(c.content, 260, author, a, parent);
             if (!value || (sameOwner(author, a) && (!parent || a.id !== author.id)) || sameOwner(author, parent)) return;
             index.set(i, comments.length);
-            comments.push({authorId: author.id, content: value, parentIndex});
+            comments.push({authorId: author.id, content: value, translation:translation(value,c.translation,author,a,parent), parentIndex});
         });
         const type = p.photoType;
         const photoType = type === 'food' || type === 'object' || type === 'scenery' || type === 'selfie' ? type : undefined;
@@ -346,7 +386,7 @@ function parseBatch(raw: unknown, scope: Scope, reply: boolean): SparkBatch {
         })).filter(photo => photo.description || photo.prompt).slice(0, config.pictures === 'tap' ? 3 : 1);
         if (a === debut) batch.secret = a;
         batch.posts.push({
-            authorId:a.id, content, images:[], story:p.story === true, poll:poll.length > 1 ? poll : undefined,
+            authorId:a.id, content, translation:translation(content,p.translation,a), images:[], story:p.story === true, poll:poll.length > 1 ? poll : undefined,
             music:prose(p.music, 100, a) || undefined, tags:items(p.tags, 26, 8), likes:[...new Set(likes)].slice(0, 8),
             comments, photoType, descriptions:photos.map(photo => photo.description),
             prompts:config.pictures === 'text' ? [] : photos.map(photo => photo.prompt),
@@ -366,7 +406,8 @@ function parseBatch(raw: unknown, scope: Scope, reply: boolean): SparkBatch {
         const value = sameOwner(a, parent || owner) ? '' : prose(i.content, 260, a, owner, parent);
         const like = i.like === true && !sameOwner(a, owner) && !post.likedBy?.includes(a.id);
         if (!like && (!value || post.comments.some(c => c.accountId === a.id && c.content === value && c.replyTo === replyTo))) continue;
-        batch.interactions.push({ postId: post.id, authorId:a.id, content:value || undefined, replyTo:value ? replyTo : undefined, like });
+        batch.interactions.push({ postId: post.id, authorId:a.id, content:value || undefined,
+            translation:translation(value,i.translation,a,owner,parent), replyTo:value ? replyTo : undefined, like });
         if (batch.interactions.length === 8) break;
     }
     if (!reply) for (const f of rows(raw.follows)) {
@@ -424,7 +465,7 @@ export async function refreshSpark(args: Request): Promise<number> {
         const raw = await requestJson(args, api, messages, reply ? '帖子互动' : '广场刷新');
         if (cancelled() || !await current()) return 0;
         const batch = parseBatch(raw, scope, reply);
-        if (!batch.posts.length && !batch.interactions.length && !batch.follows.length) return 0;
+        if (!batch.posts.length && !batch.interactions.length && !batch.follows.length && !batch.translations?.length) return 0;
         const posts = await commitSparkBatch(char.id, config, batch);
         if (config.pictures === 'auto' && batch.posts.length && !cancelled()) {
             const old = new Set(data.posts.map(p => p.id));

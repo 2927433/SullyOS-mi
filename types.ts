@@ -3806,6 +3806,7 @@ export interface Anniversary {
 }
 
 export interface SocialComment {
+    translation?: string;
     accountId?: string;
     replyTo?: string;
     at?: number;
@@ -3821,6 +3822,7 @@ export interface SocialComment {
 }
 
 export interface SocialPost {
+    translation?: string;
     accountId?: string;
     story?: boolean;
     highlight?: boolean;

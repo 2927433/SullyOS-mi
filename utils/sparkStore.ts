@@ -157,11 +157,11 @@ function makePost(id:string,a:SparkAccount,d:SparkDraft):SocialPost {
     content:d.content.trim(),images:d.images.slice(0,9),tags:unique(d.tags.map(t=>t.replace(/^#/,'').trim()).filter(Boolean)).slice(0,12),
     title:d.title || '',story:d.story,poll:d.poll?.slice(0,4),music:d.music,likes:0,likedBy:[],collectedBy:[],isLiked:false,isCollected:false,comments:[]};
 }
-function addComment(p:SocialPost,a:SparkAccount,text:string,replyTo?:string) {
+function addComment(p:SocialPost,a:SparkAccount,text:string,replyTo?:string,translation?:string) {
   const content=text.trim().slice(0,1200);
   if(!content || (replyTo && !p.comments.some(c=>c.id===replyTo)))return;
   if(p.comments.some(c=>c.accountId===a.id && c.replyTo===replyTo && c.content===content))return;
-  const c={id:uid(),...authored(a,p.sparkScopeCharId!),content,likes:0,replyTo,at:Date.now()};
+  const c={id:uid(),...authored(a,p.sparkScopeCharId!),content,translation,likes:0,replyTo,at:Date.now()};
   p.comments.push(c);
   return c.id;
 }
@@ -181,7 +181,8 @@ function follow(s:Space,from:string,to:string,add:boolean) {
 }
 export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatch):Promise<SocialPost[]> {
   if(!cfg.presetId || !cfg.revision) return [];
-  return write(id,cfg,batch.interactions.map(i=>i.postId),({people,space,posts,put,config})=>{
+  const targets=[...batch.interactions,...(batch.translations || [])].map(i=>i.postId);
+  return write(id,cfg,targets,({people,space,posts,put,config})=>{
     const list=new Map(people.map(a=>[a.id,a]));
     // Validate the switch, the first post and uniqueness again inside the same IDB
     // transaction. Two tabs cannot create two aliases or overwrite an existing one.
@@ -208,6 +209,7 @@ export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatc
       const a=writer(d.authorId);
       if(!a || !d.content?.trim())continue;
       const p=makePost(id,a,{...d,images:[]});
+      p.translation=d.translation;
       p.prompts=d.prompts?.slice(0,3);
       p.descriptions=d.descriptions?.slice(0,3);
       p.photoType=d.photoType;
@@ -215,7 +217,7 @@ export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatc
       const comments:(string|undefined)[]=[];
       for(const c of d.comments || []) {
         const by=writer(c.authorId),parent=c.parentIndex===undefined ? undefined : comments[c.parentIndex];
-        comments.push(by && (c.parentIndex===undefined || parent)?addComment(p,by,c.content,parent):undefined);
+        comments.push(by && (c.parentIndex===undefined || parent)?addComment(p,by,c.content,parent,c.translation):undefined);
       }
       updated.set(p.id,p);
     }
@@ -223,7 +225,17 @@ export async function commitSparkBatch(id:string,cfg:SparkConfig,batch:SparkBatc
       const p=posts.get(i.postId),a=writer(i.authorId);
       if(!p || !a || (p.story && !storyActive(p)) || (i.replyTo && !p.comments.some(c=>c.id===i.replyTo)))continue;
       if(i.like && a.id!==p.accountId)liked(p,a.id,true);
-      if(i.content)addComment(p,a,i.content,i.replyTo);
+      if(i.content)addComment(p,a,i.content,i.replyTo,i.translation);
+      updated.set(p.id,p);
+    }
+    // Only patch the original text we sent. Keep newer comments, likes and
+    // translations even when a second tab finishes a refresh first.
+    for(const patch of batch.translations || []) {
+      const p=posts.get(patch.postId);
+      if(!p || (p.story && !storyActive(p)) || !writer(patch.authorId))continue;
+      const row=patch.commentId===undefined ? p : p.comments.find(c=>c.id===patch.commentId);
+      if(!row || row.accountId!==patch.authorId || row.content!==patch.content || row.translation?.trim())continue;
+      row.translation=patch.translation;
       updated.set(p.id,p);
     }
     for(const item of batch.follows) if(writer(item.from) && list.has(item.to))follow(space,item.from,item.to,true);

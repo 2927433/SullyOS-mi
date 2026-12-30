@@ -139,6 +139,91 @@ it('builds a single scoped request and persists posts, photos, threads, likes, f
     expect((await space()).posts.find(p => p.content==='又见麻雀')?.accountId).toBe(npcs[0].id);
 });
 
+it('stores translated captions, stories, nested comments and replies with their originals in the same request',async () => {
+    const mine = await post('Coffee time');
+    answer(ref => ({
+        posts:[
+            {author:ref('青禾'),content:'Another late night.',translation:'又要熬夜了。',
+                comments:[{author:ref('阿黄'),content:'Still at work?',translation:'还在忙吗？'},
+                    {author:ref('青禾'),content:'あと少し。',translation:'就快了。',parentIndex:0}]},
+            {author:ref('阿黄'),content:'집에 가자.',translation:'回家吧。',story:true},
+        ],
+        interactions:[{post:'P1',author:ref('青禾'),content:'One more cup?',translation:'再来一杯？'}],
+    }));
+    await run();
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][1]?.body).toContain('translation');
+    const {posts} = await space();
+    const original=posts.find(p=>p.authorType==='character')!;
+    expect(original).toMatchObject({content:'Another late night.',translation:'又要熬夜了。'});
+    expect(original.comments.map(c=>c.translation)).toEqual(['还在忙吗？','就快了。']);
+    expect(original.comments[1].replyTo).toBe(original.comments[0].id);
+    expect(posts.find(p=>p.story)?.translation).toBe('回家吧。');
+    expect(posts.find(p=>p.id===mine.id)?.comments[0].translation).toBe('再来一杯？');
+    await run('reply',original.id);
+    const body=String(network.mock.calls[1][1]?.body);
+    expect(body).toContain('Another late night.');
+    for (const s of ['又要熬夜了。','还在忙吗？','就快了。','translations']) expect(body).not.toContain(s);
+});
+
+it('repairs a missing translation with no new reactions and preserves the original thread and long captions',async () => {
+    const caption='A long sentence. '.repeat(30)+'End of the post.';
+    const comment='Another sentence. '.repeat(9)+'End of the comment.';
+    answer(ref=>({posts:[{author:ref('青禾'),content:caption,
+        comments:[{author:ref('阿黄'),content:comment},{author:ref('阿黄'),content:'这么晚！'}]}]}));
+    await run();
+    const {posts:[p],config} = await space();
+    await actSpark(char.id,config,p.id,{type:'comment',content:'My own remark'});
+    await actSpark(char.id,config,p.id,{type:'like'});
+    answer(()=>({translations:{P1:'一段长文。',C1:'一条长评。',C2:'不要覆盖中文',C3:'不要翻译我的评论',P2:'不要串台'}}));
+    expect(await run('reply',p.id)).toBe(1);
+    expect(network).toHaveBeenCalledTimes(2);
+    const body=String(network.mock.calls[1][1]?.body);
+    for(const s of ['translations','End of the post.','End of the comment.'])expect(body).toContain(s);
+    const after=(await space()).posts[0];
+    expect(after).toMatchObject({id:p.id,content:caption,translation:'一段长文。',timestamp:p.timestamp,likes:1});
+    expect(after.comments.map(c=>c.translation)).toEqual(['一条长评。',undefined,undefined]);
+    expect(after.comments[0].content).toBe(comment);
+    answer(()=>({interactions:[],translations:{P1:'不要二次替换',C1:'不要二次替换'}}));
+    expect(await run('reply',p.id)).toBe(0);
+    expect((await space()).posts[0]).toEqual(after);
+});
+
+it('ignores leaked, malformed and unrequested translations, without discarding prose or retrying',async () => {
+    await configure({allowSecret:true});
+    answer(ref=>({newAlias:side,posts:[
+        {author:'S1',content:'A quiet morning.',translation:'这是青禾的秘密小号。',
+            comments:[{author:ref('阿黄'),content:'Hello!',translation:'青禾你好！'}]},
+        {author:ref('阿黄'),content:'Rainy.',translation:{text:'下雨了'}},
+        {author:ref('青禾'),content:'今天提前下班',translation:'无关译文'},
+    ]}));
+    await run();
+    const {posts,secret} = await space();
+    const p=posts.find(x=>x.accountId===secret?.id)!;
+    expect(posts).toHaveLength(3);
+    expect(posts.some(x=>!!x.translation)).toBe(false);
+    expect(p.comments[0].translation).toBeUndefined();
+    answer(()=>({translations:{P1:'这是青禾',C1:'你好，青禾'}}));
+    expect(await run('reply',p.id)).toBe(0);
+    expect(network).toHaveBeenCalledTimes(2);
+    expect((await space()).posts).toEqual(posts);
+});
+
+it('does not restore deleted comments or attach a late translation to an edited original',async () => {
+    answer(ref=>({posts:[{author:ref('青禾'),content:'Before',comments:[{author:ref('阿黄'),content:'Hey'}]}]}));
+    await run();
+    const p=(await space()).posts[0];
+    network.mockImplementationOnce(async () => {
+        await DB.saveSocialPost({...p,content:'After',comments:[]});
+        return response({translations:{P1:'之前',C1:'嗨'}});
+    });
+    expect(await run('reply',p.id)).toBe(0);
+    const updated=(await space()).posts[0];
+    expect(updated.content).toBe('After');
+    expect(updated.comments).toEqual([]);
+    expect(updated.translation).toBeUndefined();
+});
+
 it('restricts on-demand reactions to a live target, without generating new posts, follows or pictures',async () => {
     const expired = await post('过期动态',true);
     vi.setSystemTime(Date.now()+24*3600_000);
