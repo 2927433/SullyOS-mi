@@ -8,6 +8,7 @@ import { sparkExtractionMode, type SparkAccount, type SparkConfig, type SparkExt
 import { getSparkSearchKey, sparkSearchQuery, suggestSparkSearch } from '../../utils/sparkSearch';
 import { sparkPrivacy } from '../../utils/sparkWorld';
 import { parseSparkFriends, type SparkFriend } from '../../utils/sparkSpaces';
+import { kinBranchCandidates, projectKinBranchFriends, saveKinBranchSelection, type KinBranchCandidate } from '../../utils/kinBranches';
 import { isImageValue, putImageBlob } from '../../utils/blobRef';
 import { processImageToBlob } from '../../utils/file';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
@@ -115,6 +116,8 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [kinRoster, setKinRoster] = useState<KinBranchCandidate[]>([]);
+  const [kinSelected, setKinSelected] = useState<string[]>([]);
   const lock = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -126,6 +129,13 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
   const charAccounts = config.accounts.filter(a => a.kind === 'character');
   const canRemove = existing && existing.id !== 'me' && (existing.kind === 'user' || charAccounts.length > 1);
   const savedFriends = char.sparkFriends || [];
+  useEffect(() => {
+    let live = true;
+    kinBranchCandidates(char.id, 'ins').then(rows => {
+      if (live) { setKinRoster(rows); setKinSelected(rows.filter(r => r.selected).map(r => r.id)); }
+    }).catch(() => { if (live) setKinRoster([]); });
+    return () => { live = false; };
+  }, [char.id]);
   const preset = presets.find(p => p.id === config.presetId);
   const editing = page !== 'home' && page !== 'accounts';
   const changedRoster = !!manual.trim() || JSON.stringify(friends) !== JSON.stringify(savedFriends);
@@ -343,7 +353,10 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         const list = roster();
         if (changedForm) await onSave({...config,searchForm:form});
         if (!list.length && savedFriends.length) return setConfirm('friends');
-        if (changedRoster) await onFriends(list);
+        if (kinRoster.length) {
+          const linked = await saveKinBranchSelection(char.id, 'ins', kinSelected);
+          await onFriends(projectKinBranchFriends(list, linked.contacts, 'ins'));
+        } else if (changedRoster || kinSelected.length) await onFriends(list);
         return leave();
       }
       case 'api': {
@@ -573,6 +586,15 @@ function SettingsPanel({ char, config, people, presets, initial, onBack, onSave,
         </> : review
           ? <CircleReview rows={review} change={setReview} friends={friends} cancel={back}/>
           : <>
+          <section>
+            <h3>亲友圈主枝</h3>
+            <p>只显示已经在亲友圈确认过的档案。勾选后会作为 ins 的分枝使用，姓名相同也不会自动合并。</p>
+            {kinRoster.map(person => <label className="spset-row" key={person.id}>
+              <input type="checkbox" checked={kinSelected.includes(person.id)} onChange={e => setKinSelected(prev => e.target.checked ? [...prev, person.id] : prev.filter(id => id !== person.id))}/>
+              <strong>{person.name}</strong><small>{person.relation || '亲友圈档案'}</small>
+            </label>)}
+            {!kinRoster.length && <p>还没有可关联的亲友，请先在亲友圈建立并确认档案。</p>}
+          </section>
           <section>
             <h3>{char.name} · 提取方式</h3>
             <div className="spset-tabs">

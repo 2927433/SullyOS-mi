@@ -44,7 +44,7 @@ function Banner({actor,edit,profile}:{actor:MomentActor;edit:()=>void;profile:()
 }
 
 export default function MomentsApp() {
-  const {characters, userProfile, activeCharacterId, apiPresets, openApp, closeApp, setActiveCharacterId, addToast} = useOS();
+  const {characters, userProfile, activeCharacterId, apiPresets, openApp, closeApp, setActiveCharacterId, addToast, updateCharacter} = useOS();
   const [posts,setPosts] = useState<MomentPost[]>([]);
   const [ready,setReady] = useState(false);
   const [now,setNow] = useState(Date.now);
@@ -227,7 +227,9 @@ export default function MomentsApp() {
               {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
-          <CircleSettings key={config.id} char={config} presets={apiPresets} done={() => {setPanel(undefined);addToast('已保存' + config.name + '的设置','success');}}/>
+          <CircleSettings key={config.id} char={config} presets={apiPresets} onFriends={async friends => {
+            await updateCharacter(config.id, { sparkFriends: friends });
+          }} done={() => {setPanel(undefined);addToast('已保存' + config.name + '的设置','success');}}/>
         </>}
         {!config && <p className="mc-hint">添加角色后，就能为 TA 设置朋友圈。</p>}
       </>;

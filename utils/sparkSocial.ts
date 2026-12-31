@@ -54,6 +54,7 @@ function roster(owner: CharacterProfile, cfg: SparkConfig | undefined, state: Sp
     }
     const ownerName = compact(publicName(owner.name));
     for (const f of friends) {
+        if (f.kinId && Array.isArray(f.kinSources) && !f.kinSources.includes('ins')) continue;
         const name = publicName(f.name);
         const id = 'friend:' + norm(f.name);
         register(id, name, 'friend', !hidden(f) && compact(name) !== ownerName && id !== owner.id);

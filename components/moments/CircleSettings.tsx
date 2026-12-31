@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { ApiPreset, CharacterProfile } from '../../types';
 import { readMomentSettings, saveMomentSettings, type MomentSettings } from '../../utils/moments';
+import { kinBranchCandidates, projectKinBranchFriends, saveKinBranchSelection, type KinBranchCandidate } from '../../utils/kinBranches';
 import SocialArtPresets from '../social/SocialArtPresets';
 
 const modes = [
@@ -9,15 +10,22 @@ const modes = [
   ['auto', '自主更新', '小手机打开并解锁时，按 TA 当地时间 8 至 23 点更新，至少间隔 4 小时。'],
 ] as const;
 
-export default function CircleSettings({char,presets,done}:{
-  char: CharacterProfile; presets: ApiPreset[]; done: () => void;
+export default function CircleSettings({char,presets,done,onFriends}:{
+  char: CharacterProfile; presets: ApiPreset[]; done: () => void; onFriends?: (friends: CharacterProfile['sparkFriends']) => Promise<void>;
 }) {
   const [value,setValue] = useState<MomentSettings>();
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
+  const [kinRoster,setKinRoster] = useState<KinBranchCandidate[]>([]);
+  const [kinSelected,setKinSelected] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
     readMomentSettings(char.id).then(v => {if (live) setValue(v);}, () => {if (live) setError('设置读取失败，请重新打开');});
+    return () => { live = false; };
+  }, [char.id]);
+  useEffect(() => {
+    let live = true;
+    kinBranchCandidates(char.id, 'moments').then(rows => { if (live) { setKinRoster(rows); setKinSelected(rows.filter(r => r.selected).map(r => r.id)); } }).catch(() => { if (live) setKinRoster([]); });
     return () => { live = false; };
   }, [char.id]);
   if (!value) return <p className="mc-hint">{error || '读取中…'}</p>;
@@ -28,7 +36,18 @@ export default function CircleSettings({char,presets,done}:{
     if (value.mode !== 'manual' && !preset) return setError('请先选择独立 API 方案');
     setBusy(true);
     try {
-      await saveMomentSettings(char.id, {...value, friends:value.friends.filter(n => friends.includes(n)), presetId:preset?.id || ''});
+      const nextCircle = kinRoster.length ? await saveKinBranchSelection(char.id, 'moments', kinSelected) : undefined;
+      const projected = nextCircle ? projectKinBranchFriends(char.sparkFriends, nextCircle.contacts, 'moments') : char.sparkFriends;
+      if (nextCircle && onFriends) await onFriends(projected);
+      const selectedKinNames = nextCircle
+        ? nextCircle.contacts.filter(c => !c.promotedId && c.branches?.moments === true).map(c => c.name.trim())
+        : [];
+      const allowedFriends = new Set((projected || []).map(f => f.name.trim()));
+      const nextFriends = [...new Set([
+        ...value.friends.filter(n => allowedFriends.has(n)),
+        ...selectedKinNames,
+      ])];
+      await saveMomentSettings(char.id, {...value, friends:nextFriends, presetId:preset?.id || ''});
       done();
     } catch { setError('保存失败，请稍后再试'); setBusy(false); }
   };
@@ -64,6 +83,10 @@ export default function CircleSettings({char,presets,done}:{
     {value.pictures === 'tap' && <SocialArtPresets picturePresetId={value.picturePresetId}
       selfiePresetId={value.selfiePresetId} onChange={patch => setValue({...value,...patch})}/>}
     <h3>圈内好友</h3>
+    <p className="mc-hint">亲友圈主枝</p>
+    {kinRoster.map(person => <label className="mc-choice" key={person.id}>
+      <input type="checkbox" checked={kinSelected.includes(person.id)} onChange={e => setKinSelected(prev => e.target.checked ? [...prev, person.id] : prev.filter(id => id !== person.id))}/>{person.name}
+    </label>)}
     <p className="mc-hint">{friends.length ? '勾选后可以在这个圈子里发动态、点赞和评论。' : '可在 ins 的「设置 → 社交圈」里添加 TA 的好友，再回来选择。'}</p>
     {friends.map(name => <label className="mc-choice" key={name}>
       <input type="checkbox" checked={value.friends.includes(name)} onChange={e => setValue({...value,

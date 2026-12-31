@@ -44,6 +44,7 @@ export enum AppID {
   Monitor = 'monitor', // 监控 — 角色房间抓拍与回放
   Meals = 'meals', // 吃咩
   Moments = 'moments', // 朋友圈
+  KinCircle = 'kin_circle', // 亲友圈 · 跨世界通讯录
   PurchaseApproval = 'purchase_approval', // 买吗 — 用户消费申请与角色评审
 }
 
@@ -3033,7 +3034,7 @@ export interface CharacterProfile {
   // 小红书 per-character toggle
   xhsEnabled?: boolean;
 
-  sparkFriends?: { name: string; description: string; group?: string; knowledge?: 'public' | 'close' | 'trusted' }[];
+  sparkFriends?: { name: string; description: string; group?: string; knowledge?: 'public' | 'close' | 'trusted'; kinId?: string; kinSources?: ('ins' | 'moments')[] }[];
   socialProfile?: {
       handle: string;
       bio?: string;

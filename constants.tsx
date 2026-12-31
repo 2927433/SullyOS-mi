@@ -16,6 +16,7 @@ import {
   SealCheck,
   House,
   DeviceMobileCamera,
+  EnvelopeSimple,
   Fire,
   Books,
   Question,
@@ -83,6 +84,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Monitor: ({ className }) => <VideoCamera className={className} weight="regular" />,
   Meals: ({ className }) => <BowlFood className={className} weight="regular" />,
   Moments: ({ className }) => <Aperture className={className} weight="regular" />,
+  KinCircle: ({ className }) => <EnvelopeSimple className={className} weight="regular" />,
   PurchaseApproval: ({ className }) => <Seal className={className} weight="regular" />,
   QQBridge: ({ className }) => <Plugs className={className} weight="regular" />,
   HotNews: ({ className }) => <Newspaper className={className} weight="regular" />,
@@ -105,6 +107,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Date, name: '见面', icon: 'Date', color: 'pink' },
   { id: AppID.User, name: '档案', icon: 'User', color: 'blue' },
   { id: AppID.Moments, name: '朋友圈', icon: 'Moments', color: 'emerald' },
+  { id: AppID.KinCircle, name: '亲友圈', icon: 'KinCircle', color: 'rose' },
   { id: AppID.Journal, name: '交换日记', icon: 'Journal', color: 'amber' },
   // { id: AppID.Handbook, name: '手账', icon: 'Handbook', color: 'fuchsia' }, // Hidden temporarily, pending update
   { id: AppID.Social, name: 'ins', icon: 'Social', color: 'red' },

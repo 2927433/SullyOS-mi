@@ -54,6 +54,7 @@ const RoomApp = lazyApp(() => import('../apps/RoomApp'));
 const CheckPhone = lazyApp(() => import('../apps/CheckPhone'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
 const MomentsApp = lazyApp(() => import('../apps/MomentsApp'));
+const KinCircleApp = lazyApp(() => import('../apps/KinCircleApp'));
 const StudyApp = lazyApp(() => import('../apps/StudyApp'));
 const FAQApp = lazyApp(() => import('../apps/FAQApp'));
 const GameApp = lazyApp(() => import('../apps/GameApp'));
@@ -105,6 +106,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.Meals]: MealApp,
   [AppID.Stellar]: StellarApp,
   [AppID.Moments]: MomentsApp,
+  [AppID.KinCircle]: KinCircleApp,
   [AppID.PurchaseApproval]: PurchaseApprovalApp,
 };
 // AppIcon 的 pointerdown 只预取用户正在点的 App；失败时由 preloadableLazy 清缓存，点击可正常重试。

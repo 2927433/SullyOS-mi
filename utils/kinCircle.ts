@@ -1,9 +1,9 @@
-import type { CharacterProfile } from '../types';
 import { DB, openDB, transactionDone } from './db';
 import { CONTEXT_RANGE_POLICY_VERSION, DEFAULT_MANUAL_CONTEXT_LIMIT } from './chatContextRange';
 import { getLocalDateKey } from './localDate';
 import { sparkPrivacy } from './sparkPrivacy';
 import { readSparkConfig } from './sparkStore';
+import type { CharacterProfile } from '../types';
 
 export interface KinProfile {
     name: string;
@@ -41,9 +41,48 @@ export interface KinSocial {
     cues: { memoryId: string; text: string }[];
 }
 
+/** Which social apps may use this contact as a branch of the circle.  The
+ * flags are explicit and opt-in.  An absent flag keeps legacy contacts
+ * isolated until the user confirms the branch in the circle app. */
+export interface KinBranches {
+    moments?: boolean;
+    ins?: boolean;
+}
+
+/** Keep the two social apps' local actor snapshots in sync with the selected
+ * address-book records. The kin contact remains the source of truth. A
+ * hand-written same-name friend is left alone because names never establish
+ * an identity link. */
+function syncBranchSnapshots(character: CharacterProfile, contacts: readonly KinContact[]): CharacterProfile {
+    const ids = new Set(contacts.map(c => c.id));
+    const active = new Map(contacts.filter(c => !c.promotedId && (c.branches?.ins || c.branches?.moments)).map(c => [c.id, c]));
+    let changed = false;
+    const output = (character.sparkFriends || []).filter(friend => {
+        if (friend.kinId && ids.has(friend.kinId) && !active.has(friend.kinId)) { changed = true; return false; }
+        return true;
+    }).map(friend => {
+        const contact = friend.kinId ? active.get(friend.kinId) : undefined;
+        if (!contact) return friend;
+        changed = true;
+        const kinSources = (['ins', 'moments'] as const).filter(source => contact.branches?.[source] === true);
+        return { ...friend, name: contact.name, description: [contact.relation, contact.bio].filter(Boolean).join(' · ').slice(0, 2000), knowledge: contact.knowledge, ...(kinSources.length ? { kinSources } : { kinSources: undefined }) };
+    });
+    const names = new Set(output.map(friend => friend.name.normalize('NFKC').trim().toLowerCase()));
+    for (const contact of active.values()) {
+        if (output.some(friend => friend.kinId === contact.id) || names.has(contact.name.normalize('NFKC').trim().toLowerCase())) continue;
+        const kinSources = (['ins', 'moments'] as const).filter(source => contact.branches?.[source] === true);
+        output.push({ name: contact.name, description: [contact.relation, contact.bio].filter(Boolean).join(' · ').slice(0, 2000), knowledge: contact.knowledge, kinId: contact.id, kinSources });
+        names.add(contact.name.normalize('NFKC').trim().toLowerCase());
+        changed = true;
+    }
+    return changed ? { ...character, sparkFriends: output } : character;
+}
+export type KinBranchApp = keyof KinBranches;
+
 export interface KinContact extends KinProfile {
     /** Explicit links only. An imported contact's sourceId never grants access. */
     social?: KinSocial;
+    branches?: KinBranches;
     id: string;
     messages: KinMessage[];
     memories: KinMemory[];
@@ -134,6 +173,11 @@ function contact(row: Record<string, unknown>, id: string): KinContact {
     const { knowledge, source } = row;
     if (knowledge !== 'public' && knowledge !== 'close' && knowledge !== 'trusted') throw new Error('亲友的知情范围异常');
     if (source !== undefined && source !== 'manual' && source !== 'phone' && source !== 'ins') throw new Error('亲友来源异常');
+    const rawBranches = row.branches;
+    const branches = isRecord(rawBranches) ? {
+        ...(rawBranches.moments === true ? { moments: true } : {}),
+        ...(rawBranches.ins === true ? { ins: true } : {}),
+    } : undefined;
     return {
         id, knowledge, source,
         name: text(row.name, '姓名', 100, true),
@@ -143,6 +187,7 @@ function contact(row: Record<string, unknown>, id: string): KinContact {
         avatar: row.avatar === undefined ? undefined : text(row.avatar, '头像', 8_000_000),
         promotedId: row.promotedId === undefined ? undefined : text(row.promotedId, '角色编号', 512, true),
         sourceId: row.sourceId === undefined ? undefined : text(row.sourceId, '来源编号', 512),
+        ...(branches && Object.keys(branches).length ? { branches } : {}),
         messages: rows<KinMessage>(row.messages, (message, key) => {
             const { role } = message;
             if (role !== 'user' && role !== 'assistant') throw new Error('亲友消息来源异常');
@@ -206,13 +251,13 @@ export async function readKinCircle(ownerId: string): Promise<KinCircle> {
 async function commitCircle(
     ownerId: string,
     revision: number,
-    update: (saved: KinCircle, characters: IDBObjectStore) => KinCircle,
+    update: (saved: KinCircle, characters: IDBObjectStore, owner: CharacterProfile) => KinCircle,
 ): Promise<KinCircle> {
     const key = assetKey(ownerId);
     const db = await openDB();
     const tx = db.transaction(['assets', 'characters'], 'readwrite');
     const characters = tx.objectStore('characters');
-    const owner = characters.getKey(ownerId);
+    const owner = characters.get(ownerId);
     const store = tx.objectStore('assets');
     const read = store.get(key);
     let pending: KinCircle | undefined;
@@ -224,7 +269,7 @@ async function commitCircle(
             if (saved.revision !== revision || revision === Number.MAX_SAFE_INTEGER) {
                 throw new Error('亲友圈已更新，请重新打开后再试。本次未覆盖。');
             }
-            pending = update(saved, characters);
+            pending = update(saved, characters, owner.result as unknown as CharacterProfile);
             pending.revision++;
             store.put({ id: key, data: pending });
             store.put(kinRelayAsset(pending));
@@ -254,7 +299,7 @@ function archiveChanged(was: KinContact, next: KinContact): boolean {
 
 export async function saveKinCircle(next: KinCircle): Promise<KinCircle> {
     const snapshot = parseCircle(next, next.ownerId);
-    return commitCircle(snapshot.ownerId, snapshot.revision, saved => {
+    return commitCircle(snapshot.ownerId, snapshot.revision, (saved, characters, owner) => {
         const existing = new Map(saved.contacts.map(c => [c.id, c]));
         const sources = new Set<string>();
         for (const c of snapshot.contacts) {
@@ -282,6 +327,7 @@ export async function saveKinCircle(next: KinCircle): Promise<KinCircle> {
                 sources.add(key);
             }
         }
+        characters.put(syncBranchSnapshots(owner, snapshot.contacts));
         return snapshot;
     });
 }

@@ -74,6 +74,7 @@ export function circleActors(char: CharacterProfile, settings: MomentSettings): 
   const actors = [momentCharacter(char)];
   const names = new Set([char.name.trim()]);
   for (const friend of char.sparkFriends || []) {
+    if (friend.kinId && Array.isArray(friend.kinSources) && !friend.kinSources.includes('moments')) continue;
     const name = friend.name.trim();
     if (!name || names.has(name) || !settings.friends.includes(name)) continue;
     names.add(name);

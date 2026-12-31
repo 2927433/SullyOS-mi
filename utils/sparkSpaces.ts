@@ -1,6 +1,10 @@
 import type {CharacterProfile,SocialPost,SocialComment,SubAccount} from '../types';
 import {getSparkHandles} from './socialGeneration';
-export interface SparkFriend {name:string;description:string;group?:string;knowledge?:'public'|'close'|'trusted'}
+export interface SparkFriend {
+ name:string;description:string;group?:string;knowledge?:'public'|'close'|'trusted';
+ /** Explicit link to the character's cross-world address-book entry. */
+ kinId?:string; kinSources?:('ins'|'moments')[];
+}
 const norm=(s:string)=>s.normalize('NFKC').trim().toLowerCase();
 export function parseSparkFriends(text:string):SparkFriend[]{
  const seen=new Set<string>();

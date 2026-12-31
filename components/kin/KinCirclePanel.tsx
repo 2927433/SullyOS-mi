@@ -9,6 +9,7 @@ import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { AppID, type CharacterProfile } from '../../types';
 import { processImage } from '../../utils/file';
 import { askKin, kinApiIssue, openKinPresets } from '../../utils/kinAi';
+import { mergeKinProfileDrafts, suggestKinProfiles, type KinProfileDraft } from '../../utils/kinProfileAi';
 import {
     kinCandidates, kinId, promoteKin, readKinCircle, saveKinCircle,
     type KinCircle, type KinContact, type KinMemory, type KinProfile, type KinSocial,
@@ -38,17 +39,20 @@ function Portrait({ person }: { person: KinProfile }) {
         ? <TokenImg value={person.avatar} alt="" /> : Array.from(person.name.trim())[0] || <Users />}</span>;
 }
 
-type Overlay = '设置' | '添加亲友' | '编辑档案' | '从名单导入' | '添加记忆' | '修改记忆' | '确认转告' | '社交提示';
+type Overlay = '设置' | '添加亲友' | '编辑档案' | '从名单导入' | 'AI 建档' | '添加记忆' | '修改记忆' | '确认转告' | '社交提示';
 
 export default function KinCirclePanel(props: Props) {
     return <KinPanel key={props.owner.id} {...props} env={useOS()} />;
 }
 
 type Environment = Pick<ReturnType<typeof useOS>, 'characters' | 'userProfile' | 'apiPresets' | 'addToast' |
-    'registerPromotedKin' | 'setActiveCharacterId' | 'openApp'>;
+    'registerPromotedKin' | 'setActiveCharacterId' | 'openApp'> & {
+    /** Older callers can omit worldbooks. The AI draft flow simply has no mounted book context then. */
+    worldbooks?: ReturnType<typeof useOS>['worldbooks'];
+};
 
 export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Environment }) {
-    const { characters, userProfile, apiPresets, addToast, registerPromotedKin, setActiveCharacterId, openApp } = env;
+    const { characters, userProfile, apiPresets, worldbooks = [], addToast, registerPromotedKin, setActiveCharacterId, openApp } = env;
     const [circle, setCircle] = useState<KinCircle>();
     const [failure, setFailure] = useState('');
     const [who, setWho] = useState('');
@@ -61,6 +65,11 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
     const [query, setQuery] = useState('');
     const [profile, setProfile] = useState(blank);
     const [people, setPeople] = useState<KinProfile[]>([]);
+    const [aiDrafts, setAiDrafts] = useState<KinProfileDraft[]>([]);
+    const [aiSelected, setAiSelected] = useState<string[]>([]);
+    const [aiMode, setAiMode] = useState<'discover' | 'fill' | 'memory'>('discover');
+    const [aiInputName, setAiInputName] = useState('');
+    const [aiStarted, setAiStarted] = useState(false);
     const [recipients, setRecipients] = useState<string[]>([]);
     const [memo, setMemo] = useState(excerpt || '');
     const [kind, setKind] = useState<KinMemory['kind']>(excerpt ? 'plan' : 'told');
@@ -157,6 +166,46 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
         setOverlay('从名单导入');
     }
 
+    async function showAiProfiles(mode: 'discover' | 'fill' | 'memory', requestedName?: string) {
+        if (!circle?.apiId || apiIssue) { settings(); return; }
+        const name = requestedName?.trim();
+        if (mode === 'fill' && !name) return;
+        const existing = contacts.map(({ name, source, sourceId }) => ({ name, source, sourceId }));
+        const drafts = await suggestKinProfiles({
+            owner: { id: owner.id, name: owner.name, description: owner.description || '' },
+            candidates: existing, context: [
+                owner.description,
+                ...((owner.mountedWorldbooks || []).map(m => worldbooks.find(book => book.id === m.id)?.content || m.content)),
+                ...(mode === 'memory' ? contacts.flatMap(c => c.memories.filter(m => m.kind === 'witness' || m.kind === 'chat').map(m => c.name + '：' + m.text)) : []),
+            ].filter(Boolean).join('\n'), apiId: circle.apiId, apiPresets,
+            mode, targetName: name,
+        });
+        setAiMode(mode);
+        setAiDrafts(drafts);
+        setAiSelected(drafts.map(item => item.name));
+        setAiStarted(true);
+        setOverlay('AI 建档');
+    }
+
+    function beginAiFill() {
+        setAiMode('fill');
+        setAiInputName('');
+        setAiDrafts([]);
+        setAiSelected([]);
+        setAiStarted(false);
+        setOverlay('AI 建档');
+    }
+
+    async function saveAiProfiles() {
+        if (!circle) return;
+        const selected = aiDrafts.filter(item => aiSelected.includes(item.name));
+        if (!selected.length) return;
+        const next = mergeKinProfileDrafts(circle, selected);
+        await save(next.contacts);
+        setAiDrafts([]);
+        setAiSelected([]);
+    }
+
     function editMemory(item?: KinMemory) {
         setMemo(item?.text || '');
         setKind(item?.kind || 'told');
@@ -238,6 +287,9 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
     const addButtons = <div className="kin-pair">
         <button onClick={() => editProfile()}><UserPlus />添加亲友</button>
         <button onClick={() => run(showPeople)}><AddressBook />从名单导入</button>
+        <button onClick={() => run(() => showAiProfiles('discover'))}><Sparkle />AI 智能发现</button>
+        <button onClick={beginAiFill}><Sparkle />AI 补全档案</button>
+        <button onClick={() => run(() => showAiProfiles('memory'))}><Sparkle />根据回忆补充关系</button>
     </div>;
 
     function directory() {
@@ -465,6 +517,25 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
                 </button>)}</div>
             {!people.length && <div className="kin-empty">没有可导入的新名字。<button onClick={() => editProfile()}>手动添加</button></div>}
         </>;
+        if (overlay === 'AI 建档' && aiMode === 'fill' && !aiStarted) return <div className="kin-form">
+            <h3>AI 补全档案</h3>
+            <p className="kin-note"><LockSimple />输入一个姓名后，才会调用亲友圈独立 API。已有档案只补空白字段，新人物会先作为草稿展示。</p>
+            <label>人物姓名<input autoFocus maxLength={100} value={aiInputName} placeholder="例如：阿尔弗雷德·潘尼沃斯"
+                onChange={e => setAiInputName(e.target.value)} /></label>
+        </div>;
+        if (overlay === 'AI 建档') return <>
+            <div className="kin-heading"><h3>{aiMode === 'discover' ? 'AI 智能发现' : aiMode === 'memory' ? '根据回忆补充关系' : 'AI 补全档案'}</h3><span>待确认草稿</span></div>
+            <p className="kin-note"><LockSimple />本次只调用一次亲友圈独立 API。结果只在这里作为草稿展示，不会自动写入档案、记忆或世界观。</p>
+            {!aiDrafts.length && <div className="kin-empty"><Sparkle size={32} />没有找到可靠的新资料。</div>}
+            <div className="kin-list">{aiDrafts.map(item => <label className="kin-check" key={item.name}>
+                <input type="checkbox" checked={aiSelected.includes(item.name)} onChange={e => setAiSelected(prev =>
+                    e.target.checked ? [...prev, item.name] : prev.filter(name => name !== item.name))}/>
+                <span><b>{item.name}</b><small>{item.relation || '关系待补充'} · {levels[item.knowledge]}</small>
+                    {item.possibleDuplicate && <em>可能与已有亲友「{item.possibleDuplicate}」重复。请你决定保留为独立档案，系统不会自动合并。</em>}
+                    {(item.bio || item.known) && <em>{[item.bio, item.known].filter(Boolean).join(' · ')}</em>}</span>
+            </label>)}</div>
+            <p className="kin-note">秘密身份、代号和重复姓名会被过滤。已有亲友的档案、私信和记忆不会被覆盖。</p>
+        </>;
         if (overlay === '添加亲友' || overlay === '编辑档案') return profileFields();
         if (overlay === '社交提示' && current?.social && editing) return <div className="kin-form">
             <h3>{current.name} · {current.social.cues.length} / 3</h3>
@@ -497,6 +568,10 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
             onClick={() => run(() => save(contacts, api))}>保存设置</button>;
         if (overlay === '添加亲友' || overlay === '编辑档案') return <button className="kin-primary" disabled={!profile.name.trim()}
             onClick={() => run(saveProfile)}>保存档案</button>;
+        if (overlay === 'AI 建档' && aiMode === 'fill' && !aiStarted) return <button className="kin-primary" disabled={!aiInputName.trim()}
+            onClick={() => run(() => showAiProfiles('fill', aiInputName))}>开始补全 · 只调用一次</button>;
+        if (overlay === 'AI 建档') return <button className="kin-primary" disabled={!aiSelected.length}
+            onClick={() => run(saveAiProfiles)}>确认选中的草稿并保存</button>;
         if (overlay === '社交提示' && current?.social && editing) {
             const social = current.social;
             return <button className="kin-primary" disabled={!cue.trim()} onClick={() => confirmCue(current, editing, social)}>预览社交提示</button>;
@@ -534,3 +609,4 @@ export function KinPanel({ owner, onClose, excerpt, env }: Props & { env: Enviro
         </div>}
     </div>;
 }
+
