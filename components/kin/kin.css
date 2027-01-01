@@ -44,13 +44,14 @@
 .kin-cover small {color:#537969; letter-spacing:.22em; font:600 10px/1.6 Georgia,serif}
 .kin-cover h2 {font:600 clamp(20px,6vw,29px)/1.15 Georgia,"Songti SC",serif; margin:7px 0 10px; text-wrap:balance}
 .kin-cover p {font-size:12px; font-weight:500; color:#4a695d}
-.kin-pair {display:flex; gap:10px; margin:14px 0 21px; flex-wrap:wrap}
+.kin-pair {display:grid; grid-template-columns:repeat(2,minmax(120px,1fr)); gap:10px; margin:14px 0 21px}
 .kin-app .kin-pair button,.kin-app .kin-primary {
     min-height:46px; border-radius:15px; background:var(--pine); color:white;
-    font-size:14px; font-weight:600; padding:9px 10px; flex:1;
+    font-size:14px; font-weight:600; padding:9px 10px; width:100%; min-width:0;
 }
 .kin-app .kin-primary {width:100%; min-height:48px; font-size:15px}
 .kin-app .kin-pair button+button {background:#e1ede5; color:#376457}
+.kin-app .kin-pair button:last-child:nth-child(odd) {grid-column:1 / -1}
 .kin-heading {display:flex; align-items:center; justify-content:space-between; gap:10px; margin:9px 1px 11px}
 .kin-app h3 {font-size:17px; font-weight:650; letter-spacing:.04em}
 .kin-heading>span,.kin-privacy {display:flex; gap:4px; align-items:center; color:var(--muted); font-size:12px}
@@ -62,7 +63,7 @@
 .kin-list:empty {display:none}
 .kin-row,.kin-check {display:flex; align-items:center; gap:10px; padding:14px 0; min-height:68px}
 .kin-list>*+* {border-top:1px solid var(--line)}
-.kin-row .kin-person {flex:1; justify-content:flex-start; gap:12px; text-align:left; min-height:46px}
+.kin-row .kin-person {display:flex; align-items:center; flex:1; justify-content:flex-start; gap:12px; text-align:left; min-height:46px}
 .kin-person>span+span {display:flex; flex-direction:column; min-width:0; gap:2px}
 .kin-person b {font-size:16px; font-weight:630}
 .kin-person small,.kin-link small,.kin-paper small {color:var(--muted); font-size:12px}
